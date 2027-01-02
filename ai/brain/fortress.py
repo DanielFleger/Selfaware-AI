@@ -636,22 +636,32 @@ def plan_bastion_site(
     can_place=None,
     min_dist: int = 9,
     max_dist: int = 24,
+    max_towers: int = 1,
 ) -> BastionStep | None:
     """Plan the next step of a Compact Citadel Bastion (`BT_GATEHOUSESMALL` + attached `BT_TOWER4`).
 
-    - Returns `None` if an attached `BT_TOWER4` or `BT_TOWER5` already stands.
+    - Returns `None` once at least `max_towers` attached `BT_TOWER4`/`BT_TOWER5` stand (default `1`).
     - If a gatehouse or climbable wall already stands, returns the best attached `BT_TOWER4` site.
     - Otherwise picks a 5x5 `BT_GATEHOUSESMALL` corner between `home` and `threat_origin` that is
       guaranteed to admit an orthogonally-attached 6x6 `BT_TOWER4` right beside it!
     """
     high_towers = (facts.TOWER_SQUARE_TYPE, facts.TOWER_ROUND_TYPE)
-    if any(t.get("attached") is True and t.get("type") in high_towers for t in existing_towers):
+    tower_limit = max(1, int(max_towers))
+    attached_high = sum(
+        1 for t in existing_towers if t.get("attached") is True and t.get("type") in high_towers
+    )
+    if attached_high >= tower_limit:
         return None
 
     walls = frozenset(wall_tiles)
     stairs = frozenset(stair_anchors)
     crenels = frozenset(crenellated)
-    obst = frozenset(blocked)
+    obst_set = set(blocked)
+    for tower in existing_towers:
+        if "tile" in tower:
+            ttype = int(tower.get("type", facts.TOWER_SQUARE_TYPE))
+            obst_set.update(building_footprint(tuple(tower["tile"]), ttype))
+    obst = frozenset(obst_set)
     bad = frozenset(bad_corners)
 
     gate_tiles_set: set[tuple[int, int]] = set()
@@ -686,8 +696,8 @@ def plan_bastion_site(
         )
 
     # If a gatehouse already exists but no attached tower fits next to it, still allow a new anchor
-    # gatehouse only when we don't already have 2+ gatehouses cluttering the keep yard.
-    if len(existing_gates) >= 2:
+    # gatehouse only when we haven't hit our gatehouse ceiling (`max(2, tower_limit)`).
+    if len(existing_gates) >= max(2, tower_limit):
         return None
 
     # Step 1: place a 5x5 Small Stone Gatehouse facing `threat_origin` WITH guaranteed room for

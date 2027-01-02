@@ -32,12 +32,17 @@ import shutil
 import stat
 import subprocess
 import sys
+import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tools.league.verify_install import FAIR_AUSGLEICH_VALUE, REPO_ROOT
+from tools.league.verify_install import (
+    BUNDLED_VILLAGESTUDIO_MODULE,
+    FAIR_AUSGLEICH_VALUE,
+    REPO_ROOT,
+)
 from tools.ucp_series.yaml_codec import dump_yaml, parse_yaml
 
 PRIVATE_ROOT_DIRS: frozenset[str] = frozenset(
@@ -440,16 +445,38 @@ def provision_worker(
                 create_directory_junction(link, item, dry_run=dry_run)
                 junctions.append((link, item))
 
-    # Inside private worker_dir/ucp/: junction static subdirs (modules, plugins, resources)
-    # and hardlink static UCP metadata/archives (code.zip, extension-store.yml, .sig, ucp-version.yml)
-    # while keeping caches (.cache, .ucp-aob-cache, .ucp-final-config-cache), logs, config, and
-    # villagestudio/ 100% private per worker!
+    # Inside private worker_dir/ucp/:
+    # - Create a REAL private `worker_dir/ucp/modules/` directory, junctioning every OTHER
+    #   module subdirectory inside `ucp/modules/` while making `ucp/modules/villagestudio-0.1.0/`
+    #   a PRIVATE copy synced with canonical repo `{init,logik,eye}.lua` (Astra P0 #1).
+    #   Never junction `ucp/modules` as a single shared directory and NEVER write back into base_install!
+    # - Junction other static subdirs (`plugins`, `resources`) and hardlink static UCP archives
+    #   while keeping caches, logs, config, and `villagestudio/` 100% private per worker!
     base_ucp = base / "ucp"
+    worker_modules_dir = ucp_dir / "modules"
+    vs_mod_lower = BUNDLED_VILLAGESTUDIO_MODULE.lower()
+    vs_zip_lower = f"{vs_mod_lower}.zip"
+    if not dry_run:
+        worker_modules_dir.mkdir(parents=True, exist_ok=True)
     if base_ucp.is_dir():
         for item in sorted(base_ucp.iterdir(), key=lambda p: p.name.lower()):
             low = item.name.lower()
             if item.is_dir():
                 if low in PRIVATE_UCP_EXCLUDED_DIRS:
+                    continue
+                if low == "modules":
+                    for mod_item in sorted(item.iterdir(), key=lambda p: p.name.lower()):
+                        m_low = mod_item.name.lower()
+                        if m_low in (vs_mod_lower, vs_zip_lower):
+                            continue
+                        if mod_item.is_dir():
+                            m_link = worker_modules_dir / mod_item.name
+                            create_directory_junction(m_link, mod_item, dry_run=dry_run)
+                            junctions.append((m_link, mod_item))
+                        elif mod_item.is_file():
+                            m_file = worker_modules_dir / mod_item.name
+                            link_readonly_file(m_file, mod_item, dry_run=dry_run)
+                            linked_files.append((m_file, mod_item))
                     continue
                 link = ucp_dir / item.name
                 create_directory_junction(link, item, dry_run=dry_run)
@@ -465,12 +492,72 @@ def provision_worker(
                 link_readonly_file(link_file, item, dry_run=dry_run)
                 linked_files.append((link_file, item))
 
-    # Astra P0 #3: Copy canonical repo `logik.lua` and `eye.lua` directly into private
-    # `worker_dir/ucp/villagestudio/` rather than blindly inheriting stale base-install Lua!
+    # Astra P0 #1 & P0 #3: Copy canonical repo `logik.lua` and `eye.lua` directly into private
+    # `worker_dir/ucp/villagestudio/` AND create a private `worker_dir/ucp/modules/villagestudio-0.1.0/`
+    # synced with canonical repo `init.lua`, `logik.lua`, and `eye.lua` (preserving base metadata
+    # such as `definition.yml` without ever writing through a junction into base_install!).
     canon_root = REPO_ROOT if repo_root is None else Path(repo_root)
+    canon_init_src = canon_root / "bridge" / "villagestudio" / "init.lua"
+    canon_logik_src = canon_root / "bridge" / "villagestudio" / "logik.lua"
+    canon_eye_src = canon_root / "ai" / "eye" / "eye.lua"
+
+    worker_vs_mod = worker_modules_dir / BUNDLED_VILLAGESTUDIO_MODULE
+    base_vs_mod = base_ucp / "modules" / BUNDLED_VILLAGESTUDIO_MODULE
+    base_vs_zip = base_ucp / "modules" / f"{BUNDLED_VILLAGESTUDIO_MODULE}.zip"
+    overridden_mod_lua = {"init.lua", "logik.lua", "eye.lua"}
+    if not dry_run:
+        if _is_junction_or_symlink(worker_vs_mod):
+            remove_junction_safe(worker_vs_mod)
+        worker_vs_mod.mkdir(parents=True, exist_ok=True)
+        if base_vs_mod.is_dir():
+            for sub in sorted(base_vs_mod.rglob("*"), key=lambda p: str(p).lower()):
+                rel = sub.relative_to(base_vs_mod)
+                if len(rel.parts) == 1 and rel.name.lower() in overridden_mod_lua:
+                    continue
+                dst = worker_vs_mod / rel
+                if sub.is_dir():
+                    dst.mkdir(parents=True, exist_ok=True)
+                elif sub.is_file():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(sub, dst)
+        elif base_vs_zip.is_file():
+            try:
+                with zipfile.ZipFile(base_vs_zip, "r") as zf:
+                    for info in zf.infolist():
+                        if info.is_dir():
+                            continue
+                        norm = info.filename.replace("\\", "/").lstrip("/")
+                        parts = [p for p in norm.split("/") if p and p != ".."]
+                        if not parts:
+                            continue
+                        if parts[0].lower() == vs_mod_lower and len(parts) > 1:
+                            parts = parts[1:]
+                        if len(parts) == 1 and parts[0].lower() in overridden_mod_lua:
+                            continue
+                        dst = worker_vs_mod.joinpath(*parts)
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        dst.write_bytes(zf.read(info))
+            except zipfile.BadZipFile:
+                pass
+
+    canonical_mod_sources: dict[str, Path] = {
+        "init.lua": canon_init_src,
+        "logik.lua": canon_logik_src,
+        "eye.lua": canon_eye_src,
+    }
+    for lua_name, canon_src in canonical_mod_sources.items():
+        if canon_src.is_file():
+            dest_mod_lua = worker_vs_mod / lua_name
+            if not dry_run:
+                if dest_mod_lua.exists() or dest_mod_lua.is_symlink():
+                    dest_mod_lua.unlink()
+                dest_mod_lua.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(canon_src, dest_mod_lua)
+            linked_files.append((dest_mod_lua, canon_src))
+
     canonical_bridge_sources: dict[str, Path] = {
-        "logik.lua": canon_root / "bridge" / "villagestudio" / "logik.lua",
-        "eye.lua": canon_root / "ai" / "eye" / "eye.lua",
+        "logik.lua": canon_logik_src,
+        "eye.lua": canon_eye_src,
     }
     installed_canonical_lua: set[str] = set()
     for lua_name, canon_src in canonical_bridge_sources.items():

@@ -52,6 +52,7 @@ def _load_loader():
 _LOADER = _load_loader()
 facts = _LOADER.load_facts()
 fortress = _LOADER.beside(__file__, "fortress")
+emplacement = _LOADER.beside(__file__, "emplacement")
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -73,6 +74,19 @@ DEFAULT_SIEGE_COSTS = {
     facts.PORTABLE_SHIELD: 5,
     facts.FIRE_BALLISTA: 150,
 }
+# UnitType -> BuildingType IDs for live `rules.building_cost(bt)` lookup (OpenSHC BuildingType.hpp).
+SIEGE_BUILDING_TYPE = MappingProxyType(
+    {
+        facts.CATAPULT: 80,  # BT_CATAPULT
+        facts.TREBUCHET: 81,  # BT_TREBUCHET
+        facts.BATTERING_RAM: 82,  # BT_BATTERINGRAM
+        facts.SIEGE_TOWER: 83,  # BT_SIEGETOWER
+        facts.PORTABLE_SHIELD: 84,  # BT_SHIELD
+        facts.MANGONEL: 86,  # BT_MANGONEL
+        facts.BALLISTA: 87,  # BT_BALLISTA
+        facts.FIRE_BALLISTA: 54,  # BT_FIREBALLISTA
+    }
+)
 # OpenSHC `UnitsState::getRemainingRequiredEngineers` (`0x005334A0`, lines 15-50):
 # exact engineer crew count required to man each siege engine type.
 ENGINE_CREW_REQUIRED = MappingProxyType(
@@ -100,6 +114,52 @@ def default_boulders_for_rules(rules=None, *, siege_half_ammo: bool | None = Non
         else bool(getattr(rules, "siege_half_ammo", False))
     )
     return HALF_AMMO_BOULDERS if half else DEFAULT_INITIAL_BOULDERS
+
+
+def siege_costs_for_rules(
+    rules=None,
+    costs: dict[int, int] | None = None,
+) -> dict[int, tuple[int, int, int, int, int]]:
+    """Return live `{unit_type: (wood, stone, iron, pitch, gold)}` costs from `rules`.
+
+    Grounded directly in `rules.building_cost(BT_*)` (e.g. Ascension Catapult = 10 stone + 150g,
+    Trebuchet = 15 stone + 250g, Ram = 20 wood + 1 iron + 0g, Shield = 3 wood + 0g, Ballista = 80g),
+    falling back to Vanilla `DEFAULT_SIEGE_COSTS` only when `rules is None`. Explicit `costs`
+    dict overrides gold costs for backward compatibility.
+    """
+    resolved: dict[int, tuple[int, int, int, int, int]] = {}
+    bldg_cost_fn = getattr(rules, "building_cost", None) if rules is not None else None
+    unit_gold_map = getattr(rules, "unit_gold_cost", None) if rules is not None else None
+    for utype, base_gold in DEFAULT_SIEGE_COSTS.items():
+        w = st = ir = pi = 0
+        g = int(base_gold)
+        bt = SIEGE_BUILDING_TYPE.get(utype)
+        if callable(bldg_cost_fn) and bt is not None:
+            raw = bldg_cost_fn(bt)
+            if isinstance(raw, (tuple, list)) and len(raw) >= 5:
+                w, st, ir, pi, g = (int(raw[0]), int(raw[1]), int(raw[2]), int(raw[3]), int(raw[4]))
+        elif isinstance(unit_gold_map, dict) and unit_gold_map.get(utype) is not None:
+            g = int(unit_gold_map[utype])
+        if costs and utype in costs:
+            g = int(costs[utype])
+        resolved[utype] = (w, st, ir, pi, g)
+    return resolved
+
+
+def siege_ranges_for_rules(rules=None, *, fight: dict | None = None) -> dict[int, float]:
+    """Return live `{unit_type: raw_range}` for all siege engines from `rules` / `fight`."""
+    out: dict[int, float] = {}
+    for utype in (
+        facts.CATAPULT,
+        facts.TREBUCHET,
+        facts.BATTERING_RAM,
+        facts.BALLISTA,
+        facts.MANGONEL,
+        facts.FIRE_BALLISTA,
+    ):
+        _eff, raw = emplacement.engine_reach_for_rules(utype, rules=rules, fight=fight, margin=0.0)
+        out[utype] = raw
+    return out
 
 
 # Switchable weapon workshops -> pair of 1-based ResourceType IDs
@@ -153,10 +213,14 @@ def plan_tower_ballistas(
     towers: list[dict],
     gold: int,
     threat_origin: tuple[int, int],
-    ballista_cost: int = DEFAULT_SIEGE_COSTS[facts.BALLISTA],
+    ballista_cost: int | None = None,
     max_new: int = 4,
+    *,
+    rules=None,
 ) -> list[TowerBallistaOrder]:
     """Select attached, unoccupied Square/Round/Defense towers to mount Tower Ballistas."""
+    if ballista_cost is None:
+        ballista_cost = siege_costs_for_rules(rules)[facts.BALLISTA][4]
     if gold < ballista_cost or max_new <= 0:
         return []
     eligible = [
@@ -220,19 +284,28 @@ def rank_ballista_targets(
     ballista_tile: tuple[int, int],
     enemies: list[dict],
     own_keep: tuple[int, int],
-    max_range: float = BALLISTA_RANGE,
+    max_range: float | None = None,
+    *,
+    rules=None,
+    fight: dict | None = None,
 ) -> list[BallistaTargetScore]:
     """Rank enemy targets in range for Tower Ballistas (anti-siege priority!).
 
     Uses exact OpenSHC `ET_BALLISTA` damage (`processEntityDamageToUnit.cpp:280-317`):
     rams (20k), siege towers (20k), trebuchets (4k), catapults (2.5k) heavily outrank
-    infantry, lords (50 dmg), and shields (500 dmg).
+    infantry, lords (50 dmg), and shields (500 dmg). Resolves live `rules` Ballista range
+    (85 Vanilla / 68 Ascension) when `max_range is None`.
     """
+    eff_range = (
+        float(max_range)
+        if max_range is not None
+        else siege_ranges_for_rules(rules, fight=fight)[facts.BALLISTA]
+    )
     ranked: list[BallistaTargetScore] = []
     for unit in enemies:
         pos = (int(unit["x"]), int(unit["y"]))
         d = _dist(ballista_tile, pos)
-        if d > max_range:
+        if d > eff_range:
             continue
         utype = int(unit["type"])
         hp = int(unit.get("hp", facts.HEALTH.get(utype, 10000)))
@@ -276,10 +349,15 @@ def prioritize_ballista_target(
     ballista_tile: tuple[int, int],
     enemies: list[dict],
     own_keep: tuple[int, int],
-    max_range: float = BALLISTA_RANGE,
+    max_range: float | None = None,
+    *,
+    rules=None,
+    fight: dict | None = None,
 ) -> BallistaTargetScore | None:
     """Return the highest-priority target for a Tower Ballista, or None if none in range."""
-    ranked = rank_ballista_targets(ballista_tile, enemies, own_keep, max_range=max_range)
+    ranked = rank_ballista_targets(
+        ballista_tile, enemies, own_keep, max_range=max_range, rules=rules, fight=fight
+    )
     return ranked[0] if ranked else None
 
 
@@ -586,7 +664,7 @@ class SiegeAmmoTracker:
 
 @dataclasses.dataclass(frozen=True)
 class SiegeForcePlan:
-    """Balanced offensive siege composition and required boulder-reload stone budget."""
+    """Balanced offensive siege composition and required resource/boulder-reload budget."""
 
     catapults: int
     trebuchets: int
@@ -594,6 +672,14 @@ class SiegeForcePlan:
     portable_shields: int
     engineers_needed: int
     stone_reload_reserve: int
+    gold_cost: int = 0
+    wood_cost: int = 0
+    stone_build_cost: int = 0
+    iron_cost: int = 0
+    target_slot: int | None = None
+    catapult_range: float = 75.0
+    trebuchet_range: float = 85.0
+    boulders_per_reload: int = DEFAULT_INITIAL_BOULDERS
 
 
 def plan_siege_force(
@@ -605,18 +691,33 @@ def plan_siege_force(
     engineers_available: int,
     has_gatehouse: bool = True,
     costs: dict[int, int] | None = None,
+    *,
+    rules=None,
+    fight: dict | None = None,
+    wood: int | None = None,
+    iron: int | None = None,
+    target_slot: int | None = None,
 ) -> SiegeForcePlan:
     """Plan a combined siege package (Trebuchet/Catapult + Ram + Portable Shields).
 
-    Always allocates engineers & gold to the minimum viable breaching engine(s)
-    (Trebuchet / Catapult / Battering Ram) FIRST before spending engineers on
-    optional Portable Shields so limited engineer pools (e.g. 3 engineers) never
-    produce 3 shields and 0 breachers.
+    100% live-`rules`-driven (reading exact gold/wood/stone/iron costs, catapult/trebuchet
+    ranges, and half-ammo boulder settings from `rules`, with zero Vanilla hardcoding).
+    Always allocates engineers & resources to the minimum viable breaching engine(s)
+    (Trebuchet / Catapult / Battering Ram) FIRST before spending engineers on optional
+    Portable Shields so limited engineer pools (e.g. 3 engineers) never produce 3 shields
+    and 0 breachers.
     """
-    price = {**DEFAULT_SIEGE_COSTS, **(costs or {})}
+    cost_tbl = siege_costs_for_rules(rules, costs=costs)
+    ranges_tbl = siege_ranges_for_rules(rules, fight=fight)
+    boulders_refill = default_boulders_for_rules(rules)
+
     rem_gold = max(0, int(gold))
+    rem_stone = max(0, int(stone))
+    rem_wood: int | None = None if wood is None else max(0, int(wood))
+    rem_iron: int | None = None if iron is None else max(0, int(iron))
     rem_eng = max(0, int(engineers_available))
     cats = trebs = rams = shields = 0
+    total_gold = total_wood = total_stone_build = total_iron = 0
 
     wanted_trebs = min(3, max(1 if target_towers > 0 else 0, target_towers))
     wanted_cats = min(4, max(1 if target_walls > 0 else 0, (target_walls + 19) // 20))
@@ -624,42 +725,58 @@ def plan_siege_force(
     wanted_shields = min(8, max(2, target_ranged // 5)) if target_ranged > 0 else 0
     needs_breach = target_towers > 0 or target_walls > 0 or has_gatehouse
 
+    def _try_buy(utype: int) -> bool:
+        nonlocal rem_gold, rem_stone, rem_wood, rem_iron, rem_eng
+        nonlocal total_gold, total_wood, total_stone_build, total_iron
+        w_c, st_c, ir_c, _pi_c, g_c = cost_tbl[utype]
+        crew = ENGINEER_CREW[utype]
+        if rem_gold < g_c or rem_eng < crew:
+            return False
+        if st_c > 0 and rem_stone < st_c:
+            return False
+        if w_c > 0 and rem_wood is not None and rem_wood < w_c:
+            return False
+        if ir_c > 0 and rem_iron is not None and rem_iron < ir_c:
+            return False
+        rem_gold -= g_c
+        rem_eng -= crew
+        if st_c > 0:
+            rem_stone -= st_c
+        if w_c > 0 and rem_wood is not None:
+            rem_wood -= w_c
+        if ir_c > 0 and rem_iron is not None:
+            rem_iron -= ir_c
+        total_gold += g_c
+        total_wood += w_c
+        total_stone_build += st_c
+        total_iron += ir_c
+        return True
+
     def _buy_treb() -> bool:
-        nonlocal trebs, rem_gold, rem_eng
-        if rem_gold >= price[facts.TREBUCHET] and rem_eng >= ENGINEER_CREW[facts.TREBUCHET]:
+        nonlocal trebs
+        if _try_buy(facts.TREBUCHET):
             trebs += 1
-            rem_gold -= price[facts.TREBUCHET]
-            rem_eng -= ENGINEER_CREW[facts.TREBUCHET]
             return True
         return False
 
     def _buy_cat() -> bool:
-        nonlocal cats, rem_gold, rem_eng
-        if rem_gold >= price[facts.CATAPULT] and rem_eng >= ENGINEER_CREW[facts.CATAPULT]:
+        nonlocal cats
+        if _try_buy(facts.CATAPULT):
             cats += 1
-            rem_gold -= price[facts.CATAPULT]
-            rem_eng -= ENGINEER_CREW[facts.CATAPULT]
             return True
         return False
 
     def _buy_ram() -> bool:
-        nonlocal rams, rem_gold, rem_eng
-        if rem_gold >= price[facts.BATTERING_RAM] and rem_eng >= ENGINEER_CREW[facts.BATTERING_RAM]:
+        nonlocal rams
+        if _try_buy(facts.BATTERING_RAM):
             rams += 1
-            rem_gold -= price[facts.BATTERING_RAM]
-            rem_eng -= ENGINEER_CREW[facts.BATTERING_RAM]
             return True
         return False
 
     def _buy_shield() -> bool:
-        nonlocal shields, rem_gold, rem_eng
-        if (
-            rem_gold >= price[facts.PORTABLE_SHIELD]
-            and rem_eng >= ENGINEER_CREW[facts.PORTABLE_SHIELD]
-        ):
+        nonlocal shields
+        if _try_buy(facts.PORTABLE_SHIELD):
             shields += 1
-            rem_gold -= price[facts.PORTABLE_SHIELD]
-            rem_eng -= ENGINEER_CREW[facts.PORTABLE_SHIELD]
             return True
         return False
 
@@ -667,9 +784,13 @@ def plan_siege_force(
     if needs_breach:
         if target_towers > 0:
             if not _buy_treb():
-                _buy_cat()
+                if not _buy_cat():
+                    if has_gatehouse:
+                        _buy_ram()
         elif target_walls > 0:
-            _buy_cat()
+            if not _buy_cat():
+                if not _buy_treb() and has_gatehouse:
+                    _buy_ram()
         elif has_gatehouse:
             if not _buy_ram():
                 _buy_cat()
@@ -693,7 +814,7 @@ def plan_siege_force(
     if wants_ram and rams == 0:
         _buy_ram()
 
-    # 4. Spend surplus engineers/gold on additional optional Portable Shields
+    # 4. Spend surplus engineers/resources on additional optional Portable Shields
     while shields < wanted_shields and _buy_shield():
         pass
 
@@ -703,14 +824,22 @@ def plan_siege_force(
         + cats * ENGINEER_CREW[facts.CATAPULT]
         + rams * ENGINEER_CREW[facts.BATTERING_RAM]
     )
-    stone_reserve = (cats + trebs) * facts.SIEGE_RELOAD_STONE
+    stone_reload_need = (cats + trebs) * facts.SIEGE_RELOAD_STONE
     return SiegeForcePlan(
         catapults=cats,
         trebuchets=trebs,
         battering_rams=rams,
         portable_shields=shields,
         engineers_needed=used_eng,
-        stone_reload_reserve=max(0, stone_reserve - max(0, stone)),
+        stone_reload_reserve=max(0, stone_reload_need - max(0, rem_stone)),
+        gold_cost=total_gold,
+        wood_cost=total_wood,
+        stone_build_cost=total_stone_build,
+        iron_cost=total_iron,
+        target_slot=target_slot,
+        catapult_range=ranges_tbl[facts.CATAPULT],
+        trebuchet_range=ranges_tbl[facts.TREBUCHET],
+        boulders_per_reload=boulders_refill,
     )
 
 
@@ -727,18 +856,53 @@ class ShieldScreenOrder:
 def plan_shield_screen(
     shield_ids: list[int] | tuple[int, ...],
     protected_tiles: list[tuple[int, int]],
-    enemy_shooters: list[tuple[int, int]],
+    enemy_shooters: list[tuple[int, int]] | list[tuple[int, int, int]],
     blocked: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
     lead_distance: int = 2,
+    *,
+    rules=None,
+    fight: dict | None = None,
+    shooter_kinds: dict[tuple[int, int], int] | None = None,
+    range_buffer: float = 8.0,
 ) -> list[ShieldScreenOrder]:
-    """Place each Portable Shield `lead_distance` tiles ahead of siege/ranged advances toward fire."""
+    """Place each Portable Shield `lead_distance` tiles ahead of siege/ranged advances toward fire.
+
+    When `rules` or `fight` is provided alongside shooter kinds (either 3-tuples `(x, y, kind)`
+    in `enemy_shooters` or `shooter_kinds` map), prioritizes shooters whose live `rules` range
+    actually reaches the advancing units (falling back to nearest visible shooter when none are
+    in immediate range so shields still screen ahead of the advance).
+    """
     if not shield_ids or not protected_tiles or not enemy_shooters:
         return []
     obst = frozenset(blocked)
+    u_rng = (
+        (getattr(rules, "unit_range", None) or getattr(rules, "unit_nominal_range", None) or {})
+        if rules is not None
+        else {}
+    )
+    f_rng = (fight.get("reach") or {}) if isinstance(fight, dict) else {}
+
+    normalized_shooters: list[tuple[tuple[int, int], float | None]] = []
+    for item in enemy_shooters:
+        pt = (int(item[0]), int(item[1]))
+        kind = int(item[2]) if len(item) >= 3 else (shooter_kinds or {}).get(pt)
+        s_rng: float | None = None
+        if kind is not None:
+            raw_r = u_rng.get(kind, f_rng.get(kind))
+            if raw_r is not None and float(raw_r) > 0:
+                s_rng = float(raw_r)
+        normalized_shooters.append((pt, s_rng))
+
     orders: list[ShieldScreenOrder] = []
     for idx, shield_id in enumerate(shield_ids):
         anchor = tuple(protected_tiles[idx % len(protected_tiles)])
-        nearest_shooter = min(enemy_shooters, key=lambda s: (_dist(anchor, s), s))
+        in_range = [
+            pt
+            for pt, s_rng in normalized_shooters
+            if s_rng is not None and _dist(anchor, pt) <= s_rng + range_buffer
+        ]
+        pool = in_range if in_range else [pt for pt, _ in normalized_shooters]
+        nearest_shooter = min(pool, key=lambda s: (_dist(anchor, s), s))
         dx = nearest_shooter[0] - anchor[0]
         dy = nearest_shooter[1] - anchor[1]
         norm = math.hypot(dx, dy)
@@ -766,6 +930,201 @@ def plan_shield_screen(
             )
         )
     return orders
+
+
+@dataclasses.dataclass(frozen=True)
+class LiveSiegeProductionPlan:
+    """Runtime-ready target-aware siege production plan for Stage 2 (`ai/run.py`) wiring."""
+
+    target_slot: int | None
+    force_plan: SiegeForcePlan
+    next_engine: int | None
+    emplacement_choice: emplacement.EmplacementChoice | None
+    engineers_to_recruit: int
+    stone_reload_reserve: int
+
+
+def plan_live_siege_production(
+    picture: dict,
+    *,
+    rules=None,
+    fight: dict | None = None,
+    target_slot: int | None = None,
+    existing_engines: dict[int, int] | None = None,
+    blocked: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+) -> LiveSiegeProductionPlan:
+    """Compute target-aware live siege production & emplacement for `ai/run.py`."""
+    keeps = picture.get("keeps") or {}
+    home = picture.get("home")
+    enemies = [e for e in (picture.get("enemies") or ()) if e in keeps]
+    active_target = target_slot
+    if active_target is None or active_target not in keeps:
+        active_target = picture.get("campaign_target") or picture.get("joint_target")
+    if active_target not in keeps:
+        if enemies and home is not None:
+            active_target = min(enemies, key=lambda e: (fortress.chessboard(home, keeps[e]), e))
+        elif enemies:
+            active_target = enemies[0]
+        else:
+            active_target = None
+
+    enemy_forts = picture.get("enemy_fortifications") or {}
+    target_forts = enemy_forts.get(active_target, ()) if active_target is not None else ()
+    if not isinstance(target_forts, (list, tuple)):
+        target_forts = ()
+    target_towers = sum(
+        1 for f in target_forts if isinstance(f, dict) and int(f.get("type", 0)) in facts.TOWERS
+    )
+    has_gatehouse = any(
+        isinstance(f, dict) and int(f.get("type", 0)) in (*facts.GATES, 47, 48)
+        for f in target_forts
+    )
+    raw_walls = (
+        (picture.get("enemy_walls") or {}).get(active_target, 0) if active_target is not None else 0
+    )
+    target_walls = (
+        len(raw_walls) if isinstance(raw_walls, (list, tuple, set)) else int(raw_walls or 0)
+    )
+    def_kinds = (
+        (picture.get("defence_kinds") or {}).get(active_target, {})
+        if active_target is not None
+        else {}
+    )
+    target_ranged = sum(int(cnt) for k, cnt in def_kinds.items() if int(k) in facts.RANGED_UNITS)
+
+    goods = picture.get("goods") or {}
+    gold = int(picture.get("gold", 0) or 0)
+    stone = int(picture.get("stone", goods.get(facts.WARE_RT["STONE"], 0)) or 0)
+    wood = int(picture.get("wood", goods.get(facts.WARE_RT["WOOD"], 0)) or 0)
+    iron = int(goods.get(facts.WARE_RT["IRON"], 0) or 0)
+    units_counts = picture.get("units") or {}
+    engineers_avail = int(units_counts.get(facts.ENGINEER, 0) or 0)
+
+    force = plan_siege_force(
+        target_towers=target_towers,
+        target_walls=target_walls,
+        target_ranged=target_ranged,
+        gold=gold,
+        stone=stone,
+        engineers_available=max(engineers_avail, 4),
+        has_gatehouse=has_gatehouse,
+        rules=rules,
+        fight=fight,
+        wood=wood,
+        iron=iron,
+        target_slot=active_target,
+    )
+
+    have_eng = dict(existing_engines or {})
+    if not have_eng:
+        for utype in (facts.TREBUCHET, facts.CATAPULT, facts.BATTERING_RAM, facts.PORTABLE_SHIELD):
+            have_eng[utype] = int(units_counts.get(utype, 0) or 0)
+
+    next_engine: int | None = None
+    for utype, wanted in (
+        (facts.TREBUCHET, force.trebuchets),
+        (facts.CATAPULT, force.catapults),
+        (facts.BATTERING_RAM, force.battering_rams),
+        (facts.PORTABLE_SHIELD, force.portable_shields),
+    ):
+        if have_eng.get(utype, 0) < wanted:
+            next_engine = utype
+            break
+
+    choice = None
+    if next_engine is not None and home is not None and active_target is not None:
+        enemy_keeps_map = {e: keeps[e] for e in enemies if e in keeps}
+        choice = emplacement.select_emplacement(
+            next_engine,
+            home,
+            target_slot=active_target,
+            enemy_keeps=enemy_keeps_map,
+            enemy_fortifications=enemy_forts,
+            enemy_walls=picture.get("enemy_walls"),
+            hostile=picture.get("hostile"),
+            hostile_kinds=picture.get("hostile_kinds"),
+            blocked=blocked,
+            rules=rules,
+            fight=fight,
+        )
+
+    eng_deficit = max(0, force.engineers_needed - engineers_avail)
+    return LiveSiegeProductionPlan(
+        target_slot=active_target,
+        force_plan=force,
+        next_engine=next_engine,
+        emplacement_choice=choice,
+        engineers_to_recruit=eng_deficit,
+        stone_reload_reserve=force.stone_reload_reserve,
+    )
+
+
+def plan_live_shield_orders(
+    picture: dict,
+    *,
+    rules=None,
+    fight: dict | None = None,
+    target_slot: int | None = None,
+    blocked: set[tuple[int, int]] | frozenset[tuple[int, int]] = frozenset(),
+    lead_distance: int = 2,
+) -> list[ShieldScreenOrder]:
+    """Runtime entrypoint building live Portable Shield screen orders from `picture`."""
+    positions = picture.get("positions") or {}
+    kinds = picture.get("kinds") or {}
+    ms_kinds = picture.get("mobile_siege_kinds") or {}
+    shield_ids = sorted(
+        nr
+        for nr in dict.fromkeys((*positions, *kinds, *ms_kinds))
+        if (ms_kinds.get(nr) == facts.PORTABLE_SHIELD or kinds.get(nr) == facts.PORTABLE_SHIELD)
+        and nr in positions
+    )
+    if not shield_ids:
+        return []
+
+    protected: list[tuple[int, int]] = []
+    # Protect mobile artillery & advancing ranged shooters first
+    for nr in sorted(picture.get("own_mobile_siege") or ()):
+        if nr in positions and ms_kinds.get(nr, kinds.get(nr)) in (
+            facts.CATAPULT,
+            facts.TREBUCHET,
+            facts.BATTERING_RAM,
+        ):
+            protected.append(tuple(positions[nr]))
+    if not protected:
+        ranged_ids = (picture.get("army") or {}).get("ranged", ())
+        for nr in ranged_ids:
+            if nr in positions:
+                protected.append(tuple(positions[nr]))
+    if not protected:
+        return []
+
+    hostile = picture.get("hostile") or {}
+    hostile_kinds = picture.get("hostile_kinds") or {}
+    keeps = picture.get("keeps") or {}
+    target_keep = keeps.get(target_slot) if target_slot is not None else None
+    shooters: list[tuple[int, int, int]] = []
+    for hnr, hpos in hostile.items():
+        hk = hostile_kinds.get(hnr)
+        if hk is None or int(hk) not in facts.RANGED_UNITS:
+            continue
+        if target_keep is not None and fortress.chessboard(hpos, target_keep) > 85:
+            continue
+        shooters.append((int(hpos[0]), int(hpos[1]), int(hk)))
+    if not shooters and target_keep is not None:
+        # Fall back to any visible enemy shooter across the map
+        for hnr, hpos in hostile.items():
+            hk = hostile_kinds.get(hnr)
+            if hk is not None and int(hk) in facts.RANGED_UNITS:
+                shooters.append((int(hpos[0]), int(hpos[1]), int(hk)))
+    return plan_shield_screen(
+        shield_ids,
+        protected,
+        shooters,
+        blocked=blocked,
+        lead_distance=lead_distance,
+        rules=rules,
+        fight=fight,
+    )
 
 
 # ---------------------------------------------------------------------------

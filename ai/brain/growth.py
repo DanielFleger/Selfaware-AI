@@ -245,6 +245,7 @@ def counted_in(s, code):
 
 # --- Balance-Agnostic First-Principles Opening Planner (all gold starts & balances) ---
 CHAPEL, INN = "BT_CHAPEL", "BT_INN"
+BARRACKS, ENGINEERS_GUILD = "BT_BARRACKS", "BT_ENGINEERSGUILD"
 ARMOURY = works.ARMOURY
 DAIRY_FARM, HUNTER = works.DAIRY_FARM, works.HUNTER
 BLACKSMITH, ARMOURER, FLETCHER, POLETURNER, TANNER = (
@@ -631,9 +632,25 @@ def opening_plan(
     if have.get(HUT, 0) == 0:
         try_place(HUT, "wood", score=60.0, allow_buy=True, reserve_wood_for_hut=False)
 
-    # Phase 2: Housing + Woodcutter foundation scaled by lambda(K, t)
-    target_hovels = 6 if start_gold >= 8000 else (4 if start_gold >= 1500 else 3)
-    target_huts = 10 if start_gold >= 1500 else 6
+    # Phase 2: Housing + Woodcutter foundation scaled cleanly by capital tier & live rules.
+    # - 0k: lean deadlock-free foundation (3 hovels, 6 huts, 3 food)
+    # - 2k: lean & safe against early pressure (4 hovels, 10 huts, 6 food)
+    # - 3k: moderate expansion (5 hovels, 10 huts, 7 food, barracks + 3 workshops)
+    # - 10k: full capital deployment (10 hovels, 14 huts, 10+2 food, comfort ramp,
+    #        post + barracks + engineers' guild + multi-workshop economy while retaining
+    #        a safe liquid war chest for immediate armies & Tick-1 popularity=100!)
+    high_gold_ramp = start_gold >= 8000
+    mid_high_start = start_gold >= 3000
+    target_hovels = (
+        10 if high_gold_ramp else (5 if mid_high_start else (4 if start_gold >= 1500 else 3))
+    )
+    target_huts = 14 if high_gold_ramp else (10 if start_gold >= 1500 else 6)
+    # Liquid cash floor preserved for immediate troop recruitment, variety foods, and rush defense.
+    cash_reserve_floor = (
+        max(2500.0, float(start_gold) * 0.40)
+        if high_gold_ramp
+        else (max(900.0, float(start_gold) * 0.35) if mid_high_start else 0.0)
+    )
     # On 0g + ultra-low wood with a free Market & stone (e.g., Ascension 0g/0-4w/50s),
     # allow selling surplus stone to buy bootstrap wood for hovels, huts, and food.
     low_wood_bootstrap = (
@@ -644,7 +661,7 @@ def opening_plan(
     )
     allow_market_buy = start_gold >= 500 or low_wood_bootstrap
 
-    # On 10k start: build initial hovels & immediate comfort building for Tick-1 pop=100 ramp!
+    # Build initial hovels for peasant arrival ramp
     for _ in range(target_hovels):
         if not try_place(HOVEL, "room", score=30.0, allow_buy=allow_market_buy):
             break
@@ -670,7 +687,9 @@ def opening_plan(
         reverse=True,
     )
     best_food_code = food_ranked[0][1]
-    food_target = 6 if start_gold >= 1500 else 3
+    food_target = (
+        10 if high_gold_ramp else (7 if mid_high_start else (6 if start_gold >= 1500 else 3))
+    )
 
     def _place_one_food():
         for sc, code in food_ranked:
@@ -709,6 +728,16 @@ def opening_plan(
         else:
             break
 
+    # On 10k starts, add secondary food variety farms when profitable so granary sustains multi-food bonus
+    if high_gold_ramp and len(food_ranked) >= 2 and gold > cash_reserve_floor + 300.0:
+        sec_food_sc, sec_food_code = food_ranked[1]
+        if sec_food_sc > 0.0:
+            for _ in range(2):
+                if gold <= cash_reserve_floor + 200.0:
+                    break
+                if try_place(sec_food_code, "food", score=sec_food_sc, allow_buy=allow_market_buy):
+                    food_built += 1
+
     # Phase 4: Comfort building (Chapel vs Inn) selected strictly by ROI Score(b, lambda)
     comfort_candidates = [
         (
@@ -729,8 +758,10 @@ def opening_plan(
     comfort_candidates.sort(reverse=True)
     best_comfort_score, best_comfort_code = comfort_candidates[0]
     if best_comfort_score > 0.0 and (start_gold >= 1500 or best_comfort_score > 8.0):
-        comfort_count = 2 if start_gold >= 8000 else 1
+        comfort_count = 3 if high_gold_ramp else 1
         for _ in range(comfort_count):
+            if high_gold_ramp and gold <= cash_reserve_floor + 200.0:
+                break
             if not try_place(
                 best_comfort_code,
                 "popularity",
@@ -738,16 +769,25 @@ def opening_plan(
                 allow_buy=allow_market_buy,
             ):
                 break
+        # On 10k starts, pair primary comfort with 1 secondary comfort building if positive ROI
+        if high_gold_ramp and len(comfort_candidates) >= 2 and gold > cash_reserve_floor + 400.0:
+            sec_c_sc, sec_c_code = comfort_candidates[1]
+            if sec_c_sc > 0.0:
+                try_place(sec_c_code, "popularity", score=sec_c_sc, allow_buy=allow_market_buy)
 
-    # Phase 5: Mercenary post (unless extended no-rush or 0k cash crunch)
+    # Phase 5: Recruitment & siege infrastructure (Mercenary Post, plus Euro Barracks / Engineers' Guild on 3k/10k)
     if no_rush_ticks < 6 * _PHYS.MONTH_TICKS and (
         gold >= active.building_cost(POST)[4] + 100 or active.building_cost(POST)[4] == 0
     ):
         try_place(POST, "recruiting", score=15.0, allow_buy=allow_market_buy)
+    if mid_high_start and gold > cash_reserve_floor + 250.0:
+        try_place(BARRACKS, "recruiting", score=14.0, allow_buy=allow_market_buy)
+    if high_gold_ramp and gold > cash_reserve_floor + 500.0:
+        try_place(ENGINEERS_GUILD, "recruiting", score=12.0, allow_buy=allow_market_buy)
 
-    # Phase 6: High-ROI export workshops (Blacksmith / Armourer / Fletcher / etc.) when capital allows
+    # Phase 6: High-ROI export & military weapon workshops scaled by capital tier
     if start_gold >= 1500 or no_rush_ticks > 0:
-        # Score workshops against steady-state wood supply (10 huts already placed!) so
+        # Score workshops against steady-state wood supply (huts already placed!) so
         # transient zero-wood post-Phase-2 doesn't distort workshop selection.
         eval_stock = dict(stock)
         eval_stock[_SCHEMA.RT_WOOD] = max(eval_stock.get(_SCHEMA.RT_WOOD, 0), 40)
@@ -775,9 +815,43 @@ def opening_plan(
             if try_place(
                 ARMOURY, "weapon_store", score=top_shops[0][0], allow_buy=allow_market_buy
             ):
-                shop_budget = 3 if start_gold >= 8000 else 2
-                for sc, code in top_shops[:shop_budget]:
-                    try_place(code, "income", score=sc, allow_buy=allow_market_buy)
+                if high_gold_ramp:
+                    # 10k start: deploy a full combined-arms workshop wing (up to 12 workshops
+                    # across the top 4 profitable chains — weapons + armor — while strictly
+                    # respecting `cash_reserve_floor`)!
+                    shop_pool = top_shops[:4]
+                    shop_budget = 12
+                    placed_shops = 0
+                    for idx in range(shop_budget):
+                        if gold <= cash_reserve_floor:
+                            break
+                        sc, code = shop_pool[idx % len(shop_pool)]
+                        if try_place(code, "income", score=sc, allow_buy=allow_market_buy):
+                            placed_shops += 1
+                        else:
+                            # Try other profitable shops if the first needed unavailable input
+                            for alt_sc, alt_code in top_shops:
+                                if gold <= cash_reserve_floor:
+                                    break
+                                if try_place(
+                                    alt_code, "income", score=alt_sc, allow_buy=allow_market_buy
+                                ):
+                                    placed_shops += 1
+                                    break
+                            else:
+                                break
+                elif mid_high_start:
+                    # 3k start: 3 workshops (distinct top chains first, then repeat #1)
+                    shop_pool = top_shops[:3]
+                    for idx in range(3):
+                        if gold <= cash_reserve_floor:
+                            break
+                        sc, code = shop_pool[idx % len(shop_pool)]
+                        try_place(code, "income", score=sc, allow_buy=allow_market_buy)
+                else:
+                    # 2k start: lean 2-workshop wing
+                    for sc, code in top_shops[:2]:
+                        try_place(code, "income", score=sc, allow_buy=allow_market_buy)
 
     # Phase 7: Verify wood-deadlock invariant (must have >=1 woodcutter OR enough wood/gold to build one!)
     wood_buy_lot = active.buy_unit_price(_SCHEMA.RT_WOOD) * _LOT
@@ -787,12 +861,13 @@ def opening_plan(
         and not (have.get(MARKET) and wood_buy_lot > 0 and gold >= wood_buy_lot)
     )
 
-    high_gold_ramp = start_gold >= 8000
     target_rations = 4 if high_gold_ramp else (3 if start_gold >= 3000 else 2)
     target_popularity = 100 if high_gold_ramp else active.top_arrivals_popularity()
     buy_variety_foods = high_gold_ramp or (
         start_gold >= 3000 and max(active.food.variety_pop, default=0) >= 100
     )
+    gold_deployed = round(max(0.0, float(start_gold) - gold), 2)
+    capital_utilization = round(gold_deployed / float(start_gold), 4) if start_gold > 0 else 0.0
 
     return {
         "lambda": lam,
@@ -808,6 +883,10 @@ def opening_plan(
         "final_wood": stock.get(_SCHEMA.RT_WOOD, 0),
         "final_stone": stock.get(_SCHEMA.RT_STONE, 0),
         "final_gold": round(gold, 2),
+        "gold_deployed": gold_deployed,
+        "capital_utilization": capital_utilization,
+        "barracks_planned": have.get(BARRACKS, 0),
+        "workshops_planned": sum(have.get(c, 0) for c, _ in _WORKSHOP_CHAINS),
         "housing": keep_housing + have.get(HOVEL, 0) * hovel_housing,
         "peasant_ramp_ready": (
             not wood_deadlock
@@ -816,3 +895,6 @@ def opening_plan(
             and (keep_housing + have.get(HOVEL, 0) * hovel_housing) >= 26
         ),
     }
+
+
+plan_opening = opening_plan

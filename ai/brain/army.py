@@ -677,6 +677,49 @@ def _target_fortifications(s, target):
     return gates, towers, all_forts
 
 
+def _target_walls(s, target):
+    """Return `(wall_count, wall_entries)` for `target`, handling counts, tile lists, and dicts."""
+    raw = (s.get("enemy_walls") or {}).get(target)
+    raw_tiles = (s.get("enemy_wall_tiles") or {}).get(target)
+    entries = []
+    count = 0
+
+    def _consume(obj):
+        nonlocal count
+        if isinstance(obj, (int, float)) and not isinstance(obj, bool):
+            count = max(count, int(obj))
+            return
+        if not isinstance(obj, (list, tuple, set)):
+            return
+        for item in obj:
+            if isinstance(item, dict):
+                if "x" in item and "y" in item:
+                    entries.append(
+                        {
+                            "nr": int(item["nr"]) if item.get("nr") is not None else None,
+                            "type": int(item.get("type", 73)),
+                            "x": int(item["x"]),
+                            "y": int(item["y"]),
+                            "hp": int(item.get("hp", 1)),
+                        }
+                    )
+            elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                entries.append(
+                    {
+                        "nr": None,
+                        "type": 73,
+                        "x": int(item[0]),
+                        "y": int(item[1]),
+                        "hp": 1,
+                    }
+                )
+        count = max(count, len(entries))
+
+    _consume(raw)
+    _consume(raw_tiles)
+    return count, entries
+
+
 _CAMPAIGN_PRIORITY_TARGETS = _CAMPAIGN_RANGED | _CAMPAIGN_SIEGE
 PRICE = {
     ARAB_ARCHER: 75,
@@ -1408,6 +1451,9 @@ class CampaignState:
     staging_units: set[int] = dataclasses.field(default_factory=set)
     stage_class_best_lag: dict[int, float] = dataclasses.field(default_factory=dict)
     stage_class_last_progress_tick: dict[int, int] = dataclasses.field(default_factory=dict)
+    needs_siege_breach: bool = False
+    breach_reason: str | None = None
+    last_partial_recall_units: tuple[int, ...] = ()
 
 
 class _Goal(tuple):
@@ -3675,11 +3721,145 @@ class Council:
         st.staging_units.clear()
         st.stage_class_best_lag.clear()
         st.stage_class_last_progress_tick.clear()
+        st.needs_siege_breach = False
+        st.breach_reason = None
+        st.last_partial_recall_units = ()
         self._campaign_aborted_pic = self.pictures
         self._campaign_last_count = 0
         self._harass_kiting_units.clear()
         self.campaign_out = set()
         self._campaign_target = None
+
+    def siege_breach_request(self, s=None):
+        """Return structured breach/siege demand for Stage 2 (`ai/run.py`) siege production."""
+        st = self._campaign_state
+        target = st.target
+        wall_cnt = 0
+        fort_cnt = 0
+        if s is not None and target is not None:
+            wall_cnt, _ = _target_walls(s, target)
+            _, _, forts = _target_fortifications(s, target)
+            fort_cnt = len(forts)
+        return {
+            "needed": bool(st.needs_siege_breach and target is not None),
+            "target": target,
+            "reason": st.breach_reason,
+            "wall_only": bool(st.needs_siege_breach and fort_cnt == 0),
+            "wall_count": wall_cnt,
+            "fort_count": fort_cnt,
+        }
+
+    def _is_lord_finish_locked(self, s):
+        """True when active assault has a live, reachable Lord-finish lock (Opus P0 #1)."""
+        st = self._campaign_state
+        if st.mode != "assault" or not st.unit_ids or st.target is None:
+            return False
+        keeps = s.get("keeps") or {}
+        if st.target not in keeps:
+            return False
+        enemy_lord = (s.get("enemy_lords") or {}).get(st.target)
+        if enemy_lord is None or enemy_lord in self.out_of_reach:
+            return False
+        lords_hp = s.get("lords_health") or {}
+        lord_hp = lords_hp.get(st.target)
+        if lord_hp is not None and float(lord_hp) <= 0.0:
+            return False
+        if st.lord_finish_lock is not None and st.lord_finish_lock == enemy_lord:
+            return True
+        if st.phase == "finish":
+            return True
+        if lord_hp is not None:
+            full_lord = float(self._fight(s)["health"][LORD])
+            if float(lord_hp) / max(1.0, full_lord) <= 0.35:
+                positions = s.get("positions") or {}
+                enemy_keep = keeps[st.target]
+                engaged = sum(
+                    1
+                    for nr in st.unit_ids
+                    if nr in positions and distance(positions[nr], enemy_keep) <= HOME_RADIUS
+                )
+                if engaged >= 2:
+                    return True
+        return False
+
+    def _home_genuinely_collapsing(self, s, exclude_ids):
+        """Return `(collapsing, lord_critical, actual_threats, effective_def)` for acute keep danger.
+
+        Distinguishes a genuine home collapse (critical own Lord HP, undefended keep under
+        serious assault, or enemy force significantly exceeding home defenders at keep) from
+        small raids (e.g. 3 swordsmen vs 12 defenders or 1 raider vs 4 defenders).
+        """
+        _severe, lord_critical, actual_threats, effective_def = self._home_defense_shortfall(
+            s, exclude_ids
+        )
+        if lord_critical:
+            return True, True, actual_threats, effective_def
+        if actual_threats <= 0:
+            return False, False, 0, effective_def
+        if effective_def <= 0.0:
+            return True, False, actual_threats, effective_def
+        # Also evaluate balance-aware combat power when unit kinds are known
+        home = s.get("home")
+        positions = s.get("positions") or {}
+        kinds = s.get("kinds") or {}
+        hostile_kinds = s.get("hostile_kinds") or {}
+        threats_me = (s.get("threats") or {}).get(s["me"], ())
+        threat_ids = {u["nr"] for u in threats_me}
+        for band in s.get("bands") or ():
+            if band.get("at_her_keep"):
+                threat_ids.update(band.get("units") or ())
+        threat_kind_list = [hostile_kinds[nr] for nr in threat_ids if nr in hostile_kinds]
+        home_def_kinds = [
+            kinds[nr]
+            for nr in (*s["army"]["melee"], *s["army"]["ranged"])
+            if nr not in exclude_ids
+            and nr in kinds
+            and (
+                positions.get(nr) is None
+                or home is None
+                or distance(positions[nr], home) <= HOME_RADIUS
+            )
+        ]
+        power_collapse = False
+        if threat_kind_list and home_def_kinds:
+            table = self._fight(s)
+            t_pow = self.force_combat_power(threat_kind_list, s=s, fight=table)
+            d_pow = self.force_combat_power(home_def_kinds, s=s, fight=table)
+            avg_d = d_pow / float(len(home_def_kinds))
+            eff_d_pow = d_pow + max(0.0, effective_def - len(home_def_kinds)) * avg_d
+            power_collapse = t_pow > 1.50 * eff_d_pow
+        count_collapse = actual_threats > 1.50 * effective_def
+        return (count_collapse or power_collapse), False, actual_threats, effective_def
+
+    def _detach_partial_home_recall(self, s, deficit: int, *, attrition_floor: int) -> list[int]:
+        """Proportionally recall ONLY `deficit` committed units (closest to home, not hitting Lord)."""
+        st = self._campaign_state
+        if deficit <= 0 or len(st.unit_ids) < 16:
+            return []
+        if deficit > int(len(st.unit_ids) * 0.40):
+            return []
+        if len(st.unit_ids) - deficit < max(attrition_floor, 10):
+            return []
+        home = s.get("home")
+        positions = s.get("positions") or {}
+        fights = s.get("fights") or {}
+        enemy_lord = (s.get("enemy_lords") or {}).get(st.target)
+        candidates = sorted(
+            st.unit_ids,
+            key=lambda nr: (
+                1 if (enemy_lord is not None and fights.get(nr) == enemy_lord) else 0,
+                distance(positions[nr], home) if (home is not None and nr in positions) else 0,
+                nr,
+            ),
+        )
+        recalled = candidates[:deficit]
+        recalled_set = set(recalled)
+        st.unit_ids.difference_update(recalled_set)
+        st.staging_units.difference_update(recalled_set)
+        self.campaign_out.difference_update(recalled_set)
+        st.last_recall_reason = "partial_home_recall"
+        st.last_partial_recall_units = tuple(recalled)
+        return recalled
 
     def _home_defense_shortfall(self, s, exclude_ids):
         """Return `(severe_shortfall, lord_critical, actual_threats, effective_home_defenders)`."""
@@ -3724,20 +3904,16 @@ class Council:
         return severe_shortfall, lord_critical, actual_threats, effective_def
 
     def _reconcile_campaign(self, s, melee, ranged):
-        """Prune dead/missing units and apply the 5 strict recall conditions to an active campaign."""
+        """Prune dead/missing units and apply the 5 strict recall conditions to an active campaign.
+
+        Opus P0 #1:
+        - While `lord_finish` lock is active and home keep is NOT genuinely collapsing, routine
+          `campaign_disabled` / `assault_disabled` / non-collapse holds MUST NOT abort the finish!
+        - Moderate home threats support proportional partial recall (`_detach_partial_home_recall`)
+          instead of aborting a 48-man strike force attacking the enemy Lord.
+        """
         st = self._campaign_state
         if not st.unit_ids and st.target is None:
-            return
-        assault_enabled = bool(s.get("campaign_assault_enabled", True))
-        harass_enabled = bool(s.get("campaign_harass_enabled", True))
-        if not s.get("campaign_enabled") or (not assault_enabled and not harass_enabled):
-            self._abort_campaign("campaign_disabled")
-            return
-        if st.mode == "assault" and not assault_enabled:
-            self._abort_campaign("assault_disabled")
-            return
-        if st.mode == "harass" and not harass_enabled:
-            self._abort_campaign("harass_disabled")
             return
 
         # Prune units that are genuinely dead/gone (absent from alive army lists),
@@ -3748,32 +3924,66 @@ class Council:
 
         keeps = s.get("keeps") or {}
         eligible = [e for e in (s.get("enemies") or ()) if e in keeps]
-        # 1. Target eliminated
+        # 1. Target eliminated (always releases even if lord_finish_lock was set)
         if st.target not in eligible:
             self._abort_campaign("target_eliminated")
             return
 
-        # 2. Explicit emergency defense lock (NOT ordinary _comes(s) or a minor 1-3 unit raid!)
-        if self._defense_lock_active(s, include_held=False):
-            self._abort_campaign("emergency_defense_lock")
+        lord_finish_locked = self._is_lord_finish_locked(s)
+        collapsing, lord_critical, act_t, eff_d = self._home_genuinely_collapsing(s, st.unit_ids)
+        lord_finish_protected = (
+            lord_finish_locked and not collapsing and not s.get("force_abort_lord_finish")
+        )
+
+        assault_enabled = bool(s.get("campaign_assault_enabled", True))
+        harass_enabled = bool(s.get("campaign_harass_enabled", True))
+        if not lord_finish_protected:
+            if not s.get("campaign_enabled") or (not assault_enabled and not harass_enabled):
+                self._abort_campaign("campaign_disabled")
+                return
+            if st.mode == "assault" and not assault_enabled:
+                self._abort_campaign("assault_disabled")
+                return
+        if st.mode == "harass" and not harass_enabled:
+            self._abort_campaign("harass_disabled")
             return
 
-        # 3. Severe home defense shortfall (actual threats at home > 1.25 * effective defenders)
-        severe_shortfall, lord_critical, _act_t, _eff_d = self._home_defense_shortfall(
+        min_start_total, min_continue_total, _, _ = self._campaign_thresholds(s)
+        attrition_floor = (
+            min(min_start_total, max(2 if lord_finish_locked else 4, min_continue_total // 2))
+            if st.mode == "assault"
+            else 3
+        )
+
+        # 2. Explicit emergency defense lock (NOT ordinary _comes(s) or a minor 1-3 unit raid!).
+        # When `lord_finish` lock is active, only genuine home collapse (or explicit force abort)
+        # can break the finish lock.
+        if self._defense_lock_active(s, include_held=False):
+            if not lord_finish_protected:
+                self._abort_campaign("emergency_defense_lock")
+                return
+
+        # 3. Severe home defense shortfall (with proportional partial recall for moderate threats!)
+        severe_shortfall, lord_crit_sf, _act_t2, _eff_d2 = self._home_defense_shortfall(
             s, st.unit_ids
         )
-        if lord_critical:
+        if lord_critical or lord_crit_sf:
             self._abort_campaign("lord_critical")
             return
         if severe_shortfall:
-            self._abort_campaign("severe_home_shortfall")
-            return
+            deficit = max(1, math.ceil(act_t * 1.25 - eff_d))
+            if not collapsing and self._detach_partial_home_recall(
+                s, deficit, attrition_floor=attrition_floor
+            ):
+                pass
+            else:
+                self._abort_campaign("severe_home_shortfall")
+                return
+        elif s.get("recall_mode") == "partial" and int(s.get("recall_units_needed", 0) or 0) > 0:
+            req_def = int(s["recall_units_needed"])
+            self._detach_partial_home_recall(s, req_def, attrition_floor=attrition_floor)
 
         # 4. Committed force attrited below continuation floor
-        min_start_total, min_continue_total, _, _ = self._campaign_thresholds(s)
-        attrition_floor = (
-            min(min_start_total, max(4, min_continue_total // 2)) if st.mode == "assault" else 3
-        )
         if len(st.unit_ids) < attrition_floor:
             self._abort_campaign("force_attrited")
             return
@@ -3994,7 +4204,7 @@ class Council:
             if fortifications is not None
             else (s.get("enemy_fortifications") or {}).get(target)
         )
-        wall_cnt = float((s.get("enemy_walls") or {}).get(target, 0) or 0)
+        wall_cnt = float(_target_walls(s, target)[0])
         fort_score = _fortification_score(raw_forts) + min(10.0, 0.25 * wall_cnt)
         if fort_score > 0.0:
             if siege_supported:
@@ -4236,30 +4446,81 @@ class Council:
             self._abort_secondary_front()
             return []
 
-        def _unprotected_workers(target_slot):
-            e_keep = keeps.get(target_slot)
-            if e_keep is None or not enemy_workers:
-                return []
-            e_lord_tile = (s.get("lord_tiles") or {}).get(target_slot) or e_keep
-            guard_tiles = [
-                pt for hnr, pt in hostile.items() if hostile_kinds.get(hnr) not in _WORKER_KINDS
-            ]
-            cands = []
+        # Astra P1 #6: Build ONE Chebyshev spatial grid (radius=10) over guard tiles and
+        # pre-bucket enemy workers by target slot in a single O(N_guards + N_workers) pass,
+        # eliminating the O(N^2) worker x guard scan and the duplicate call after target selection.
+        # Exact bit-for-bit parity with brute-force `any(distance(w_pos, gp) <= 10)`.
+        lord_tiles = s.get("lord_tiles") or {}
+        sec_cand_set = frozenset(secondary_candidates)
+        workers_by_owner: dict[int, list[tuple[int, tuple[int, int]]]] = {}
+        if enemy_workers:
             for w_nr, w_info in enemy_workers.items():
                 if not isinstance(w_info, collections.abc.Mapping):
                     continue
-                if w_info.get("owner") != target_slot:
+                w_owner = w_info.get("owner")
+                if w_owner not in sec_cand_set:
                     continue
                 raw_pos = w_info.get("pos")
                 if raw_pos is None or len(raw_pos) < 2:
                     continue
-                w_pos = (int(raw_pos[0]), int(raw_pos[1]))
-                if distance(w_pos, e_lord_tile) <= 10:
+                workers_by_owner.setdefault(w_owner, []).append(
+                    (int(w_nr), (int(raw_pos[0]), int(raw_pos[1])))
+                )
+
+        guard_grid = None
+        if workers_by_owner:
+            # Reuse cached grid within the same observation snapshot when `hostile` is unchanged.
+            snap_key = (self.pictures, id(hostile), len(hostile), id(hostile_kinds))
+            cached_gg = getattr(self, "_sec_guard_grid", None)
+            if self.pictures > 0 and cached_gg is not None and cached_gg[0] == snap_key:
+                guard_grid = cached_gg[1]
+            else:
+                guard_tiles = [
+                    (int(pt[0]), int(pt[1]))
+                    for hnr, pt in hostile.items()
+                    if hostile_kinds.get(hnr) not in _WORKER_KINDS
+                ]
+                guard_grid = situation.soldier_grid(guard_tiles, radius=10)
+                if self.pictures > 0:
+                    self._sec_guard_grid = (snap_key, guard_grid)
+
+        unprotected_cache: dict[int, list[tuple[int, int, tuple[int, int]]]] = {}
+
+        def _unprotected_workers(target_slot):
+            cached = unprotected_cache.get(target_slot)
+            if cached is not None:
+                return cached
+            e_keep = keeps.get(target_slot)
+            slot_workers = workers_by_owner.get(target_slot)
+            if e_keep is None or not slot_workers:
+                unprotected_cache[target_slot] = []
+                return []
+            e_lord_tile = lord_tiles.get(target_slot) or e_keep
+            lx, ly = int(e_lord_tile[0]), int(e_lord_tile[1])
+            hx, hy = int(home[0]), int(home[1])
+            sees = guard_grid.sees
+            cands = []
+            for w_nr, w_pos in slot_workers:
+                wx, wy = w_pos
+                dx_l = wx - lx
+                if dx_l < 0:
+                    dx_l = -dx_l
+                dy_l = wy - ly
+                if dy_l < 0:
+                    dy_l = -dy_l
+                if (dx_l if dx_l >= dy_l else dy_l) <= 10:
                     continue
-                if any(distance(w_pos, gp) <= 10 for gp in guard_tiles):
+                if sees(wx, wy):
                     continue
-                cands.append((distance(w_pos, home), int(w_nr), w_pos))
+                dx_h = wx - hx
+                if dx_h < 0:
+                    dx_h = -dx_h
+                dy_h = wy - hy
+                if dy_h < 0:
+                    dy_h = -dy_h
+                cands.append((dx_h if dx_h >= dy_h else dy_h, w_nr, w_pos))
             cands.sort()
+            unprotected_cache[target_slot] = cands
             return cands
 
         def _exposed_hostiles(target_slot):
@@ -4536,9 +4797,20 @@ class Council:
                 "fallback_",
             )
         ) or (s.get("commit_attack") is False and not explicit_harass_c)
-        assault_enabled = bool(s.get("campaign_assault_enabled", True)) and not defensive_hold_c
+        lord_finish_protected = (
+            st.mode == "assault"
+            and bool(st.unit_ids)
+            and self._is_lord_finish_locked(s)
+            and not self._home_genuinely_collapsing(s, st.unit_ids)[0]
+            and not s.get("force_abort_lord_finish")
+        )
+        assault_enabled = (
+            bool(s.get("campaign_assault_enabled", True)) and not defensive_hold_c
+        ) or lord_finish_protected
         harass_enabled = bool(s.get("campaign_harass_enabled", True)) and not defensive_hold_c
-        if not s.get("campaign_enabled") or (not assault_enabled and not harass_enabled):
+        if (not s.get("campaign_enabled") and not lord_finish_protected) or (
+            not assault_enabled and not harass_enabled
+        ):
             if defensive_hold_c and (st.unit_ids or st.target is not None):
                 self._abort_campaign("defensive_hold")
             self._harass_kiting_units.clear()
@@ -4800,8 +5072,13 @@ class Council:
                     st.unit_ids.update(new_spare)
                     committed_melee = [*committed_melee, *spare_melee]
                     committed_ranged = [*committed_ranged, *spare_ranged]
-            elif new_spare and (
-                (st.phase == "assemble" and cur_dist_home <= 25) or len(new_spare) >= reinf_batch
+            elif (
+                new_spare
+                and not defensive_hold_c
+                and (
+                    (st.phase == "assemble" and cur_dist_home <= 25)
+                    or len(new_spare) >= reinf_batch
+                )
             ):
                 st.unit_ids.update(new_spare)
                 committed_melee = [*committed_melee, *spare_melee]
@@ -5003,10 +5280,66 @@ class Council:
         melee_on_lord = not lord_unreachable and (
             lord_under_melee or min_melee_lord_dist <= 14 or st.lord_finish_lock == enemy_lord
         )
-        needs_breach = (
-            bool(all_forts)
+        # Opus P1 #4: Detect plain closed walls (`enemy_walls` / impassable wall ring around
+        # enemy keep) EVEN WHEN NO GATEHOUSE OR TOWER IS PRESENT, so heavy melee never stalls
+        # 2,500 ticks issuing useless "move to keep" orders against a wall-only enclosure!
+        wall_count, wall_entries = _target_walls(s, target)
+        road_obj_b = s.get("road")
+        road_blocks_keep = False
+        road_wall_ring = False
+        if (
+            road_obj_b is not None
+            and active_melee
             and not melee_on_lord
-            and (lord_unreachable or (min_melee_dist <= 45 and (bool(gatehouses) or melee_stalled)))
+            and (min_melee_dist <= 45 or lord_unreachable)
+        ):
+            m_probe = min(active_melee, key=lambda nr: (distance(positions[nr], enemy_keep), nr))
+            m_pt = positions[m_probe]
+            way_fn = getattr(road_obj_b, "way", None)
+            if callable(way_fn):
+                try:
+                    path_to_lord = way_fn(kinds.get(m_probe, ARAB_SWORDSMAN), m_pt, lord_pos)
+                    if path_to_lord is None:
+                        road_blocks_keep = True
+                except Exception:
+                    road_blocks_keep = False
+            if road_blocks_keep and wall_count == 0:
+                logic_arr = getattr(road_obj_b, "logic", None)
+                if logic_arr is not None:
+                    wall_bit = getattr(fortress.facts, "WALL_LOGIC_BIT", 0x100)
+                    kx, ky = int(enemy_keep[0]), int(enemy_keep[1])
+                    wide = 404
+                    found_w = 0
+                    for wy in range(max(0, ky - 22), min(399, ky + 23)):
+                        base_c = (wy + 2) * wide + 2
+                        for wx in range(max(0, kx - 22), min(399, kx + 23)):
+                            if logic_arr[base_c + wx] & wall_bit:
+                                found_w += 1
+                                if found_w >= 6:
+                                    road_wall_ring = True
+                                    break
+                        if road_wall_ring:
+                            break
+        has_wall_enclosure = wall_count > 0 or bool(wall_entries) or road_wall_ring
+        has_enclosure = bool(all_forts) or has_wall_enclosure
+        needs_breach = (
+            has_enclosure
+            and not melee_on_lord
+            and (
+                lord_unreachable
+                or (
+                    min_melee_dist <= 45
+                    and (
+                        bool(gatehouses)
+                        or melee_stalled
+                        or (has_wall_enclosure and road_blocks_keep)
+                    )
+                )
+            )
+        )
+        st.needs_siege_breach = bool(needs_breach)
+        st.breach_reason = (
+            ("closed_wall_ring" if not all_forts else "fortified_keep") if needs_breach else None
         )
 
         near_defenders = [
@@ -6219,21 +6552,116 @@ class Council:
                     )
                 )
             elif needs_breach:
-                # Breach nearest enemy Gatehouse first (falling back to nearest Tower) instead of
-                # stalling outside closed stone walls trying to attack an unreachable Lord!
+                # Breach nearest enemy Gatehouse first (falling back to nearest Tower or wall
+                # segment) instead of stalling outside closed stone walls trying to attack an
+                # unreachable Lord! For plain closed walls with no fort/wall building IDs, engage
+                # reachable defenders/outer houses or pivot to an accessible secondary enemy.
                 breach_pool = gatehouses or towers or all_forts
-                breach_target = min(
-                    breach_pool,
-                    key=lambda f: (distance((f["x"], f["y"]), m_center), f["nr"]),
-                )
-                orders.append(
-                    (
-                        active_melee,
-                        self._order(
-                            s, "strike", "raze", breach_target["nr"], "campaign_assault", target
-                        ),
+                razeable_walls = [w for w in wall_entries if w.get("nr") is not None]
+                if breach_pool:
+                    breach_target = min(
+                        breach_pool,
+                        key=lambda f: (distance((f["x"], f["y"]), m_center), f["nr"]),
                     )
-                )
+                    orders.append(
+                        (
+                            active_melee,
+                            self._order(
+                                s, "strike", "raze", breach_target["nr"], "campaign_assault", target
+                            ),
+                        )
+                    )
+                elif razeable_walls:
+                    wall_target = min(
+                        razeable_walls,
+                        key=lambda w: (distance((w["x"], w["y"]), m_center), w["nr"]),
+                    )
+                    orders.append(
+                        (
+                            active_melee,
+                            self._order(
+                                s, "strike", "raze", wall_target["nr"], "campaign_assault", target
+                            ),
+                        )
+                    )
+                elif close_def:
+                    m_target = min(close_def, key=lambda nr: (distance(hostile[nr], m_center), nr))
+                    orders.append(
+                        (
+                            active_melee,
+                            self._order(
+                                s, "strike", "attack", m_target, "campaign_assault", target
+                            ),
+                        )
+                    )
+                else:
+                    outer_houses = [
+                        (b_nr, bh)
+                        for b_nr, bh in (s.get("houses") or {}).items()
+                        if getattr(bh, "owner", None) == target
+                        and getattr(bh, "kind", None) != raid.CAMP
+                        and distance(tuple(bh.corner), enemy_keep) > 8
+                    ]
+                    if outer_houses:
+                        b_nr, _ = min(
+                            outer_houses,
+                            key=lambda item: (distance(tuple(item[1].corner), m_center), item[0]),
+                        )
+                        orders.append(
+                            (
+                                active_melee,
+                                self._order(s, "strike", "raze", b_nr, "campaign_assault", target),
+                            )
+                        )
+                    else:
+                        # No fort/wall building ID & no outer houses: pivot to an accessible
+                        # secondary enemy if no siege is on station, else hold at standoff waiting
+                        # for requested siege engines (NEVER spam useless "move to keep"!).
+                        alt_targets = [
+                            e
+                            for e in eligible
+                            if e != target
+                            and not _target_fortifications(s, e)[2]
+                            and _target_walls(s, e)[0] == 0
+                            and (s.get("enemy_lords") or {}).get(e) not in self.out_of_reach
+                        ]
+                        if alt_targets and not _siege_in_support_range(target):
+                            alt_e = min(
+                                alt_targets,
+                                key=lambda e: (
+                                    _coalition_defense(e),
+                                    distance(m_center, keeps[e]),
+                                    e,
+                                ),
+                            )
+                            st.target = alt_e
+                            self._campaign_target = alt_e
+                            st.best_dist = distance(m_center, keeps[alt_e])
+                            st.last_progress_tick = tick
+                            st.known_gatehouses.clear()
+                            st.lord_finish_lock = None
+                            st.needs_siege_breach = False
+                            st.breach_reason = None
+                            orders.append(
+                                (
+                                    active_melee,
+                                    self._order(
+                                        s, "strike", "move", keeps[alt_e], "campaign_assault", alt_e
+                                    ),
+                                )
+                            )
+                        else:
+                            breach_hold = _standoff(
+                                home, enemy_keep, max(24, int(round(siege_standoff * 0.6)))
+                            )
+                            orders.append(
+                                (
+                                    active_melee,
+                                    self._order(
+                                        s, "strike", "move", breach_hold, "campaign_assault", target
+                                    ),
+                                )
+                            )
             elif m_dist <= 35 and not lord_unreachable:
                 if close_def:
                     m_target = min(close_def, key=lambda nr: (distance(hostile[nr], m_center), nr))

@@ -379,6 +379,7 @@ def test_fortress_garrison_never_leaks_ai_lord_assassin_file_limits(monkeypatch)
 
 
 def test_bridge_protocol_version_extraction_and_fallback_lag_audit(tmp_path):
+    canon_init = (ROOT / "bridge" / "villagestudio" / "init.lua").read_bytes()
     canon_logik = (ROOT / "bridge" / "villagestudio" / "logik.lua").read_bytes()
     canon_eye = (ROOT / "ai" / "eye" / "eye.lua").read_bytes()
 
@@ -397,12 +398,13 @@ def test_bridge_protocol_version_extraction_and_fallback_lag_audit(tmp_path):
     assert extract_bridge_protocol_version("-- legacy script\n", kind="logik") == "logik-v0-legacy"
     assert extract_bridge_protocol_version("-- legacy eye\n", kind="eye") == "eye-v1-legacy"
 
-    # Case A: Active AND bundled fallback both match canonical -> clean audit, zero warnings
+    # Case A: Active AND bundled fallback (including init.lua) match canonical -> clean audit, zero warnings
     synced = tmp_path / "synced_game"
     (synced / "ucp" / "villagestudio").mkdir(parents=True)
     (synced / "ucp" / "modules" / "villagestudio-0.1.0").mkdir(parents=True)
     (synced / "ucp" / "villagestudio" / "logik.lua").write_bytes(canon_logik)
     (synced / "ucp" / "villagestudio" / "eye.lua").write_bytes(canon_eye)
+    (synced / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua").write_bytes(canon_init)
     (synced / "ucp" / "modules" / "villagestudio-0.1.0" / "logik.lua").write_bytes(canon_logik)
     (synced / "ucp" / "modules" / "villagestudio-0.1.0" / "eye.lua").write_bytes(canon_eye)
 
@@ -412,6 +414,7 @@ def test_bridge_protocol_version_extraction_and_fallback_lag_audit(tmp_path):
     assert clean.any_fallback_drifted_from_canonical is False
     assert clean.warnings == ()
     by_name = {f.name: f for f in clean.files}
+    assert by_name["init.lua"].active_sha256 == hashlib.sha256(canon_init).hexdigest()
     assert by_name["logik.lua"].active_sha256 == hashlib.sha256(canon_logik).hexdigest()
     assert by_name["eye.lua"].fallback_sha256 == hashlib.sha256(canon_eye).hexdigest()
 
@@ -421,6 +424,7 @@ def test_bridge_protocol_version_extraction_and_fallback_lag_audit(tmp_path):
     (lagging / "ucp" / "modules" / "villagestudio-0.1.0").mkdir(parents=True)
     (lagging / "ucp" / "villagestudio" / "logik.lua").write_bytes(canon_logik)
     (lagging / "ucp" / "villagestudio" / "eye.lua").write_bytes(canon_eye)
+    (lagging / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua").write_bytes(canon_init)
     (lagging / "ucp" / "modules" / "villagestudio-0.1.0" / "logik.lua").write_text(
         "if cmd.startGold and cmd.snap and cmd.stance and cmd.reloadSiege then end\n",
         encoding="utf-8",
@@ -450,11 +454,19 @@ def test_bridge_protocol_version_extraction_and_fallback_lag_audit(tmp_path):
     (zipped / "ucp" / "villagestudio" / "logik.lua").write_bytes(canon_logik)
     (zipped / "ucp" / "villagestudio" / "eye.lua").write_bytes(canon_eye)
     with zipfile.ZipFile(zipped / "ucp" / "modules" / "villagestudio-0.1.0.zip", "w") as zf:
+        zf.writestr("init.lua", "-- ancient bundled init\n")
         zf.writestr("logik.lua", "-- ancient bundled logik\n")
         zf.writestr("eye.lua", "-- ancient bundled eye\n")
     zip_audit = audit_bridge_files(zipped)
     assert zip_audit.any_fallback_lags_active is True
-    assert all(f.fallback_exists and f.fallback_lags_active for f in zip_audit.files)
+    assert all(
+        f.fallback_exists and f.fallback_lags_active
+        for f in zip_audit.files
+        if f.name != "init.lua"
+    )
+    zip_by_name = {f.name: f for f in zip_audit.files}
+    assert zip_by_name["init.lua"].fallback_exists is True
+    assert zip_by_name["init.lua"].active_matches_canonical is False
 
     # Case D: verify_install attaches bridge_audit in read-only warning mode
     from tests.test_ucp_series_and_league import _make_synthetic_install
@@ -464,6 +476,7 @@ def test_bridge_protocol_version_extraction_and_fallback_lag_audit(tmp_path):
     (syn / "ucp" / "villagestudio" / "logik.lua").write_bytes(canon_logik)
     (syn / "ucp" / "villagestudio" / "eye.lua").write_bytes(canon_eye)
     (syn / "ucp" / "modules" / "villagestudio-0.1.0").mkdir(parents=True, exist_ok=True)
+    (syn / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua").write_bytes(canon_init)
     (syn / "ucp" / "modules" / "villagestudio-0.1.0" / "logik.lua").write_text(
         "-- stale\n", encoding="utf-8"
     )

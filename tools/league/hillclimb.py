@@ -954,17 +954,30 @@ def evaluate_competitive_promotion(
         expected_schedule=expected_schedule,
     )
 
+    # Astra P0 #3: Count ONLY opposing/non-teammate matched exposure!
+    # In 2v2, teammates share identical scores (`ratings.py:_agent_outcome_score`), so a 2v2
+    # block where candidate and incumbent only appear as teammates has ZERO opposing signal
+    # and MUST NOT count toward matched cell/mode/block coverage.
+    def _block_has_opposing_exposure(items: Sequence[MatchOutcome]) -> bool:
+        has_cand_non_mate = any(
+            o.is_scoreable
+            and any(candidate_id in team and incumbent_id not in team for team in o.teams)
+            for o in items
+        )
+        has_inc_non_mate = any(
+            o.is_scoreable
+            and any(incumbent_id in team and candidate_id not in team for team in o.teams)
+            for o in items
+        )
+        return has_cand_non_mate and has_inc_non_mate
+
     matched_cell_counts: dict[tuple[str, int, str], int] = defaultdict(int)
     matched_mode_counts: dict[str, int] = defaultdict(int)
-    for items in complete_blocks.values():
-        has_cand = any(
-            o.is_scoreable and any(candidate_id in team for team in o.teams) for o in items
-        )
-        has_inc = any(
-            o.is_scoreable and any(incumbent_id in team for team in o.teams) for o in items
-        )
-        if not (has_cand and has_inc):
+    matched_opposing_pids: set[str] = set()
+    for pid, items in complete_blocks.items():
+        if not _block_has_opposing_exposure(items):
             continue
+        matched_opposing_pids.add(pid)
         for cell in {(o.balance, int(o.start_gold), o.mode) for o in items}:
             matched_cell_counts[cell] += 1
         for m in {o.mode for o in items}:
@@ -1011,7 +1024,7 @@ def evaluate_competitive_promotion(
         require_three_order_ffa4=require_three_order_ffa4,
         expected_schedule=expected_schedule,
     )
-    matched_parent_blocks = paired_ci.n_parent_blocks
+    matched_parent_blocks = min(paired_ci.n_parent_blocks, len(matched_opposing_pids))
     blocks_ok = matched_parent_blocks >= int(min_parent_blocks)
     delta_fitness_ok = paired_ci.delta_fitness_low_95 > 0.0
     delta_rating_ok = paired_ci.delta_rating_low_95 > 0.0
@@ -1448,7 +1461,11 @@ def run_qd_hillclimb(
     if len(p_ids) >= 4:
         holdout_specs.extend(
             generate_2v2_mirrored_blocks(
-                [((p_ids[0], p_ids[1]), (p_ids[2], p_ids[3]))],
+                [
+                    ((p_ids[0], p_ids[1]), (p_ids[2], p_ids[3])),
+                    ((p_ids[0], p_ids[2]), (p_ids[1], p_ids[3])),
+                    ((p_ids[0], p_ids[3]), (p_ids[1], p_ids[2])),
+                ],
                 maps=(HOLDOUT_MAPS_4P[0],),
                 gold_tiers=GOLD_TIERS,
                 balances=BALANCES,

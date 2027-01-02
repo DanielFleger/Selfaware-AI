@@ -23,6 +23,7 @@ one scored decision or gate (AoT Lesson #8 — zero dead knobs).
 from __future__ import annotations
 
 import json
+import math
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -56,10 +57,157 @@ COMBAT_UNIT_TYPES: frozenset[int] = frozenset(
 )
 
 # Minimum hostile-to-defense combat power ratio required for imminent keep threats to
-# force home-crisis preemption when defenders are present (Opus P1: prevents a single
-# 1-HP slave against 40 healthy defenders from forcing emergency home defense).
-HOME_CRISIS_POWER_RATIO = 0.25
+# force home-crisis preemption when defenders are weak/damaged (`< 1.5` power). For healthy
+# garrisons (`>= 1.5`), small raids (<= 3 units) require a genuine threat ratio against
+# effective defense capacity (defenders + healthy Lord) so 3 swordsmen vs 12 defenders or
+# 1 raider vs 4 defenders NEVER abort a 48-man strike force attacking the enemy Lord.
+HOME_CRISIS_POWER_RATIO = 0.35
+SMALL_RAID_MAX_UNITS = 3
+SMALL_RAID_CRISIS_POWER_RATIO = 0.75
+HEALTHY_GARRISON_MIN_POWER = 1.50
+ACTIVE_ASSAULT_COLLAPSE_RATIO = 1.25
 OVERWHELMING_ASSAULT_POWER_RATIO = 1.50
+
+# Separate launch vs sustain risk-quantile lower confidence bound thresholds (Opus P0 #1):
+# Launching a NEW assault requires `lcb >= LAUNCH_LCB_FLOOR` (`0.52`), while an ALREADY-ACTIVE
+# assault sustains down to `SUSTAIN_LCB_FLOOR` (`0.36`), and an engaged Lord-finish push
+# (enemy Lord `<= LORD_FINISH_ENEMY_HP_FRAC` with our troops on the Lord) stays committed
+# unless wiped out (`< LORD_FINISH_MIN_UNITS`) or home keep faces genuine collapse.
+LAUNCH_LCB_FLOOR = 0.52
+SUSTAIN_LCB_FLOOR = 0.36
+LORD_FINISH_ENEMY_HP_FRAC = 0.35
+LORD_FINISH_MIN_UNITS = 2
+
+# Crisp Hand contract for Mind `fear_target` & `tax_mode` outputs (Stage 2 `ai/run.py` wiring):
+FEAR_TARGET_RANGE: tuple[int, int] = (-5, 5)
+TAX_MODE_CONTRACTS: Mapping[str, Mapping[str, Any]] = MappingProxyType(
+    {
+        "cut_tax_boost_pop": MappingProxyType(
+            {
+                "tax_direction": "down_to_neutral",
+                "harvest_allowed": False,
+                "ration_boost_allowed": True,
+                "description": (
+                    "Popularity below pop_buffer - 2: drop tax to neutral (<= neutral_level) "
+                    "and allow ration bump until popularity recovers above pop_buffer."
+                ),
+            }
+        ),
+        "hold_tax_steady": MappingProxyType(
+            {
+                "tax_direction": "hold_at_buffer",
+                "harvest_allowed": False,
+                "ration_boost_allowed": False,
+                "description": (
+                    "Popularity within [pop_buffer - 2, pop_buffer + 6]: hold steady tax "
+                    "without spending headroom below pop_buffer."
+                ),
+            }
+        ),
+        "raise_tax_harvest": MappingProxyType(
+            {
+                "tax_direction": "step_up_harvest",
+                "harvest_allowed": True,
+                "ration_boost_allowed": False,
+                "description": (
+                    "Popularity exceeds pop_buffer + 6: Hand is authorized to step tax UP "
+                    "to harvest surplus popularity into gold (respecting arrival guard while growing)."
+                ),
+            }
+        ),
+    }
+)
+
+# Explicit structured contract separating Hand-consumed Mind outputs (read by `ai/run.py` &
+# `ai/brain/army.py`) from telemetry-only diagnostic fields (audit/logging/creator only).
+HAND_CONSUMED_FIELDS: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "portfolio": ("active_strategy", "active_ace", "home_crisis_preempted"),
+        "economy": (
+            "tax_mode",
+            "fear_target",
+            "supply_mode",
+            "retool_crossbows",
+            "payback_approved",
+            "effective_payback_months",
+            "wood_reserve_met",
+            "food_reserve_met",
+        ),
+        "military": (
+            "primary_role",
+            "squad_fronts",
+            "commit_attack",
+            "assault_active",
+            "lord_finish_active",
+            "recall_mode",
+            "recall_units_needed",
+            "defence_chest_met",
+            "required_chest",
+            "deployment_ready",
+            "recruit_reserve_met",
+            "lord_order",
+            "home_crisis_active",
+        ),
+        "castle": (
+            "target_phase",
+            "normalized_castle_phase",
+            "phase_advance_wanted",
+            "enclose_allowed",
+        ),
+        "team": ("tribute_gold", "joint_target"),
+    }
+)
+
+TELEMETRY_ONLY_FIELDS: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "portfolio": (
+            "primary_strategy",
+            "switched",
+            "dwell_passed",
+            "strategy_scores",
+            "home_crisis_reasons",
+            "fallback_preference",
+            "f8_rules_active",
+            "f10_rng_active",
+            "lookahead_depth",
+        ),
+        "economy": (
+            "relocate_stockpile",
+            "payback_max_months",
+            "horizon_months",
+            "payback_cap_ok",
+            "horizon_covers_payback",
+            "payback_binding_axis",
+            "payback_masked",
+            "post_payback_yield_months",
+            "eco_chain_depth",
+            "option_scores",
+            "tax_harvest_allowed",
+            "in_combat_fear_phase",
+        ),
+        "military": (
+            "role_scores",
+            "standing_home_defense_gold",
+            "uncovered_threat_gold",
+            "ready_combat_units",
+            "raid_peasants_ready",
+            "effective_recruit_floor",
+            "campfire_capacity",
+            "free_people_for_recruit",
+            "recruit_reserve_fraction",
+            "lcb_win_prob",
+            "effective_lcb_floor",
+            "launch_lcb_floor",
+            "sustain_lcb_floor",
+            "enemy_lord_hp_ratio",
+            "home_collapse",
+            "f8_wave_read",
+            "f10_shot_foresight",
+        ),
+        "castle": ("castle_progress", "castle_planning_depth", "option_scores"),
+        "team": ("option_scores",),
+    }
+)
 
 # Canonical operational fallback directives wired from `strategy-author.v1` `fallback`.
 FALLBACK_DIRECTIVES: Mapping[str, Mapping[str, Any]] = MappingProxyType(
@@ -653,6 +801,10 @@ class DecisionContext:
     session_id: str | None = None
     fallback_preference: str | None = None
     unit_gold_costs: Mapping[int, int] | None = None
+    campaign_active: bool = False
+    lord_finish_active: bool = False
+    enemy_lord_hp_ratio: float | None = None
+    assault_units_count: int = 0
 
     def __post_init__(self) -> None:
         if self.context_provenance not in ("ESTIMATE", "UNKNOWN"):
@@ -851,6 +1003,65 @@ class DecisionBundle:
                 )
 
         return (len(reasons) == 0, tuple(reasons))
+
+    def hand_directives(self) -> Mapping[str, Any]:
+        """Extract the crisp Hand-consumed Mind directive contract for `ai/run.py` / `Council`.
+
+        Contains ONLY fields declared in `HAND_CONSUMED_FIELDS` plus domain actions and
+        explicit `tax_mode` / `fear_target` contracts, cleanly separated from telemetry.
+        """
+        port_p = self.portfolio_intent.params
+        eco_p = self.economy_intent.params
+        mil_p = self.military_intent.params
+        cas_p = self.castle_intent.params
+        team_p = self.team_intent.params
+        tax_mode = str(eco_p.get("tax_mode", "hold_tax_steady"))
+        fear_target = max(
+            FEAR_TARGET_RANGE[0],
+            min(FEAR_TARGET_RANGE[1], int(eco_p.get("fear_target", 0) or 0)),
+        )
+        return MappingProxyType(
+            {
+                "active_strategy": self.active_strategy,
+                "active_ace": self.active_ace,
+                "home_crisis_preempted": bool(port_p.get("home_crisis_preempted", False)),
+                "economy_action": self.economy_intent.action,
+                "tax_mode": tax_mode,
+                "tax_harvest_allowed": tax_mode == "raise_tax_harvest",
+                "tax_contract": TAX_MODE_CONTRACTS.get(
+                    tax_mode, TAX_MODE_CONTRACTS["hold_tax_steady"]
+                ),
+                "fear_target": fear_target,
+                "supply_mode": eco_p.get("supply_mode", "mercenary_gold"),
+                "retool_crossbows": bool(eco_p.get("retool_crossbows", False)),
+                "payback_approved": bool(eco_p.get("payback_approved", False)),
+                "effective_payback_months": float(eco_p.get("effective_payback_months", 12.0)),
+                "wood_reserve_met": bool(eco_p.get("wood_reserve_met", True)),
+                "food_reserve_met": bool(eco_p.get("food_reserve_met", True)),
+                "military_action": self.military_intent.action,
+                "primary_role": mil_p.get("primary_role", "heavy_melee"),
+                "squad_fronts": int(mil_p.get("squad_fronts", 1) or 1),
+                "commit_attack": bool(mil_p.get("commit_attack", False)),
+                "assault_active": bool(mil_p.get("assault_active", False)),
+                "lord_finish_active": bool(mil_p.get("lord_finish_active", False)),
+                "recall_mode": str(mil_p.get("recall_mode", "none")),
+                "recall_units_needed": int(mil_p.get("recall_units_needed", 0) or 0),
+                "defence_chest_met": bool(mil_p.get("defence_chest_met", True)),
+                "required_chest": float(mil_p.get("required_chest", 0.0)),
+                "deployment_ready": bool(mil_p.get("deployment_ready", False)),
+                "recruit_reserve_met": bool(mil_p.get("recruit_reserve_met", False)),
+                "lord_order": str(mil_p.get("lord_order", "lord_hold_keep")),
+                "home_crisis_active": bool(mil_p.get("home_crisis_active", False)),
+                "castle_action": self.castle_intent.action,
+                "target_phase": cas_p.get("target_phase", "PROTECT_VITALS"),
+                "normalized_castle_phase": cas_p.get("normalized_castle_phase", "PROTECT_VITALS"),
+                "phase_advance_wanted": bool(cas_p.get("phase_advance_wanted", False)),
+                "enclose_allowed": bool(cas_p.get("enclose_allowed", False)),
+                "team_action": self.team_intent.action,
+                "tribute_gold": int(team_p.get("tribute_gold", 0) or 0),
+                "joint_target": team_p.get("joint_target"),
+            }
+        )
 
     def signature(self) -> dict[str, Any]:
         """Canonical deterministic decision summary across all 5 domains."""
@@ -1253,6 +1464,14 @@ class MindEngine:
         enemy_combat_hp = 0
         outer_rad = threat_rad * 2
         unit_costs = ctx.unit_gold_costs
+        enemy_slots = seat_view.enemies
+        enemy_targets_pos: list[tuple[int, tuple[int, int], tuple[int, int] | None]] = []
+        for eslot, eseat in enemy_slots.items():
+            anchor = eseat.keep or eseat.lord_tile
+            if anchor is not None:
+                enemy_targets_pos.append((eslot, anchor, eseat.lord_tile))
+        engaged_by_enemy: dict[int, int] = {}
+        engaged_at_enemy_units = 0
 
         for own_u in seat_view.own_units:
             hp = own_u.health
@@ -1281,11 +1500,24 @@ class MindEngine:
                         standing_home_defense_gold += 0.25 * u_val
                 else:
                     standing_home_defense_gold += u_val
+                # Check if own combat unit is actively engaged near an enemy keep / lord
+                if enemy_targets_pos:
+                    ux, uy = own_u.x, own_u.y
+                    for eslot, e_keep_pt, e_lord_pt in enemy_targets_pos:
+                        d_k = max(abs(ux - e_keep_pt[0]), abs(uy - e_keep_pt[1]))
+                        d_l = (
+                            max(abs(ux - e_lord_pt[0]), abs(uy - e_lord_pt[1]))
+                            if e_lord_pt is not None
+                            else d_k
+                        )
+                        if d_k <= threat_rad or d_l <= threat_rad:
+                            engaged_at_enemy_units += 1
+                            engaged_by_enemy[eslot] = engaged_by_enemy.get(eslot, 0) + 1
+                            break
             if not active_fighting and (is_combat or ut == lord_type):
                 if own_u.fights is not None or own_u.state in fighting_states:
                     active_fighting = True
 
-        enemy_slots = seat_view.enemies
         ally_slots = seat_view.allies
         has_allies = bool(ally_slots)
         enemy_units_list: list[Any] = []
@@ -1442,21 +1674,72 @@ class MindEngine:
                 )
             )
 
+        # Derive active-assault & Lord-finish commitment state from explicit context OR L0 SeatView
+        # (own combat troops engaged at enemy keep/lord + F12 visible enemy lord health).
+        max_lord_hp_f = float(max(1, ctx.lord_max_hp))
+        observed_enemy_lord_hp_ratio: float | None = None
+        for eslot, eseat in enemy_slots.items():
+            e_lhp = eseat.lord_health
+            if e_lhp is None or e_lhp <= 0:
+                continue
+            if engaged_by_enemy.get(eslot, 0) >= LORD_FINISH_MIN_UNITS or (
+                ctx.campaign_active and len(enemy_slots) == 1
+            ):
+                ratio = float(e_lhp) / max_lord_hp_f
+                if observed_enemy_lord_hp_ratio is None or ratio < observed_enemy_lord_hp_ratio:
+                    observed_enemy_lord_hp_ratio = ratio
+        effective_enemy_lord_hp_ratio = (
+            float(ctx.enemy_lord_hp_ratio)
+            if ctx.enemy_lord_hp_ratio is not None
+            else observed_enemy_lord_hp_ratio
+        )
+        effective_assault_units = max(int(ctx.assault_units_count), engaged_at_enemy_units)
+        assault_active = bool(
+            ctx.campaign_active or ctx.lord_finish_active or engaged_at_enemy_units >= 4
+        )
+        lord_finish_active = bool(
+            ready_combat_units >= LORD_FINISH_MIN_UNITS
+            and (
+                ctx.lord_finish_active
+                or (
+                    effective_enemy_lord_hp_ratio is not None
+                    and effective_enemy_lord_hp_ratio <= LORD_FINISH_ENEMY_HP_FRAC
+                    and (engaged_at_enemy_units >= LORD_FINISH_MIN_UNITS or ctx.campaign_active)
+                )
+            )
+        )
+
         # 1. Portfolio / Ace switching with realistic home-crisis survival preemption + dwell.
-        # Triggers ONLY on explicit override, critical lord HP (< 0.35), or genuine hostile
-        # combat threat that is undefended or meets power ratio >= 0.25 at keep (or >= 1.50
-        # overwhelming assault within THREAT_RADIUS). A single 1-HP slave against 40 healthy
-        # defenders has ratio ~0.0002 << 0.25 and NEVER triggers crisis preemption.
+        # Aligned with Council small-raid immunity & proportional recall (Opus P0 #1):
+        # - A handful of raiders (1-3 units) well below healthy home garrison capacity (e.g.
+        #   3 swordsmen vs 12 defenders or 1 raider vs 4 defenders) NEVER triggers a full-army
+        #   crisis recall!
+        # - During an active assault / Lord-finish, moderate threats that exceed home defenders
+        #   without threatening keep collapse request PROPORTIONAL partial recall (`recall_mode="partial"`)
+        #   instead of aborting a 48-man strike force attacking the enemy Lord.
+        # - Genuine home collapse (critical Lord HP < 0.35, undefended keep under assault, or
+        #   overwhelming hostile power at keep) immediately triggers full crisis recall.
+        lord_credit = 2.0 if lord_hp_frac >= 0.50 else 0.0
+        effective_home_defense_power = home_defense_power + lord_credit
+        healthy_small_raid_covered = (
+            home_threats <= SMALL_RAID_MAX_UNITS
+            and imminent_keep_threats <= SMALL_RAID_MAX_UNITS
+            and home_defense_power >= HEALTHY_GARRISON_MIN_POWER
+            and lord_hp_frac >= 0.50
+            and hostile_threat_power < SMALL_RAID_CRISIS_POWER_RATIO * effective_home_defense_power
+        )
+
         home_crisis_reasons: list[str] = []
+        home_collapse = False
+        recall_mode = "none"
+        recall_units_needed = 0
+
         if ctx.home_crisis_override:
             home_crisis_reasons.append("explicit_crisis_override")
+            home_collapse = True
         if lord_hp_frac < LORD_CRITICAL_HP_FRAC:
             home_crisis_reasons.append("lord_hp_critical")
-        if imminent_keep_threats > 0 and (
-            home_defenders == 0
-            or hostile_threat_power >= HOME_CRISIS_POWER_RATIO * home_defense_power
-        ):
-            home_crisis_reasons.append("imminent_keep_threat")
+            home_collapse = True
         if home_threats >= 4 and (
             home_defenders == 0
             or hostile_threat_power >= OVERWHELMING_ASSAULT_POWER_RATIO * home_defense_power
@@ -1466,7 +1749,63 @@ class MindEngine:
             )
         ):
             home_crisis_reasons.append("overwhelming_home_assault")
+            home_collapse = True
+
+        if imminent_keep_threats > 0 and not healthy_small_raid_covered:
+            if assault_active or lord_finish_active:
+                collapse_mult = (
+                    OVERWHELMING_ASSAULT_POWER_RATIO
+                    if lord_finish_active
+                    else ACTIVE_ASSAULT_COLLAPSE_RATIO
+                )
+                undefended_collapse = home_defenders == 0 and (
+                    imminent_keep_threats >= 4 or hostile_threat_power >= 3.0 or lord_hp_frac < 0.75
+                )
+                if undefended_collapse or (
+                    hostile_threat_power >= collapse_mult * effective_home_defense_power
+                ):
+                    home_crisis_reasons.append("imminent_keep_threat")
+                    home_collapse = True
+                elif hostile_threat_power > home_defense_power and not home_collapse:
+                    deficit = max(1, math.ceil(hostile_threat_power * 1.25 - home_defense_power))
+                    if (
+                        effective_assault_units >= 12
+                        and deficit <= int(effective_assault_units * 0.40)
+                        and (effective_assault_units - deficit) >= 8
+                    ):
+                        recall_mode = "partial"
+                        recall_units_needed = deficit
+                    elif hostile_threat_power >= ACTIVE_ASSAULT_COLLAPSE_RATIO * home_defense_power:
+                        home_crisis_reasons.append("imminent_keep_threat")
+                        home_collapse = True
+            elif home_defenders == 0 or (
+                hostile_threat_power >= HOME_CRISIS_POWER_RATIO * home_defense_power
+            ):
+                home_crisis_reasons.append("imminent_keep_threat")
+                home_collapse = True
+
+        # Moderate non-imminent home threat during an active assault: proportional partial recall
+        if (
+            not home_crisis_reasons
+            and recall_mode == "none"
+            and (assault_active or lord_finish_active)
+            and home_threats > 0
+            and not healthy_small_raid_covered
+            and hostile_threat_power > effective_home_defense_power
+        ):
+            deficit = max(1, math.ceil(hostile_threat_power * 1.25 - home_defense_power))
+            if (
+                effective_assault_units >= 12
+                and deficit <= int(effective_assault_units * 0.40)
+                and (effective_assault_units - deficit) >= 8
+            ):
+                recall_mode = "partial"
+                recall_units_needed = deficit
+
         home_crisis = bool(home_crisis_reasons)
+        if home_crisis:
+            recall_mode = "full"
+            recall_units_needed = max(effective_assault_units, ready_combat_units)
 
         portfolio_intent, switched = self._score_portfolio(
             st,
@@ -1498,6 +1837,7 @@ class MindEngine:
             float(pressure_cv.value),
             st.active_strategy,
             active_fighting=active_fighting,
+            assault_active=assault_active,
             fallback_pref=active_fallback,
         )
         audit.extend(economy_intent.gates)
@@ -1515,6 +1855,14 @@ class MindEngine:
             l0_win_prob=l0_win_prob,
             l0_uncertainty=l0_uncertainty,
             home_crisis=home_crisis,
+            home_collapse=home_collapse,
+            assault_active=assault_active,
+            lord_finish_active=lord_finish_active,
+            enemy_lord_hp_ratio=effective_enemy_lord_hp_ratio,
+            recall_mode=recall_mode,
+            recall_units_needed=recall_units_needed,
+            hostile_threat_power=hostile_threat_power,
+            home_defense_power=home_defense_power,
             fallback_pref=active_fallback,
             ready_combat_units=ready_combat_units,
             standing_home_defense_gold=standing_home_defense_gold,
@@ -1810,6 +2158,7 @@ class MindEngine:
         active_strategy: str,
         *,
         active_fighting: bool = False,
+        assault_active: bool = False,
         fallback_pref: str | None = None,
     ) -> ScoredIntent:
         econ_cfg = self.pack.economy
@@ -1895,19 +2244,24 @@ class MindEngine:
         )
 
         # 6. Fear factor target (eco phase vs combat phase derived strictly from L0 SeatView)
-        in_combat = active_fighting or home_threats >= 3 or pressure >= 0.48
+        in_combat = active_fighting or assault_active or home_threats >= 3 or pressure >= 0.48
         can_dial_fear = self.pack.has_ability("eco.fear_factor_dial")
         fear_target = (
             econ_cfg.fear_factor_combat_target if in_combat else econ_cfg.fear_factor_eco_target
         )
         if not can_dial_fear:
             fear_target = 0
+        fear_target = max(FEAR_TARGET_RANGE[0], min(FEAR_TARGET_RANGE[1], int(fear_target)))
         gates.append(
             GateTrace(
                 gate_name="economy.fear_factor",
                 passed=can_dial_fear,
                 reason=f"in_combat={in_combat}, target={fear_target}",
-                provenance_kind="PROVEN" if (active_fighting or home_threats >= 3) else "ESTIMATE",
+                provenance_kind=(
+                    "PROVEN"
+                    if (active_fighting or assault_active or home_threats >= 3)
+                    else "ESTIMATE"
+                ),
                 inputs={"in_combat": in_combat, "fear_target": fear_target},
             )
         )
@@ -2013,7 +2367,9 @@ class MindEngine:
             params=MappingProxyType(
                 {
                     "tax_mode": tax_mode,
+                    "tax_harvest_allowed": tax_mode == "raise_tax_harvest",
                     "fear_target": fear_target,
+                    "in_combat_fear_phase": in_combat,
                     "supply_mode": supply_mode,
                     "retool_crossbows": can_retool,
                     "relocate_stockpile": can_relocate,
@@ -2054,6 +2410,14 @@ class MindEngine:
         l0_win_prob: float = 0.55,
         l0_uncertainty: float = 0.30,
         home_crisis: bool = False,
+        home_collapse: bool = False,
+        assault_active: bool = False,
+        lord_finish_active: bool = False,
+        enemy_lord_hp_ratio: float | None = None,
+        recall_mode: str = "none",
+        recall_units_needed: int = 0,
+        hostile_threat_power: float = 0.0,
+        home_defense_power: float = 0.0,
         fallback_pref: str | None = None,
         ready_combat_units: int | None = None,
         standing_home_defense_gold: float | None = None,
@@ -2176,18 +2540,30 @@ class MindEngine:
             )
         )
 
-        # 4. Risk-quantile commit gate (strictly from L0 SeatView win prob & belief uncertainty)
-        # Conservative lower confidence bound on win probability:
-        # lcb = p_win - (risk_quantile - 0.5) * uncertainty
+        # 4. Risk-quantile commit gate with launch vs sustain hysteresis & Lord-finish lock (Opus P0 #1):
+        # - Launching a NEW assault requires `lcb >= LAUNCH_LCB_FLOOR` (`0.52`).
+        # - An ALREADY-ACTIVE assault sustains down to `SUSTAIN_LCB_FLOOR` (`0.36`).
+        # - An engaged Lord-finish push (enemy Lord `<= 0.35` HP with our troops on the Lord)
+        #   stays committed unless wiped out (`< LORD_FINISH_MIN_UNITS`) or home keep collapses!
         lcb_win_prob = l0_win_prob - (mil.risk_quantile - 0.5) * l0_uncertainty
-        commit_attack_ok = lcb_win_prob >= 0.52
+        if lord_finish_active and not home_collapse and ready_combat_units >= LORD_FINISH_MIN_UNITS:
+            effective_lcb_floor = 0.0
+            commit_attack_ok = True
+        elif assault_active:
+            effective_lcb_floor = SUSTAIN_LCB_FLOOR
+            commit_attack_ok = lcb_win_prob >= SUSTAIN_LCB_FLOOR
+        else:
+            effective_lcb_floor = LAUNCH_LCB_FLOOR
+            commit_attack_ok = lcb_win_prob >= LAUNCH_LCB_FLOOR
         gates.append(
             GateTrace(
                 gate_name="military.risk_quantile",
                 passed=commit_attack_ok,
                 reason=(
                     f"lcb={lcb_win_prob:.3f} (p={l0_win_prob:.2f}, "
-                    f"u={l0_uncertainty:.2f}, q={mil.risk_quantile:.2f}) >= 0.52"
+                    f"u={l0_uncertainty:.2f}, q={mil.risk_quantile:.2f}) >= "
+                    f"{effective_lcb_floor:.2f} "
+                    f"(assault_active={assault_active}, lord_finish={lord_finish_active})"
                 ),
                 provenance_kind="ESTIMATE",
                 inputs={
@@ -2195,6 +2571,14 @@ class MindEngine:
                     "l0_win_prob": round(l0_win_prob, 4),
                     "l0_uncertainty": round(l0_uncertainty, 4),
                     "lcb_win_prob": round(lcb_win_prob, 4),
+                    "launch_lcb_floor": LAUNCH_LCB_FLOOR,
+                    "sustain_lcb_floor": SUSTAIN_LCB_FLOOR,
+                    "effective_lcb_floor": effective_lcb_floor,
+                    "assault_active": assault_active,
+                    "lord_finish_active": lord_finish_active,
+                    "enemy_lord_hp_ratio": (
+                        round(enemy_lord_hp_ratio, 4) if enemy_lord_hp_ratio is not None else None
+                    ),
                 },
             )
         )
@@ -2227,17 +2611,28 @@ class MindEngine:
         )
 
         # Choose top military intent
-        if home_crisis or (home_threats >= 4 and not chest_covered):
+        uncovered_mass_threat = (
+            home_threats >= 4
+            and not chest_covered
+            and not lord_finish_active
+            and not (assault_active and hostile_threat_power < home_defense_power)
+        )
+        if home_crisis or uncovered_mass_threat:
             action = "emergency_home_defense"
             score = 1.65 if home_crisis else 1.45
         elif (
             commit_attack_ok
             and deployment_ready
-            and (chest_covered or ready_combat_units >= max(8, min_wave))
+            and (
+                chest_covered
+                or ready_combat_units >= max(8, min_wave)
+                or lord_finish_active
+                or assault_active
+            )
         ):
             # Ready wave launches regardless of idle campfire peasant count (never deadlocked!),
-            # and an already-funded army (>= max(8, min_wave) combat units) launches rather than
-            # stalling in `build_defence_chest` when home is not in crisis.
+            # and an active assault / already-funded army sustains rather than stalling in
+            # `build_defence_chest` when home is not in crisis.
             if squad_fronts >= 2:
                 action = f"multi_front_strike:{primary_role}"
             else:
@@ -2266,6 +2661,18 @@ class MindEngine:
                     "role_scores": MappingProxyType(role_scores),
                     "squad_fronts": squad_fronts,
                     "commit_attack": commit_attack_ok,
+                    "assault_active": assault_active,
+                    "lord_finish_active": lord_finish_active,
+                    "lcb_win_prob": round(lcb_win_prob, 4),
+                    "effective_lcb_floor": effective_lcb_floor,
+                    "launch_lcb_floor": LAUNCH_LCB_FLOOR,
+                    "sustain_lcb_floor": SUSTAIN_LCB_FLOOR,
+                    "enemy_lord_hp_ratio": (
+                        round(enemy_lord_hp_ratio, 4) if enemy_lord_hp_ratio is not None else None
+                    ),
+                    "recall_mode": recall_mode,
+                    "recall_units_needed": recall_units_needed,
+                    "home_collapse": home_collapse,
                     "defence_chest_met": chest_covered,
                     "required_chest": required_chest,
                     "standing_home_defense_gold": standing_home_defense_gold,

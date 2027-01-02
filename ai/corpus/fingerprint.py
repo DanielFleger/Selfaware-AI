@@ -22,6 +22,15 @@ from ai.corpus.schema import (
     MELEE_MATRIX_DIM,
     VANILLA_MELEE_MATRIX,
     VANILLA_NOMINAL_RANGES,
+    VANILLA_SIEGE_BALLISTA_DAMAGE,
+    VANILLA_SIEGE_BALLISTA_DEFAULT_DAMAGE,
+    VANILLA_SIEGE_CATAPULT_DAMAGE,
+    VANILLA_SIEGE_CATAPULT_DEFAULT_DAMAGE,
+    VANILLA_SIEGE_MANGONEL_DAMAGE,
+    VANILLA_SIEGE_MANGONEL_DEFAULT_DAMAGE,
+    VANILLA_SIEGE_ONE_SHOT_THRESHOLD,
+    VANILLA_SIEGE_TREBUCHET_DAMAGE,
+    VANILLA_SIEGE_TREBUCHET_DEFAULT_DAMAGE,
     CombatRules,
     LiveRuleset,
     effective_melee_matrix,
@@ -146,6 +155,9 @@ def balance_fingerprint(rules: LiveRuleset) -> str:
     eff_melee = effective_melee_matrix(rules)
     if eff_melee != VANILLA_MELEE_MATRIX:
         payload["melee_matrix_raw_sha256"] = melee_matrix_raw_sha256(eff_melee)
+    siege_block = _siege_unit_damage_fields(rules)
+    if siege_block != _VANILLA_SIEGE_UNIT_DAMAGE_FIELDS:
+        payload["siege_unit_damage"] = siege_block
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     digest = hashlib.sha256(raw).hexdigest()[:16]
     _cache_put(_BALANCE_FP_CACHE, rules, digest)
@@ -336,6 +348,67 @@ def _merge_canonical_int_table(
     return [[k, merged[k]] for k in sorted(merged)]
 
 
+def _canonical_siege_damage_table(
+    baseline: dict[int, int] | Any,
+    overrides: Any,
+    default_damage: int,
+) -> list[list[int]]:
+    """Canonical sorted `[[uid, dmg], ...]` of all victims whose siege damage != default_damage."""
+    merged = {int(k): int(v) for k, v in baseline.items()}
+    if overrides:
+        for k, v in overrides.items():
+            merged[int(k)] = int(v)
+    d = int(default_damage)
+    return [[k, merged[k]] for k in sorted(merged) if merged[k] != d]
+
+
+def _siege_unit_damage_fields(rules: LiveRuleset) -> dict[str, Any]:
+    bal_def = int(rules.siege_ballista_default_damage)
+    man_def = int(rules.siege_mangonel_default_damage)
+    cat_def = int(rules.siege_catapult_default_damage)
+    treb_def = int(rules.siege_trebuchet_default_damage)
+    return {
+        "siege_one_shot_threshold": int(rules.siege_one_shot_threshold),
+        "siege_ballista_default_damage": bal_def,
+        "siege_mangonel_default_damage": man_def,
+        "siege_catapult_default_damage": cat_def,
+        "siege_trebuchet_default_damage": treb_def,
+        "unit_ballista_damage": _canonical_siege_damage_table(
+            VANILLA_SIEGE_BALLISTA_DAMAGE, rules.unit_ballista_damage, bal_def
+        ),
+        "unit_mangonel_damage": _canonical_siege_damage_table(
+            VANILLA_SIEGE_MANGONEL_DAMAGE, rules.unit_mangonel_damage, man_def
+        ),
+        "unit_catapult_damage": _canonical_siege_damage_table(
+            VANILLA_SIEGE_CATAPULT_DAMAGE, rules.unit_catapult_damage, cat_def
+        ),
+        "unit_trebuchet_damage": _canonical_siege_damage_table(
+            VANILLA_SIEGE_TREBUCHET_DAMAGE, rules.unit_trebuchet_damage, treb_def
+        ),
+    }
+
+
+_VANILLA_SIEGE_UNIT_DAMAGE_FIELDS: dict[str, Any] = {
+    "siege_one_shot_threshold": VANILLA_SIEGE_ONE_SHOT_THRESHOLD,
+    "siege_ballista_default_damage": VANILLA_SIEGE_BALLISTA_DEFAULT_DAMAGE,
+    "siege_mangonel_default_damage": VANILLA_SIEGE_MANGONEL_DEFAULT_DAMAGE,
+    "siege_catapult_default_damage": VANILLA_SIEGE_CATAPULT_DEFAULT_DAMAGE,
+    "siege_trebuchet_default_damage": VANILLA_SIEGE_TREBUCHET_DEFAULT_DAMAGE,
+    "unit_ballista_damage": _canonical_siege_damage_table(
+        VANILLA_SIEGE_BALLISTA_DAMAGE, {}, VANILLA_SIEGE_BALLISTA_DEFAULT_DAMAGE
+    ),
+    "unit_mangonel_damage": _canonical_siege_damage_table(
+        VANILLA_SIEGE_MANGONEL_DAMAGE, {}, VANILLA_SIEGE_MANGONEL_DEFAULT_DAMAGE
+    ),
+    "unit_catapult_damage": _canonical_siege_damage_table(
+        VANILLA_SIEGE_CATAPULT_DAMAGE, {}, VANILLA_SIEGE_CATAPULT_DEFAULT_DAMAGE
+    ),
+    "unit_trebuchet_damage": _canonical_siege_damage_table(
+        VANILLA_SIEGE_TREBUCHET_DAMAGE, {}, VANILLA_SIEGE_TREBUCHET_DEFAULT_DAMAGE
+    ),
+}
+
+
 def toolkit_combat_payload(rules: LiveRuleset) -> dict[str, Any]:
     """Project `LiveRuleset` onto the exact `OpenSHC-Tools-AI` v2 canonical combat JSON schema.
 
@@ -347,7 +420,7 @@ def toolkit_combat_payload(rules: LiveRuleset) -> dict[str, Any]:
     """
     from ai.corpus import probe
 
-    return {
+    payload: dict[str, Any] = {
         "version": TOOLKIT_COMBAT_PROJECTION_VERSION,
         "unit_range": _merge_canonical_int_table(VANILLA_NOMINAL_RANGES, rules.unit_range),
         "unit_health": _merge_canonical_int_table(probe._VANILLA_UNIT_HEALTH, rules.unit_health),
@@ -365,6 +438,8 @@ def toolkit_combat_payload(rules: LiveRuleset) -> dict[str, Any]:
         ),
         "siege_half_ammo": bool(rules.siege_half_ammo),
     }
+    payload.update(_siege_unit_damage_fields(rules))
+    return payload
 
 
 def toolkit_combat_fingerprint(rules: LiveRuleset) -> str:

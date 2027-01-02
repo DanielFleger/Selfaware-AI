@@ -514,6 +514,7 @@ class Tick1AssertionResult:
     observed_human_entries: Mapping[int, int] = field(default_factory=dict)
     snapshot_digest: str | None = None
     observation_snapshot_digest: str | None = None
+    observed_startliste: tuple[int, ...] | None = None
 
 
 def _is_strict_int(val: Any) -> bool:
@@ -1049,6 +1050,171 @@ def _resolve_slot_expectations(
     return dict(zip(slots, seq, strict=True))
 
 
+def _extract_observed_spawn_geometry(
+    tick1_snapshot: Mapping[str, Any],
+    slots: Sequence[int],
+    by_slot: Mapping[int, Mapping[str, Any]],
+    errors: list[str],
+    *,
+    active_slots_explicit: bool,
+) -> tuple[dict[int, int], tuple[int, ...] | None]:
+    """Parse and cross-check independent spawn geometry from `startliste`, `spawn_corners`,
+    per-player `corner`, and top-level `corners` (OpenSHC `playerPositionsArray` 0x01A275D0).
+
+    Returns `(observed_corners_0based_by_slot, normalized_startliste_or_None)`.
+    Rejects duplicate corners, duplicate seats in `startliste`, malformed values, partial
+    corner coverage, and cross-representation conflicts."""
+    active_set = {int(s) for s in slots}
+    sl_corners: dict[int, int] | None = None
+    norm_startliste: tuple[int, ...] | None = None
+
+    # 1. Raw 8-byte `startliste` (corner_0b -> slot - 1, or 246 unassigned)
+    if "startliste" in tick1_snapshot and tick1_snapshot["startliste"] is not None:
+        raw_sl = tick1_snapshot["startliste"]
+        if not isinstance(raw_sl, (list, tuple)) or len(raw_sl) != 8:
+            errors.append(f"Tick-1 startliste must be an 8-element list, got {raw_sl!r}")
+        else:
+            parsed_sl: list[int] = []
+            sl_map: dict[int, int] = {}
+            sl_bad = False
+            for c_idx, raw_v in enumerate(raw_sl):
+                if not _is_strict_int(raw_v):
+                    errors.append(f"Tick-1 startliste[{c_idx}] invalid: {raw_v!r}")
+                    sl_bad = True
+                    continue
+                v = int(raw_v)
+                if v == -10:
+                    v = 246
+                if v != 246 and not (0 <= v <= 7):
+                    errors.append(f"Tick-1 startliste[{c_idx}] out of bounds: {raw_v!r}")
+                    sl_bad = True
+                    continue
+                parsed_sl.append(v)
+                if v != 246:
+                    seat_id = v + 1
+                    if seat_id in sl_map:
+                        errors.append(
+                            f"Tick-1 startliste duplicate assignment for seat {seat_id}: "
+                            f"corners {sl_map[seat_id]} and {c_idx}"
+                        )
+                        sl_bad = True
+                    else:
+                        sl_map[seat_id] = c_idx
+            if not sl_bad:
+                norm_startliste = tuple(parsed_sl)
+                if active_slots_explicit:
+                    extra_sl_seats = sorted(set(sl_map) - active_set)
+                    if extra_sl_seats:
+                        errors.append(
+                            f"Tick-1 startliste contains unscheduled seat(s): {extra_sl_seats}"
+                        )
+                sl_corners = sl_map
+
+    # 2. Inverted 8-element `spawn_corners` (seat 1..8 -> 1-based corner 1..8, 0 unassigned)
+    sc_corners: dict[int, int] | None = None
+    if "spawn_corners" in tick1_snapshot and tick1_snapshot["spawn_corners"] is not None:
+        raw_sc = tick1_snapshot["spawn_corners"]
+        if not isinstance(raw_sc, (list, tuple)) or len(raw_sc) != 8:
+            errors.append(f"Tick-1 spawn_corners must be an 8-element list, got {raw_sc!r}")
+        else:
+            sc_map: dict[int, int] = {}
+            seen_c: dict[int, int] = {}
+            sc_bad = False
+            for idx, raw_c in enumerate(raw_sc):
+                seat_id = idx + 1
+                if not _is_strict_int(raw_c) or not (0 <= int(raw_c) <= 8):
+                    errors.append(f"Tick-1 spawn_corners[{idx}] invalid: {raw_c!r}")
+                    sc_bad = True
+                    continue
+                c_1b = int(raw_c)
+                if c_1b > 0:
+                    c_0b = c_1b - 1
+                    if c_0b in seen_c:
+                        errors.append(
+                            f"Tick-1 spawn_corners duplicate corner {c_1b} for seats "
+                            f"{seen_c[c_0b]} and {seat_id}"
+                        )
+                        sc_bad = True
+                    else:
+                        seen_c[c_0b] = seat_id
+                        sc_map[seat_id] = c_0b
+            if not sc_bad:
+                if active_slots_explicit:
+                    extra_sc_seats = sorted(set(sc_map) - active_set)
+                    if extra_sc_seats:
+                        errors.append(
+                            f"Tick-1 spawn_corners contains unscheduled seat(s): {extra_sc_seats}"
+                        )
+                sc_corners = sc_map
+
+    # 3. Per-player `corner` and/or top-level `corners` mapping
+    raw_top_corners = tick1_snapshot.get("corners")
+    top_corners: dict[int, int] = {}
+    if raw_top_corners is not None:
+        if not isinstance(raw_top_corners, Mapping):
+            errors.append(f"Tick-1 corners must be a mapping, got {raw_top_corners!r}")
+        else:
+            for ck, cv in raw_top_corners.items():
+                if isinstance(ck, bool) or not _is_strict_int(cv):
+                    errors.append(f"Tick-1 corners entry ({ck!r}: {cv!r}) invalid")
+                    continue
+                try:
+                    top_corners[int(ck)] = int(cv)
+                except (TypeError, ValueError):
+                    errors.append(f"Tick-1 corners key invalid: {ck!r}")
+
+    row_corners: dict[int, int] = {}
+    saw_row_corner = False
+    for slot in slots:
+        p = by_slot.get(slot)
+        if p is not None and "corner" in p and p["corner"] is not None:
+            saw_row_corner = True
+            if not _is_strict_int(p["corner"]) or not (0 <= int(p["corner"]) <= 7):
+                errors.append(f"Seat {slot} Tick-1 invalid corner={p['corner']!r}")
+            else:
+                row_corners[slot] = int(p["corner"])
+        elif slot in top_corners:
+            saw_row_corner = True
+            if not (0 <= top_corners[slot] <= 7):
+                errors.append(f"Seat {slot} Tick-1 invalid corner={top_corners[slot]!r}")
+            else:
+                row_corners[slot] = top_corners[slot]
+
+    if saw_row_corner and len(row_corners) != len(slots):
+        missing_c = [s for s in slots if s not in row_corners]
+        errors.append(f"Tick-1 partial corner geometry missing seats: {missing_c}")
+    if len(row_corners) >= 2 and len(set(row_corners.values())) != len(row_corners):
+        errors.append(f"Tick-1 duplicate observed corners across seats: {row_corners}")
+
+    # Cross-check all present representations against each other
+    if sl_corners is not None and sc_corners is not None and sl_corners != sc_corners:
+        errors.append(
+            f"Tick-1 startliste ({sl_corners}) conflicts with spawn_corners ({sc_corners})"
+        )
+
+    observed_corners: dict[int, int] = {}
+    if sl_corners is not None:
+        observed_corners = dict(sl_corners)
+    elif sc_corners is not None:
+        observed_corners = dict(sc_corners)
+
+    if row_corners:
+        if observed_corners:
+            for s in slots:
+                if s in row_corners and observed_corners.get(s) != row_corners[s]:
+                    errors.append(
+                        f"Tick-1 seat {s} corner conflict: row={row_corners[s]} != "
+                        f"startliste/spawn_corners={observed_corners.get(s)}"
+                    )
+        else:
+            observed_corners = dict(row_corners)
+
+    if observed_corners and len(set(observed_corners.values())) != len(observed_corners):
+        errors.append(f"Tick-1 duplicate observed corners across seats: {observed_corners}")
+
+    return observed_corners, norm_startliste
+
+
 def verify_tick1_resources(
     tick1_snapshot: Mapping[str, Any],
     *,
@@ -1059,11 +1225,13 @@ def verify_tick1_resources(
     require_frozen_learning: bool = True,
     expected_teams: Mapping[int, int] | Sequence[int] | None = None,
     expected_ai_types: Mapping[int, int | None] | Sequence[int | None] | None = None,
+    expected_corners: Mapping[int, int] | Sequence[int] | None = None,
     expected_map: str | None = None,
     expected_balance_mode: str | None = None,
     expected_seed: int | None = None,
     expected_match_id: str | None = None,
     require_human_entry: bool = False,
+    require_spawn_geometry: bool = False,
 ) -> Tick1AssertionResult:
     """Assert Tick-1 fair start: symmetric gold & goods (including `pending_start_*` wood,
     stone, bread, gold) across all active seats, strict integer `seed`, `ausgleich == 3`,
@@ -1251,29 +1419,43 @@ def verify_tick1_resources(
 
     team_map = _resolve_slot_expectations(expected_teams, slots, "expected_teams", errors)
     ai_map = _resolve_slot_expectations(expected_ai_types, slots, "expected_ai_types", errors)
+    corner_map = _resolve_slot_expectations(expected_corners, slots, "expected_corners", errors)
 
     observed_gold: dict[int, int] = {}
     observed_goods: dict[int, dict[str, int] | None] = {}
     observed_core_goods: dict[int, dict[str, int]] = {}
     observed_teams: dict[int, int] = {}
     observed_ai_types: dict[int, int] = {}
-    observed_corners: dict[int, int] = {}
     observed_human_entries: dict[int, int] = {}
 
-    raw_top_corners = tick1_snapshot.get("corners")
-    top_corners: dict[int, int] = {}
-    if raw_top_corners is not None:
-        if not isinstance(raw_top_corners, Mapping):
-            errors.append(f"Tick-1 corners must be a mapping, got {raw_top_corners!r}")
+    observed_corners, observed_startliste = _extract_observed_spawn_geometry(
+        tick1_snapshot,
+        slots,
+        by_slot,
+        errors,
+        active_slots_explicit=(active_slots is not None),
+    )
+
+    if require_spawn_geometry or corner_map is not None:
+        if not observed_corners:
+            errors.append(
+                "Tick-1 missing independent spawn geometry (startliste/spawn_corners/corners)"
+            )
         else:
-            for ck, cv in raw_top_corners.items():
-                if isinstance(ck, bool) or not _is_strict_int(cv):
-                    errors.append(f"Tick-1 corners entry ({ck!r}: {cv!r}) invalid")
-                    continue
-                try:
-                    top_corners[int(ck)] = int(cv)
-                except (TypeError, ValueError):
-                    errors.append(f"Tick-1 corners key invalid: {ck!r}")
+            for slot in slots:
+                if slot not in observed_corners:
+                    errors.append(f"Seat {slot} missing observed spawn corner in Tick-1 snapshot")
+                elif corner_map is not None and slot in corner_map:
+                    want_c = int(corner_map[slot])
+                    if observed_corners[slot] != want_c:
+                        errors.append(
+                            f"Seat {slot} Tick-1 corner={observed_corners[slot]} != expected {want_c}"
+                        )
+            extra_c_slots = sorted(set(observed_corners) - {int(s) for s in slots})
+            if extra_c_slots:
+                errors.append(
+                    f"Tick-1 unexpected spawn corners for unscheduled seats: {extra_c_slots}"
+                )
 
     for slot in slots:
         p = by_slot.get(slot)
@@ -1332,14 +1514,6 @@ def verify_tick1_resources(
                 errors.append(
                     f"Seat {slot} Tick-1 current_ai={p['current_ai']} != expected {want_ai}"
                 )
-
-        if "corner" in p:
-            if not _is_strict_int(p["corner"]):
-                errors.append(f"Seat {slot} Tick-1 invalid corner={p['corner']!r}")
-            else:
-                observed_corners[slot] = int(p["corner"])
-        elif slot in top_corners:
-            observed_corners[slot] = top_corners[slot]
 
     # Symmetry invariant: ALL active seats MUST have identical starting gold, identical effective
     # wood/stone/bread (combining current goods + pending_start_*), and identical starting goods
@@ -1411,6 +1585,7 @@ def verify_tick1_resources(
         observed_human_entries=observed_human_entries,
         snapshot_digest=snapshot_digest,
         observation_snapshot_digest=observation_snapshot_digest,
+        observed_startliste=observed_startliste,
     )
 
 
@@ -1628,6 +1803,7 @@ def match_outcome_from_live_artifacts(
     tick_cap_reached: bool = False,
     expected_tick_cap: int | None = None,
     require_human_entry: bool = False,
+    require_spawn_geometry: bool = True,
 ) -> Any:
     """Convert real live match artifacts (`MatchSpec` + Tick-1 audit + terminal `eye.json`)
     into a fail-closed `MatchOutcome`.
@@ -1912,18 +2088,67 @@ def match_outcome_from_live_artifacts(
                 int(s.slot): int(t1_obs_teams[int(s.slot)]) for s in seats
             }
 
+    # Astra P0 #2: Strict, complete, independently observed spawn geometry validation!
+    # Reject empty/missing observed_corners, partial corners, duplicate corners, extra seats,
+    # and rotated/mismatched startliste or corners.
     t1_obs_corners = getattr(tick1_result, "observed_corners", None)
-    if t1_obs_corners is not None:
-        if not isinstance(t1_obs_corners, Mapping):
-            return _invalid_outcome("invalid", f"invalid_tick1_observed_corners:{t1_obs_corners!r}")
-        if t1_obs_corners:
-            for s in seats:
-                want_c = int(getattr(s, "corner", s.slot))
-                got_c = t1_obs_corners.get(int(s.slot))
-                if not _is_strict_int(got_c) or int(got_c) != want_c:
-                    return _invalid_outcome(
-                        "invalid", f"tick1_corner_mismatch_slot_{s.slot}:{got_c!r}!={want_c}"
-                    )
+    t1_obs_startliste = getattr(tick1_result, "observed_startliste", None)
+    if t1_obs_corners is not None and not isinstance(t1_obs_corners, Mapping):
+        return _invalid_outcome("invalid", f"invalid_tick1_observed_corners:{t1_obs_corners!r}")
+
+    if t1_obs_startliste is not None:
+        if not isinstance(t1_obs_startliste, (list, tuple)) or len(t1_obs_startliste) != 8:
+            return _invalid_outcome(
+                "invalid", f"invalid_tick1_observed_startliste:{t1_obs_startliste!r}"
+            )
+        want_sl = [246] * 8
+        for s in seats:
+            want_c = int(getattr(s, "corner", s.slot))
+            if not (0 <= want_c <= 7):
+                return _invalid_outcome("invalid", f"invalid_spec_corner_slot_{s.slot}:{want_c}")
+            if want_sl[want_c] != 246:
+                return _invalid_outcome("invalid", f"duplicate_spec_corner:{want_c}")
+            want_sl[want_c] = int(s.slot) - 1
+        norm_sl: list[int] = []
+        for raw_v in t1_obs_startliste:
+            if not _is_strict_int(raw_v):
+                return _invalid_outcome("invalid", f"invalid_tick1_startliste_entry:{raw_v!r}")
+            norm_sl.append(246 if int(raw_v) == -10 else int(raw_v))
+        if norm_sl != want_sl:
+            return _invalid_outcome(
+                "invalid", f"tick1_startliste_mismatch:{norm_sl!r}!={want_sl!r}"
+            )
+
+    if not t1_obs_corners:
+        if require_spawn_geometry:
+            return _invalid_outcome("invalid", "tick1_missing_spawn_geometry")
+    else:
+        scheduled_slot_set = {int(s.slot) for s in seats}
+        seen_corners: dict[int, int] = {}
+        for k_sl, v_c in t1_obs_corners.items():
+            if not _is_strict_int(k_sl) or not _is_strict_int(v_c):
+                return _invalid_outcome("invalid", f"invalid_tick1_corner_entry:{k_sl!r}:{v_c!r}")
+            sl_i, c_i = int(k_sl), int(v_c)
+            if sl_i not in scheduled_slot_set:
+                return _invalid_outcome("invalid", f"tick1_unexpected_corner_slot_{sl_i}:{c_i}")
+            if c_i in seen_corners:
+                return _invalid_outcome(
+                    "invalid",
+                    f"tick1_duplicate_observed_corner:{c_i}_slots_{seen_corners[c_i]}_{sl_i}",
+                )
+            seen_corners[c_i] = sl_i
+        for s in seats:
+            want_c = int(getattr(s, "corner", s.slot))
+            if int(s.slot) not in t1_obs_corners:
+                return _invalid_outcome("invalid", f"tick1_missing_corner_slot_{s.slot}")
+            got_c = t1_obs_corners[int(s.slot)]
+            if not _is_strict_int(got_c) or int(got_c) != want_c:
+                return _invalid_outcome(
+                    "invalid", f"tick1_corner_mismatch_slot_{s.slot}:{got_c!r}!={want_c}"
+                )
+        base_meta["observed_corners"] = {
+            int(s.slot): int(t1_obs_corners[int(s.slot)]) for s in seats
+        }
 
     t1_obs_ais = getattr(tick1_result, "observed_ai_types", None)
     if t1_obs_ais is not None:

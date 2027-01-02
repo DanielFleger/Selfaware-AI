@@ -825,6 +825,23 @@ class LiveRuleset:
     iron_double_pickup: bool = False
     leather_per_cow: int = 3
     siege_half_ammo: bool = False
+    siege_one_shot_threshold: int = 20000
+    siege_ballista_default_damage: int = 10000
+    siege_mangonel_default_damage: int = 30000
+    siege_catapult_default_damage: int = 30000
+    siege_trebuchet_default_damage: int = 30000
+    unit_ballista_damage: Mapping[int, int] = field(
+        default_factory=lambda: VANILLA_SIEGE_BALLISTA_DAMAGE
+    )
+    unit_mangonel_damage: Mapping[int, int] = field(
+        default_factory=lambda: VANILLA_SIEGE_MANGONEL_DAMAGE
+    )
+    unit_catapult_damage: Mapping[int, int] = field(
+        default_factory=lambda: VANILLA_SIEGE_CATAPULT_DAMAGE
+    )
+    unit_trebuchet_damage: Mapping[int, int] = field(
+        default_factory=lambda: VANILLA_SIEGE_TREBUCHET_DAMAGE
+    )
     # RenderingDefinedData tables (OpenSHC RenderingDefinedData.hpp:170-176)
     # StartGoldPerFairnessLevel[3][5][2] and NoRushTicks[5]
     start_gold_table: tuple[tuple[tuple[int, int], ...], ...] = ()
@@ -917,6 +934,45 @@ class LiveRuleset:
         return balance_fingerprint(self)
 
     @property
+    def combat_fingerprint(self) -> str:
+        """Canonical 16-hex SHA-256 combat fingerprint (`openshc-tools-ai.combat.v2`)."""
+        from ai.corpus.fingerprint import toolkit_combat_fingerprint
+
+        return toolkit_combat_fingerprint(self)
+
+    def ballista_damage(self, victim_type: int, *, fire_ballista: bool = False) -> int:
+        """Exact OpenSHC `ET_BALLISTA` victim damage (`(dmg * 2) // 3` for Fire Ballista)."""
+        dmg = int(
+            self.unit_ballista_damage.get(int(victim_type), self.siege_ballista_default_damage)
+        )
+        if fire_ballista:
+            return (dmg * 2) // 3
+        return dmg
+
+    def mangonel_damage(self, victim_type: int) -> int:
+        """Exact OpenSHC `ET_MANGONEL` pebble damage against `victim_type`."""
+        return int(
+            self.unit_mangonel_damage.get(int(victim_type), self.siege_mangonel_default_damage)
+        )
+
+    def siege_rock_damage(self, attacker_type: int, victim_type: int) -> int:
+        """Exact OpenSHC catapult (`UT_S_CATAPULT`) or trebuchet (`UT_S_TREBUCHET`) rock damage."""
+        att = int(attacker_type)
+        vic = int(victim_type)
+        if att == UT_S_CATAPULT:
+            return int(self.unit_catapult_damage.get(vic, self.siege_catapult_default_damage))
+        if att == UT_S_TREBUCHET:
+            return int(self.unit_trebuchet_damage.get(vic, self.siege_trebuchet_default_damage))
+        raise ValueError(
+            f"Expected UT_S_CATAPULT ({UT_S_CATAPULT}) or UT_S_TREBUCHET ({UT_S_TREBUCHET}), "
+            f"got {att}"
+        )
+
+    def is_siege_one_shot(self, damage: int) -> bool:
+        """True iff siege projectile damage strictly exceeds `siege_one_shot_threshold`."""
+        return int(damage) > int(self.siege_one_shot_threshold)
+
+    @property
     def melee_matrix(self) -> tuple[tuple[int, ...], ...]:
         """Full 80x80 immutable melee damage matrix (`MELEE_DAMAGE[attacker][defender]`)."""
         return effective_melee_matrix(self)
@@ -992,6 +1048,51 @@ VANILLA_NOMINAL_RANGES: Mapping[int, int] = MappingProxyType(
         UT_S_FBALLISTA: 54,
     }
 )
+
+# Pinned SHC 1.41 HD (3BB0A8C1) OpenSHC siege projectile unit damage & one-shot splat threshold
+# (`OpenSHC/src/OpenSHC/Map/Units/UnitsState/processEntityDamageToUnit.cpp:263-318`).
+VANILLA_SIEGE_ONE_SHOT_THRESHOLD: int = 20000
+VANILLA_SIEGE_BALLISTA_DEFAULT_DAMAGE: int = 10000
+VANILLA_SIEGE_MANGONEL_DEFAULT_DAMAGE: int = 30000
+VANILLA_SIEGE_CATAPULT_DEFAULT_DAMAGE: int = 30000
+VANILLA_SIEGE_TREBUCHET_DEFAULT_DAMAGE: int = 30000
+
+VANILLA_SIEGE_BALLISTA_DAMAGE: Mapping[int, int] = MappingProxyType(
+    {
+        UT_S_CATAPULT: 2500,
+        UT_S_TREBUCHET: 4000,
+        UT_S_MANGONEL: 2000,
+        UT_LORD: 50,
+        UT_S_TOWER: 20000,
+        UT_S_BATTERINGRAM: 20000,
+        UT_S_SHIELD: 500,
+        UT_S_BALLISTA: 2000,
+        UT_S_FBALLISTA: 2000,
+    }
+)
+
+VANILLA_SIEGE_MANGONEL_DAMAGE: Mapping[int, int] = MappingProxyType(
+    {
+        UT_S_CATAPULT: 5000,
+        UT_S_TREBUCHET: 5000,
+        UT_S_MANGONEL: 500,
+        UT_LORD: 50,
+        UT_S_TOWER: 10000,
+        UT_S_BATTERINGRAM: 10000,
+        UT_S_SHIELD: 1500,
+        UT_S_BALLISTA: 1000,
+        UT_S_FBALLISTA: 1000,
+    }
+)
+
+VANILLA_SIEGE_CATAPULT_DAMAGE: Mapping[int, int] = MappingProxyType({UT_LORD: 50})
+VANILLA_SIEGE_TREBUCHET_DAMAGE: Mapping[int, int] = MappingProxyType({UT_LORD: 50})
+
+# Units excluded from `edit_siege` default broadcasts in `rebalancer-1.1.9/init.lua:788-809`
+SIEGE_BALLISTA_MANGONEL_SPECIAL_UNITS: frozenset[int] = frozenset(
+    VANILLA_SIEGE_BALLISTA_DAMAGE.keys()
+)
+SIEGE_ROCK_SPECIAL_UNITS: frozenset[int] = frozenset({UT_LORD})
 
 
 def vanilla_ruleset() -> LiveRuleset:
@@ -1442,6 +1543,23 @@ class CombatRules:
     siege_building_damage: Mapping[int, tuple[int, int]] = field(
         default_factory=lambda: VANILLA_SIEGE_BUILDING_DAMAGE
     )
+    siege_one_shot_threshold: int = VANILLA_SIEGE_ONE_SHOT_THRESHOLD
+    siege_ballista_default_damage: int = VANILLA_SIEGE_BALLISTA_DEFAULT_DAMAGE
+    siege_mangonel_default_damage: int = VANILLA_SIEGE_MANGONEL_DEFAULT_DAMAGE
+    siege_catapult_default_damage: int = VANILLA_SIEGE_CATAPULT_DEFAULT_DAMAGE
+    siege_trebuchet_default_damage: int = VANILLA_SIEGE_TREBUCHET_DEFAULT_DAMAGE
+    unit_ballista_damage: Mapping[int, int] = field(
+        default_factory=lambda: VANILLA_SIEGE_BALLISTA_DAMAGE
+    )
+    unit_mangonel_damage: Mapping[int, int] = field(
+        default_factory=lambda: VANILLA_SIEGE_MANGONEL_DAMAGE
+    )
+    unit_catapult_damage: Mapping[int, int] = field(
+        default_factory=lambda: VANILLA_SIEGE_CATAPULT_DAMAGE
+    )
+    unit_trebuchet_damage: Mapping[int, int] = field(
+        default_factory=lambda: VANILLA_SIEGE_TREBUCHET_DAMAGE
+    )
     fear_combat_pct: tuple[int, ...] = (75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125)
     # Verified in rebalancer-1.1.9/init.lua:2049: reduce_height_advantage is gated to SHC Extreme!
     reduce_height_advantage_requested: bool = False
@@ -1508,6 +1626,38 @@ class CombatRules:
         if mapped_bt is not None and mapped_bt in self.siege_engineer_crew:
             return self.siege_engineer_crew[mapped_bt]
         return None
+
+    def ballista_damage(self, victim_type: int, *, fire_ballista: bool = False) -> int:
+        """Exact OpenSHC `ET_BALLISTA` victim damage (`(dmg * 2) // 3` for Fire Ballista)."""
+        dmg = int(
+            self.unit_ballista_damage.get(int(victim_type), self.siege_ballista_default_damage)
+        )
+        if fire_ballista:
+            return (dmg * 2) // 3
+        return dmg
+
+    def mangonel_damage(self, victim_type: int) -> int:
+        """Exact OpenSHC `ET_MANGONEL` pebble damage against `victim_type`."""
+        return int(
+            self.unit_mangonel_damage.get(int(victim_type), self.siege_mangonel_default_damage)
+        )
+
+    def siege_rock_damage(self, attacker_type: int, victim_type: int) -> int:
+        """Exact OpenSHC catapult (`UT_S_CATAPULT`) or trebuchet (`UT_S_TREBUCHET`) rock damage."""
+        att = int(attacker_type)
+        vic = int(victim_type)
+        if att == UT_S_CATAPULT:
+            return int(self.unit_catapult_damage.get(vic, self.siege_catapult_default_damage))
+        if att == UT_S_TREBUCHET:
+            return int(self.unit_trebuchet_damage.get(vic, self.siege_trebuchet_default_damage))
+        raise ValueError(
+            f"Expected UT_S_CATAPULT ({UT_S_CATAPULT}) or UT_S_TREBUCHET ({UT_S_TREBUCHET}), "
+            f"got {att}"
+        )
+
+    def is_siege_one_shot(self, damage: int) -> bool:
+        """True iff siege projectile damage strictly exceeds `siege_one_shot_threshold`."""
+        return int(damage) > int(self.siege_one_shot_threshold)
 
 
 def vanilla_combat_rules() -> CombatRules:
@@ -1847,6 +1997,15 @@ def combat_rules_from_ruleset(
     siege_init = base.siege_ammo_initial
     siege_refill = base.siege_ammo_refill
     siege_bldg = dict(base.siege_building_damage)
+    siege_one_shot = int(rules.siege_one_shot_threshold)
+    s_bal_def = int(rules.siege_ballista_default_damage)
+    s_man_def = int(rules.siege_mangonel_default_damage)
+    s_cat_def = int(rules.siege_catapult_default_damage)
+    s_treb_def = int(rules.siege_trebuchet_default_damage)
+    u_ballista = dict(rules.unit_ballista_damage)
+    u_mangonel = dict(rules.unit_mangonel_damage)
+    u_catapult = dict(rules.unit_catapult_damage)
+    u_trebuchet = dict(rules.unit_trebuchet_damage)
     rha_req = (
         base.reduce_height_advantage_requested
         if reduce_height_advantage_requested is None
@@ -1858,6 +2017,16 @@ def combat_rules_from_ruleset(
         if isinstance(siege_sec, Mapping):
             if half_siege_ammo is None and "enable_half_siege_ammo" in siege_sec:
                 half_siege_ammo = bool(siege_sec["enable_half_siege_ammo"])
+            if "siegeProjectileOneShotThreshold" in siege_sec:
+                siege_one_shot = int(siege_sec["siegeProjectileOneShotThreshold"])
+            if "defaultBallistaBoltUnitDamage" in siege_sec:
+                s_bal_def = int(siege_sec["defaultBallistaBoltUnitDamage"])
+            if "defaultMangonelPebbleUnitDamage" in siege_sec:
+                s_man_def = int(siege_sec["defaultMangonelPebbleUnitDamage"])
+            if "defaultCatapultRockUnitDamage" in siege_sec:
+                s_cat_def = int(siege_sec["defaultCatapultRockUnitDamage"])
+            if "defaultTrebuchetRockUnitDamage" in siege_sec:
+                s_treb_def = int(siege_sec["defaultTrebuchetRockUnitDamage"])
             if "catapultRockDamage" in siege_sec or "catapultRockCollateralDamage" in siege_sec:
                 c_p, c_c = siege_bldg.get(BT_CATAPULT, (20, 10))
                 siege_bldg[BT_CATAPULT] = (
@@ -1877,6 +2046,19 @@ def combat_rules_from_ruleset(
             and "reduce_height_advantage" in rebalancer_cfg
         ):
             rha_req = bool(rebalancer_cfg["reduce_height_advantage"])
+
+    if (
+        siege_one_shot != base.siege_one_shot_threshold
+        or s_bal_def != base.siege_ballista_default_damage
+        or s_man_def != base.siege_mangonel_default_damage
+        or s_cat_def != base.siege_catapult_default_damage
+        or s_treb_def != base.siege_trebuchet_default_damage
+        or u_ballista != dict(base.unit_ballista_damage)
+        or u_mangonel != dict(base.unit_mangonel_damage)
+        or u_catapult != dict(base.unit_catapult_damage)
+        or u_trebuchet != dict(base.unit_trebuchet_damage)
+    ):
+        field_prov["siege_unit_damage"] = provenance
 
     if half_siege_ammo is None:
         half_siege_ammo = bool(rules.siege_half_ammo)
@@ -1906,6 +2088,15 @@ def combat_rules_from_ruleset(
         siege_ammo_refill=siege_refill,
         siege_refill_stone_cost=base.siege_refill_stone_cost,
         siege_building_damage=MappingProxyType(siege_bldg),
+        siege_one_shot_threshold=siege_one_shot,
+        siege_ballista_default_damage=s_bal_def,
+        siege_mangonel_default_damage=s_man_def,
+        siege_catapult_default_damage=s_cat_def,
+        siege_trebuchet_default_damage=s_treb_def,
+        unit_ballista_damage=MappingProxyType(u_ballista),
+        unit_mangonel_damage=MappingProxyType(u_mangonel),
+        unit_catapult_damage=MappingProxyType(u_catapult),
+        unit_trebuchet_damage=MappingProxyType(u_trebuchet),
         fear_combat_pct=rules.fear.combat_pct,
         reduce_height_advantage_requested=rha_req,
         reduce_height_advantage_extreme_only=True,

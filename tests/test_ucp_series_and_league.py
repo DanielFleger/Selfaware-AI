@@ -3065,6 +3065,7 @@ def test_p0_4_adversarial_outcome_validation_provenance_alive_tick1_timeout_and_
     )[0]
 
     def _live_t1(spec, *, tick: int = 1, provenance: object = "live", **extra):
+        extra.setdefault("observed_corners", {int(s.slot): int(s.corner) for s in spec.seats})
         return Tick1AssertionResult(
             ok=True,
             tick=tick,
@@ -3127,8 +3128,8 @@ def test_p0_4_adversarial_outcome_validation_provenance_alive_tick1_timeout_and_
         "view": 14,
         "seats_kept": 0,
         "players": {
-            1: {"gold": 3000, "goods": {"wood": 100}},
-            2: {"gold": 3000, "goods": {"wood": 100}},
+            1: {"gold": 3000, "corner": 0, "goods": {"wood": 100}},
+            2: {"gold": 3000, "corner": 1, "goods": {"wood": 100}},
         },
     }
     assert _has_live_eye_envelope(base_envelope) is True
@@ -4494,8 +4495,8 @@ def test_wave6_astra_p0_unscheduled_participants_and_canonical_observation_diges
             "view": 14,
             "seats_kept": 0,
             "players": [
-                {"slot": 1, "team": 1, "goods": _eye_24_goods(2000)},
-                {"slot": 2, "team": 2, "goods": _eye_24_goods(2000)},
+                {"slot": 1, "team": 1, "corner": 0, "goods": _eye_24_goods(2000)},
+                {"slot": 2, "team": 2, "corner": 1, "goods": _eye_24_goods(2000)},
             ],
         },
         expected_gold=2000,
@@ -4515,8 +4516,8 @@ def test_wave6_astra_p0_unscheduled_participants_and_canonical_observation_diges
             "wall_time": 12.34,
             "timestamp": "2026-12-31T12:00:00Z",
             "players": [
-                {"slot": 2, "team": 2, "goods": _eye_24_goods(2000), "look_ms": 18.2},
-                {"slot": 1, "team": 1, "goods": _eye_24_goods(2000), "look_ms": 11.4},
+                {"slot": 2, "team": 2, "corner": 1, "goods": _eye_24_goods(2000), "look_ms": 18.2},
+                {"slot": 1, "team": 1, "corner": 0, "goods": _eye_24_goods(2000), "look_ms": 11.4},
             ],
         },
         expected_gold=2000,
@@ -6830,6 +6831,7 @@ def test_wave65_astra_final_governance_signoff(tmp_path, monkeypatch):
         tick=1,
         errors=(),
         observed_gold={2: sp0.start_gold, 3: sp0.start_gold},
+        observed_corners={int(s.slot): int(s.corner) for s in sp0.seats},
         provenance="live",
         map_name=sp0.map_name,
         seed=sp0.seed,
@@ -6866,6 +6868,7 @@ def test_wave65_astra_final_governance_signoff(tmp_path, monkeypatch):
         tick=1,
         errors=(),
         observed_gold={2: sp0.start_gold, 3: sp0.start_gold},
+        observed_corners={int(s.slot): int(s.corner) for s in sp0.seats},
         observed_human_entries={2: 1, 3: 1},
         provenance="live",
         map_name=sp0.map_name,

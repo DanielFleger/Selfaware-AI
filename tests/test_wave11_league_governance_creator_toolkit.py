@@ -352,8 +352,10 @@ def _populate_clean_competitive_install(
     fallback_vs = ucp_root / "modules" / "villagestudio-0.1.0"
     active_vs.mkdir(parents=True, exist_ok=True)
     fallback_vs.mkdir(parents=True, exist_ok=True)
+    canon_init = REPO_ROOT / "bridge" / "villagestudio" / "init.lua"
     canon_logik = REPO_ROOT / "bridge" / "villagestudio" / "logik.lua"
     canon_eye = REPO_ROOT / "ai" / "eye" / "eye.lua"
+    shutil.copy2(canon_init, fallback_vs / "init.lua")
     for dst in (active_vs, fallback_vs):
         shutil.copy2(canon_logik, dst / "logik.lua")
         shutil.copy2(canon_eye, dst / "eye.lua")

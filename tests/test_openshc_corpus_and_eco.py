@@ -2676,16 +2676,18 @@ def test_barracks_stone_reserve_campfire_unblock_leather_topup_and_strike_crossb
     chosen = p.choice(pic_camp, s_camp)
     assert chosen is not None and chosen[0] == works.FLETCHER
 
-    # 5. Raw-gatherer diminishing-returns cap + manpower reserve prevent 100-woodcutter spam!
+    # 5. Wave 12 uncapped distance-aware scaling: no fixed count-only cutoff at 6 mines/quarries
+    # or 20 huts, and no `hold_raw_for_army` cutoff at 2 mines — only open deposits/sites gate them!
     p.price[works.HUT] = {"wood": 3, "stone": 0, "iron": 0, "pitch": 0, "gold": 0}
     p.price[works.QUARRY] = {"wood": 20, "stone": 0, "iron": 0, "pitch": 0, "gold": 0}
     p.price[works.IRON_MINE] = {"wood": 20, "stone": 0, "iron": 0, "pitch": 0, "gold": 0}
     p.cost = {k: v["wood"] for k, v in p.price.items()}
-    p.trees = [(50, 160)]
-    p.deposits = {"stone": [(70, 170)], "iron": [(75, 175)]}
+    p.trees = []
+    p.tree_logs = {}
+    p.deposits = {"stone": [], "iron": []}
     p.prices = {works.WOOD: 1, works.STONE: 7, works.IRON: 23}
-    p.value = lambda ware: 5.0
-    s_raw_cap = {
+    p.value = lambda ware, way=None: 5.0
+    s_no_site = {
         "wood": 50,
         "population": 120,
         "housing": 130,
@@ -2693,21 +2695,24 @@ def test_barracks_stone_reserve_campfire_unblock_leather_topup_and_strike_crossb
         "open_jobs": 0,
         "have": {works.HUT: 20, works.QUARRY: 6, works.IRON_MINE: 6},
     }
-    pic_raw_cap = dict(pic_camp, gold=200, population=120)
-    assert p.choice(pic_raw_cap, s_raw_cap) is None
+    pic_raw = dict(pic_camp, gold=200, population=120)
+    # Without open trees/deposits, no raw gatherer is offered
+    assert p.choice(pic_raw, s_no_site) is None
 
-    # Manpower mobilization reserve: with >=500g, <=8 free peasants, >=8 woodcutters, and small army,
-    # do NOT spend the last free peasants on extra woodcutters/quarries!
+    # With an open iron deposit available, 7th mine & low-peasant iron scaling are NOT blocked
+    # by count-only caps or `hold_raw_for_army`!
+    p.deposits = {"stone": [], "iron": [(75, 175)]}
     s_mob = {
         "wood": 50,
         "population": 80,
         "housing": 90,
         "peasants": 6,
         "open_jobs": 0,
-        "have": {works.HUT: 10, works.QUARRY: 2, works.IRON_MINE: 2},
+        "have": {works.HUT: 10, works.QUARRY: 2, works.IRON_MINE: 6},
     }
     pic_mob = dict(pic_camp, gold=1200, population=80, units={army.ARAB_ARCHER: 10})
-    assert p.choice(pic_mob, s_mob) is None
+    chosen_uncapped = p.choice(pic_mob, s_mob)
+    assert chosen_uncapped is not None and chosen_uncapped[0] == works.IRON_MINE
 
 
 def test_council_campaign_assault_and_horse_archer_harass_with_home_garrison():

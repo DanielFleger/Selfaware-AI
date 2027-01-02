@@ -77,8 +77,12 @@ from tools.league.ratings import (
 from tools.league.schedule import (
     BALANCES,
     FFA4_THREE_ORDER_PERMS,
+    HOLDOUT_MAPS_1V1,
     MatchSpec,
     SeatAssignment,
+    check_promotion_schedule_feasibility,
+    validate_modes,
+    validate_split,
 )
 from tools.league.verify_install import (
     resolve_canonical_balance_hashes,
@@ -87,6 +91,7 @@ from tools.league.verify_install import (
 )
 from tools.league.worker_runner import (
     FAIR_AUSGLEICH_VALUE,
+    TICK1_MAX_TICK,
     TempoGovernor,
     _extract_slot_gold,
     _validate_unscheduled_player_row,
@@ -97,6 +102,7 @@ from tools.league.worker_runner import (
     seed_matches_spec,
     verify_tick1_resources,
 )
+from tools.ucp_series.yaml_codec import parse_yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _REAL_POPEN = subprocess.Popen
@@ -1766,34 +1772,34 @@ def build_league_schedule(
     split: str = "selection",
     compact_ffa4: bool = False,
     packs: Sequence[str | Path] | None = None,
+    replicates: int = 1,
 ) -> list[MatchSpec]:
     """Build a complete-block live `selbstspiel` league schedule with distinct per-leg seeds.
 
     Generates valid fairness parent blocks matching `validate_parent_block_fairness` and
     `filter_complete_parent_blocks_detailed`:
     - `1v1`: 2-leg corner swaps (`slots [2, 3]`, corners `(0, 1)` <-> `(1, 0)`)
-    - `2v2`: 4-leg mirrored blocks (`slots [2, 3, 4, 5]`, full 4-corner coverage)
+    - `2v2`: 4-leg mirrored blocks (`slots [2, 3, 4, 5]`, full 4-corner coverage) with
+      rotated partnerships so every pair gets opposing 2v2 exposure
     - `ffa4`: 12-leg 3-order Latin squares (`slots [2, 3, 4, 5]`, or 4-leg when `compact_ffa4=True`)
 
-    When multiple modes are requested, complete parent blocks are interleaved round-robin across
-    modes (`1v1`, `2v2`, `ffa4`, ...) without splitting any parent block. Note that a full
-    3-order `ffa4` block requires 12 legs (so fitting `1v1` + `2v2` + `ffa4` needs
-    `max_matches >= 18`, or `--compact-ffa4` which fits all 3 modes in 10+ legs).
-
-    When `packs` is supplied (personality names or explicit `ai-pack.v2` / `strategy-author.v1`
-    paths resolved via `resolve_pack_path`), builds complete fairness-valid blocks pitting the
-    supplied packs against each other and against the built-in league anchors (`SamurAI`,
-    `Sovereign`, `EcoBoomer`, `SiegeFortress`, `Quartermaster`).
+    Raises `ValueError` on unsupported modes (e.g. `"ffa8"`) or unsupported splits instead of
+    silently returning an empty schedule. Supports explicit `replicates >= 1` with independent
+    parent seeds per replicate.
     """
     bal = str(balance_mode).strip().lower()
+    split = validate_split(split)
+    mode_order = list(validate_modes(modes))
+    if int(replicates) < 1:
+        raise ValueError(f"replicates must be >= 1, got {replicates}")
     eff_map = _normalize_map_name(map_name)
-    mode_order: list[str] = []
-    for raw_m in modes:
-        m_norm = str(raw_m).strip().lower()
-        if m_norm in ("1v1", "2v2", "ffa4") and m_norm not in mode_order:
-            mode_order.append(m_norm)
     allowed_modes = set(mode_order)
-    seed_root = int(base_seed) if base_seed is not None else (51000 if bal == "vanilla" else 61000)
+    split_seed_offset = 0 if split == "selection" else 500_000
+    seed_root = (
+        int(base_seed)
+        if base_seed is not None
+        else ((51000 if bal == "vanilla" else 61000) + split_seed_offset)
+    )
     block_idx = 0
 
     resolved_packs, _custom_paths, _custom_ai_ids = _resolve_league_packs(packs)
@@ -1805,7 +1811,7 @@ def build_league_schedule(
         # Head-to-head among provided packs first when multiple packs are passed
         for i, a in enumerate(resolved_packs):
             for b in resolved_packs[i + 1 :]:
-                for g in (2000, 3000):
+                for g in golds_cycle:
                     key = (g, (a, b))
                     if key not in seen_1v1:
                         seen_1v1.add(key)
@@ -1831,16 +1837,17 @@ def build_league_schedule(
                 o0, o1, o2 = distinct_others[0], distinct_others[1], distinct_others[2]
                 o3 = distinct_others[3] if len(distinct_others) >= 4 else o0
                 for g_idx, g_tier in enumerate(golds_cycle):
-                    if g_idx % 2 == 0:
+                    # Rotate partnerships across gold tiers so `pack_name` opposes `o0` (and
+                    # any second provided pack!) as well as partnering with them.
+                    if g_idx % 3 == 0:
+                        mirrored_2v2.append((g_tier, ((pack_name, o1), (o0, o2))))
+                        ffa_quartets.append((g_tier, (pack_name, o0, o1, o2)))
+                    elif g_idx % 3 == 1:
+                        mirrored_2v2.append((g_tier, ((pack_name, o2), (o0, o3))))
+                        ffa_quartets.append((g_tier, (pack_name, o0, o1, o3 if o3 != o0 else o2)))
+                    else:
                         mirrored_2v2.append((g_tier, ((pack_name, o0), (o1, o2))))
                         ffa_quartets.append((g_tier, (pack_name, o0, o1, o2)))
-                    else:
-                        if len(distinct_others) >= 4:
-                            mirrored_2v2.append((g_tier, ((pack_name, o2), (o0, o3))))
-                            ffa_quartets.append((g_tier, (pack_name, o1, o2, o3)))
-                        else:
-                            mirrored_2v2.append((g_tier, ((pack_name, o1), (o0, o2))))
-                            ffa_quartets.append((g_tier, (pack_name, o0, o1, o2)))
     else:
         paired_1v1 = [
             (2000, ("SamurAI", "Sovereign")),
@@ -1871,112 +1878,126 @@ def build_league_schedule(
         tok = hashlib.sha256(f"{match_id}:{parent_seed}:{leg_idx}".encode()).hexdigest()[:8]
         return f"{match_id}:{tok}"
 
-    if "1v1" in allowed_modes:
-        for gold, (a, b) in paired_1v1:
-            pid = f"live1v1:{split}:{bal}:g{gold}:{block_idx:03d}"
-            parent_seed = derive_leg_seed(seed_root, pid, 0)
-            blk: list[MatchSpec] = []
-            for leg_idx, (c0_agent, c1_agent) in enumerate(((a, b), (b, a))):
-                mid = f"{pid}:m{leg_idx}"
-                blk.append(
-                    MatchSpec(
-                        match_id=mid,
-                        block_id=pid,
-                        parent_block_id=pid,
-                        mode="1v1",
-                        balance=bal,
-                        start_gold=gold,
-                        map_name=eff_map,
-                        split=split,
-                        seed=parent_seed,
-                        attempt_id=_leg_attempt_id(mid, parent_seed, leg_idx),
-                        seats=(
-                            SeatAssignment(slot=2, team=1, agent_id=c0_agent, corner=0),
-                            SeatAssignment(slot=3, team=2, agent_id=c1_agent, corner=1),
-                        ),
-                        ausgleich=FAIR_AUSGLEICH_VALUE,
-                        freeze_learning=True,
-                    )
-                )
-            blocks_by_mode["1v1"].append(blk)
-            block_idx += 1
+    def _rotate_2v2_pairing(
+        pairing: tuple[tuple[str, str], tuple[str, str]], rep: int
+    ) -> tuple[tuple[str, str], tuple[str, str]]:
+        (a1, a2), (b1, b2) = pairing
+        rot_idx = rep % 3
+        if rot_idx == 0:
+            return ((a1, a2), (b1, b2))
+        if rot_idx == 1:
+            return ((a1, b1), (a2, b2))
+        return ((a1, b2), (a2, b1))
 
-    if "2v2" in allowed_modes:
-        for gold, ((a1, a2), (b1, b2)) in mirrored_2v2:
-            pid = f"live2v2:{split}:{bal}:g{gold}:{block_idx:03d}"
-            parent_seed = derive_leg_seed(seed_root, pid, 0)
-            seatings = (
-                (f"{pid}:sub0", (a1, a2), (b1, b2)),
-                (f"{pid}:sub0", (b1, b2), (a1, a2)),
-                (f"{pid}:sub1", (a2, a1), (b2, b1)),
-                (f"{pid}:sub1", (b2, b1), (a2, a1)),
-            )
-            blk = []
-            for leg_idx, (sub_bid, (t1_c0, t1_c1), (t2_c2, t2_c3)) in enumerate(seatings):
-                mid = f"{pid}:m{leg_idx}"
-                blk.append(
-                    MatchSpec(
-                        match_id=mid,
-                        block_id=sub_bid,
-                        parent_block_id=pid,
-                        mode="2v2",
-                        balance=bal,
-                        start_gold=gold,
-                        map_name=eff_map,
-                        split=split,
-                        seed=parent_seed,
-                        attempt_id=_leg_attempt_id(mid, parent_seed, leg_idx),
-                        seats=(
-                            SeatAssignment(slot=2, team=1, agent_id=t1_c0, corner=0),
-                            SeatAssignment(slot=3, team=1, agent_id=t1_c1, corner=1),
-                            SeatAssignment(slot=4, team=2, agent_id=t2_c2, corner=2),
-                            SeatAssignment(slot=5, team=2, agent_id=t2_c3, corner=3),
-                        ),
-                        ausgleich=FAIR_AUSGLEICH_VALUE,
-                        freeze_learning=True,
-                    )
-                )
-            blocks_by_mode["2v2"].append(blk)
-            block_idx += 1
-
-    if "ffa4" in allowed_modes:
-        perms = (FFA4_THREE_ORDER_PERMS[0],) if compact_ffa4 else FFA4_THREE_ORDER_PERMS
-        for gold, quartet in ffa_quartets:
-            pid = f"liveffa4:{split}:{bal}:g{gold}:{block_idx:03d}"
-            parent_seed = derive_leg_seed(seed_root, pid, 0)
-            blk = []
-            leg_idx = 0
-            for ord_idx, perm in enumerate(perms):
-                ordered = tuple(quartet[i] for i in perm)
-                sub_bid = f"{pid}:ord{ord_idx}"
-                for rot in range(4):
-                    corners = tuple(ordered[(c + rot) % 4] for c in range(4))
-                    mid = f"{pid}:o{ord_idx}:r{rot}"
+    for rep in range(int(replicates)):
+        rep_suffix = "" if rep == 0 else f":rep{rep}"
+        if "1v1" in allowed_modes:
+            for gold, (a, b) in paired_1v1:
+                pid = f"live1v1:{split}:{bal}:g{gold}:{block_idx:03d}{rep_suffix}"
+                parent_seed = derive_leg_seed(seed_root, pid, rep)
+                blk: list[MatchSpec] = []
+                for leg_idx, (c0_agent, c1_agent) in enumerate(((a, b), (b, a))):
+                    mid = f"{pid}:m{leg_idx}"
                     blk.append(
                         MatchSpec(
                             match_id=mid,
-                            block_id=sub_bid,
+                            block_id=pid,
                             parent_block_id=pid,
-                            mode="ffa4",
+                            mode="1v1",
                             balance=bal,
                             start_gold=gold,
                             map_name=eff_map,
                             split=split,
                             seed=parent_seed,
                             attempt_id=_leg_attempt_id(mid, parent_seed, leg_idx),
-                            seats=tuple(
-                                SeatAssignment(
-                                    slot=2 + c, team=1 + c, agent_id=corners[c], corner=c
-                                )
-                                for c in range(4)
+                            seats=(
+                                SeatAssignment(slot=2, team=1, agent_id=c0_agent, corner=0),
+                                SeatAssignment(slot=3, team=2, agent_id=c1_agent, corner=1),
                             ),
                             ausgleich=FAIR_AUSGLEICH_VALUE,
                             freeze_learning=True,
                         )
                     )
-                    leg_idx += 1
-            blocks_by_mode["ffa4"].append(blk)
-            block_idx += 1
+                blocks_by_mode["1v1"].append(blk)
+                block_idx += 1
+
+        if "2v2" in allowed_modes:
+            for gold, base_pairing in mirrored_2v2:
+                (a1, a2), (b1, b2) = _rotate_2v2_pairing(base_pairing, rep)
+                pid = f"live2v2:{split}:{bal}:g{gold}:{block_idx:03d}{rep_suffix}"
+                parent_seed = derive_leg_seed(seed_root, pid, rep)
+                seatings = (
+                    (f"{pid}:sub0", (a1, a2), (b1, b2)),
+                    (f"{pid}:sub0", (b1, b2), (a1, a2)),
+                    (f"{pid}:sub1", (a2, a1), (b2, b1)),
+                    (f"{pid}:sub1", (b2, b1), (a2, a1)),
+                )
+                blk = []
+                for leg_idx, (sub_bid, (t1_c0, t1_c1), (t2_c2, t2_c3)) in enumerate(seatings):
+                    mid = f"{pid}:m{leg_idx}"
+                    blk.append(
+                        MatchSpec(
+                            match_id=mid,
+                            block_id=sub_bid,
+                            parent_block_id=pid,
+                            mode="2v2",
+                            balance=bal,
+                            start_gold=gold,
+                            map_name=eff_map,
+                            split=split,
+                            seed=parent_seed,
+                            attempt_id=_leg_attempt_id(mid, parent_seed, leg_idx),
+                            seats=(
+                                SeatAssignment(slot=2, team=1, agent_id=t1_c0, corner=0),
+                                SeatAssignment(slot=3, team=1, agent_id=t1_c1, corner=1),
+                                SeatAssignment(slot=4, team=2, agent_id=t2_c2, corner=2),
+                                SeatAssignment(slot=5, team=2, agent_id=t2_c3, corner=3),
+                            ),
+                            ausgleich=FAIR_AUSGLEICH_VALUE,
+                            freeze_learning=True,
+                        )
+                    )
+                blocks_by_mode["2v2"].append(blk)
+                block_idx += 1
+
+        if "ffa4" in allowed_modes:
+            perms = (FFA4_THREE_ORDER_PERMS[0],) if compact_ffa4 else FFA4_THREE_ORDER_PERMS
+            for gold, quartet in ffa_quartets:
+                pid = f"liveffa4:{split}:{bal}:g{gold}:{block_idx:03d}{rep_suffix}"
+                parent_seed = derive_leg_seed(seed_root, pid, rep)
+                blk = []
+                leg_idx = 0
+                for ord_idx, perm in enumerate(perms):
+                    ordered = tuple(quartet[i] for i in perm)
+                    sub_bid = f"{pid}:ord{ord_idx}"
+                    for rot in range(4):
+                        corners = tuple(ordered[(c + rot) % 4] for c in range(4))
+                        mid = f"{pid}:o{ord_idx}:r{rot}"
+                        blk.append(
+                            MatchSpec(
+                                match_id=mid,
+                                block_id=sub_bid,
+                                parent_block_id=pid,
+                                mode="ffa4",
+                                balance=bal,
+                                start_gold=gold,
+                                map_name=eff_map,
+                                split=split,
+                                seed=parent_seed,
+                                attempt_id=_leg_attempt_id(mid, parent_seed, leg_idx),
+                                seats=tuple(
+                                    SeatAssignment(
+                                        slot=2 + c, team=1 + c, agent_id=corners[c], corner=c
+                                    )
+                                    for c in range(4)
+                                ),
+                                ausgleich=FAIR_AUSGLEICH_VALUE,
+                                freeze_learning=True,
+                            )
+                        )
+                        leg_idx += 1
+                blocks_by_mode["ffa4"].append(blk)
+                block_idx += 1
 
     specs: list[MatchSpec] = []
     max_rounds = max((len(blocks_by_mode[m]) for m in mode_order), default=0)
@@ -1992,13 +2013,23 @@ def build_unified_24_cell_league_schedule(
     *,
     balances: Sequence[str] = BALANCES,
     modes: Sequence[str] = ("1v1", "2v2", "ffa4"),
-    map_name: str = DEFAULT_LEAGUE_MAP,
+    map_name: str | None = None,
     split: str = "holdout",
     base_seed: int | None = None,
     packs: Sequence[str | Path] | None = None,
+    replicates: int | None = None,
 ) -> list[MatchSpec]:
     """Build a complete 24-cell (`2 balances x 3 modes x 4 gold tiers`) live schedule with
-    matching sibling seeds per parent block and independent per-leg `attempt_id`s."""
+    matching sibling seeds per parent block, independent per-leg `attempt_id`s, rotated 2v2
+    partnerships, and `>= 2` independent parent blocks per cell for holdout promotion coverage."""
+    split_norm = validate_split(split)
+    eff_modes = validate_modes(modes)
+    eff_reps = int(replicates) if replicates is not None else (2 if split_norm == "holdout" else 1)
+    eff_map = (
+        _normalize_map_name(map_name)
+        if map_name is not None
+        else (HOLDOUT_MAPS_1V1[0] if split_norm == "holdout" else DEFAULT_LEAGUE_MAP)
+    )
     specs: list[MatchSpec] = []
     for b_idx, bal in enumerate(balances):
         bal_seed = None if base_seed is None else int(base_seed) + b_idx * 100_000
@@ -2006,11 +2037,12 @@ def build_unified_24_cell_league_schedule(
             build_league_schedule(
                 bal,
                 base_seed=bal_seed,
-                modes=modes,
-                map_name=map_name,
-                split=split,
+                modes=eff_modes,
+                map_name=eff_map,
+                split=split_norm,
                 compact_ffa4=False,
                 packs=packs,
+                replicates=eff_reps,
             )
         )
     return specs
@@ -2025,18 +2057,41 @@ def build_league_dry_run_report(
     map_name: str = DEFAULT_LEAGUE_MAP,
     base_seed: int | None = None,
     compact_ffa4: bool = False,
+    split: str = "selection",
+    replicates: int = 1,
+    for_promotion: bool = False,
+    promotion_candidate: str | None = None,
+    promotion_incumbent: str | None = None,
+    promotion_min_blocks: int = 48,
+    promotion_min_blocks_per_cell: int = 2,
+    promotion_required_cells: Sequence[tuple[str, int, str]] | None = None,
+    balance_mode: str | None = None,
 ) -> dict[str, Any]:
     """Build a complete dry-run schedule report without touching permit files or launching SHC."""
-    _inst_dir, balance_mode = _resolve_instance_dir(instance)
+    split_norm = validate_split(split)
+    eff_modes = validate_modes(modes)
+    if for_promotion and split_norm != "holdout":
+        raise ValueError(f"for_promotion=True requires split='holdout', got split={split_norm!r}")
+    _inst_dir, resolved_balance = _resolve_instance_dir(instance)
+    if (
+        balance_mode is not None
+        and str(balance_mode).strip()
+        and str(instance).strip().lower() not in ("hillclimb-vanilla", "hillclimb-ascension")
+    ):
+        resolved_balance = _infer_install_balance_mode(
+            _inst_dir, explicit_balance_mode=balance_mode
+        )
     eff_map = _normalize_map_name(map_name)
     _labels, custom_pack_paths, custom_ai_ids = _resolve_league_packs(packs)
     full_schedule = build_league_schedule(
-        balance_mode,
+        resolved_balance,
         base_seed=base_seed,
-        modes=modes,
+        modes=eff_modes,
         map_name=eff_map,
+        split=split_norm,
         compact_ffa4=compact_ffa4,
         packs=packs,
+        replicates=replicates,
     )
     selected = select_complete_parent_blocks(full_schedule, max_matches)
 
@@ -2060,6 +2115,7 @@ def build_league_dry_run_report(
             "mode": blk[0].mode,
             "start_gold": int(blk[0].start_gold),
             "map": blk[0].map_name,
+            "split": blk[0].split,
             "leg_count": len(blk),
             "legs": [
                 {
@@ -2068,6 +2124,7 @@ def build_league_dry_run_report(
                     "seed": int(sp.seed),
                     "start_gold": int(sp.start_gold),
                     "map": sp.map_name,
+                    "split": sp.split,
                     "seats": [
                         {
                             "slot": int(s.slot),
@@ -2083,7 +2140,7 @@ def build_league_dry_run_report(
         }
         for pid, blk in grouped
     ]
-    req_modes = [str(m).strip().lower() for m in modes]
+    req_modes = list(eff_modes)
     dropped_modes = [m for m in req_modes if blocks_by_mode.get(m, 0) == 0]
     warnings: list[str] = []
     for dm in dropped_modes:
@@ -2096,10 +2153,26 @@ def build_league_dry_run_report(
             warnings.append(
                 f"Requested mode {dm!r} had 0 complete blocks within max_matches={int(max_matches)}."
             )
+    promotion_feasibility: dict[str, Any] | None = None
+    if split_norm == "holdout" or for_promotion:
+        promotion_feasibility = check_promotion_schedule_feasibility(
+            selected,
+            candidate_id=promotion_candidate,
+            incumbent_id=promotion_incumbent,
+            required_cells=promotion_required_cells,
+            min_parent_blocks=promotion_min_blocks,
+            min_blocks_per_cell=promotion_min_blocks_per_cell,
+            require_holdout=True,
+            require_mirrored_2v2=True,
+            require_three_order_ffa4=not compact_ffa4,
+        )
     return {
         "dry_run": True,
         "instance": instance,
-        "balance_mode": balance_mode,
+        "balance_mode": resolved_balance,
+        "split": split_norm,
+        "replicates": int(replicates),
+        "for_promotion": bool(for_promotion),
         "map": eff_map,
         "modes": req_modes,
         "compact_ffa4": bool(compact_ffa4),
@@ -2110,6 +2183,7 @@ def build_league_dry_run_report(
         "parent_blocks_by_mode": dict(blocks_by_mode),
         "dropped_modes": dropped_modes,
         "warnings": warnings,
+        "promotion_feasibility": promotion_feasibility,
         "custom_packs": {k: str(v) for k, v in custom_pack_paths.items()},
         "custom_ai_ids": dict(custom_ai_ids),
         "parent_blocks": parent_blocks,
@@ -2236,6 +2310,31 @@ def verify_gauntlet_match_provenance(
         team_coalition_ok = False
         opponent_identity_ok = False
         map_and_spawn_ok = False
+
+    t1_tick_val: int | None = None
+    if tick1_snap is not None:
+        raw_t1_tick = tick1_snap.get("tick")
+        if (
+            isinstance(raw_t1_tick, bool)
+            or not isinstance(raw_t1_tick, int)
+            or not (1 <= int(raw_t1_tick) <= TICK1_MAX_TICK)
+        ):
+            map_and_spawn_ok = False
+            starting_resources_ok = False
+            errors.append(
+                f"tick1_invalid_opening_tick:{raw_t1_tick!r} (expected 1..{TICK1_MAX_TICK})"
+            )
+        else:
+            t1_tick_val = int(raw_t1_tick)
+
+    if terminal_snap is not None:
+        raw_term_tick = terminal_snap.get("tick")
+        if isinstance(raw_term_tick, bool) or not isinstance(raw_term_tick, int):
+            map_and_spawn_ok = False
+            errors.append(f"terminal_invalid_tick:{raw_term_tick!r}")
+        elif t1_tick_val is not None and int(raw_term_tick) <= t1_tick_val:
+            map_and_spawn_ok = False
+            errors.append(f"terminal_tick_not_after_opening:{int(raw_term_tick)}<={t1_tick_val}")
 
     for label, snap in (("tick1", tick1_snap), ("terminal", terminal_snap)):
         if snap is None:
@@ -2372,10 +2471,31 @@ def verify_gauntlet_match_provenance(
                             f"tick1_slot{eslot}_gold_mismatch:{int(eg_val)}!={int(expected_gold)}"
                         )
 
-        # Spawn geometry verification on Tick-1: observed corner OR startliste evidence is MANDATORY!
+        # Spawn geometry verification on Tick-1: complete, independently observed corner,
+        # `spawn_corners`, OR `startliste` evidence is MANDATORY! Reject rotated startliste,
+        # duplicate corners, partial/missing corners, unscheduled seats, and conflicts.
         if label == "tick1" and len(exp_corners) == len(active_slots):
             reported_corners: dict[int, int] = {}
             saw_any_corner_field = False
+            raw_top_corners = snap.get("corners")
+            top_corners_map: dict[int, int] = {}
+            if raw_top_corners is not None:
+                saw_any_corner_field = True
+                if not isinstance(raw_top_corners, Mapping):
+                    map_and_spawn_ok = False
+                    errors.append(f"tick1_invalid_corners_map:{raw_top_corners!r}")
+                else:
+                    for ck, cv in raw_top_corners.items():
+                        if isinstance(ck, bool) or isinstance(cv, bool) or not isinstance(cv, int):
+                            map_and_spawn_ok = False
+                            errors.append(f"tick1_invalid_corner_entry:{ck!r}:{cv!r}")
+                            continue
+                        try:
+                            top_corners_map[int(ck)] = int(cv)
+                        except (TypeError, ValueError):
+                            map_and_spawn_ok = False
+                            errors.append(f"tick1_invalid_corner_key:{ck!r}")
+
             for sl in active_slots:
                 row = by_sl.get(sl)
                 if row is not None and "corner" in row and row["corner"] is not None:
@@ -2386,9 +2506,15 @@ def verify_gauntlet_match_provenance(
                         errors.append(f"tick1_invalid_corner_slot_{sl}:{rc!r}")
                     else:
                         reported_corners[sl] = int(rc)
+                elif sl in top_corners_map:
+                    reported_corners[sl] = top_corners_map[sl]
+
             has_corner_evidence = False
             if reported_corners:
                 has_corner_evidence = True
+                if len(set(reported_corners.values())) != len(reported_corners):
+                    map_and_spawn_ok = False
+                    errors.append(f"tick1_duplicate_corner_geometry:{reported_corners}")
                 if len(reported_corners) != len(active_slots):
                     map_and_spawn_ok = False
                     errors.append("tick1_partial_corner_geometry")
@@ -2403,16 +2529,72 @@ def verify_gauntlet_match_provenance(
                         errors.append(
                             f"tick1_spawn_geometry_mismatch:observed={obs_seq}!=expected={exp_1b}"
                         )
+
+            want_sl = [246] * 8
+            want_sc = [0] * 8
+            for s_id, c_1b in zip(active_slots, exp_corners, strict=True):
+                want_sl[c_1b - 1] = s_id - 1
+                want_sc[s_id - 1] = c_1b
+
             raw_sl = snap.get("startliste")
             has_startliste_evidence = raw_sl is not None
             if has_startliste_evidence:
-                want_sl = [246] * 8
-                for s_id, c_1b in zip(active_slots, exp_corners, strict=True):
-                    want_sl[c_1b - 1] = s_id - 1
-                if not isinstance(raw_sl, (list, tuple)) or list(raw_sl) != want_sl:
+                if not isinstance(raw_sl, (list, tuple)) or len(raw_sl) != 8:
                     map_and_spawn_ok = False
                     errors.append(f"tick1_startliste_mismatch:{raw_sl!r}!={want_sl!r}")
-            if not (has_corner_evidence or has_startliste_evidence or saw_any_corner_field):
+                else:
+                    norm_sl: list[int] = []
+                    sl_bad = False
+                    seen_sl_seats: set[int] = set()
+                    for raw_v in raw_sl:
+                        if isinstance(raw_v, bool) or not isinstance(raw_v, int):
+                            sl_bad = True
+                            break
+                        v = 246 if int(raw_v) == -10 else int(raw_v)
+                        if v != 246:
+                            if not (0 <= v <= 7) or v in seen_sl_seats:
+                                sl_bad = True
+                                break
+                            seen_sl_seats.add(v)
+                        norm_sl.append(v)
+                    if sl_bad or norm_sl != want_sl:
+                        map_and_spawn_ok = False
+                        errors.append(f"tick1_startliste_mismatch:{raw_sl!r}!={want_sl!r}")
+
+            raw_sc = snap.get("spawn_corners")
+            has_spawn_corners_evidence = raw_sc is not None
+            if has_spawn_corners_evidence:
+                if not isinstance(raw_sc, (list, tuple)) or len(raw_sc) != 8:
+                    map_and_spawn_ok = False
+                    errors.append(f"tick1_spawn_corners_mismatch:{raw_sc!r}!={want_sc!r}")
+                else:
+                    sc_bad = False
+                    norm_sc: list[int] = []
+                    seen_sc_corners: set[int] = set()
+                    for raw_c in raw_sc:
+                        if isinstance(raw_c, bool) or not isinstance(raw_c, int):
+                            sc_bad = True
+                            break
+                        c_val = int(raw_c)
+                        if not (0 <= c_val <= 8):
+                            sc_bad = True
+                            break
+                        if c_val > 0:
+                            if c_val in seen_sc_corners:
+                                sc_bad = True
+                                break
+                            seen_sc_corners.add(c_val)
+                        norm_sc.append(c_val)
+                    if sc_bad or norm_sc != want_sc:
+                        map_and_spawn_ok = False
+                        errors.append(f"tick1_spawn_corners_mismatch:{raw_sc!r}!={want_sc!r}")
+
+            if not (
+                has_corner_evidence
+                or has_startliste_evidence
+                or has_spawn_corners_evidence
+                or saw_any_corner_field
+            ):
                 map_and_spawn_ok = False
                 errors.append("tick1_missing_spawn_evidence")
 
@@ -3985,15 +4167,67 @@ def _read_eye_safe(eye_path: Path) -> dict[str, Any] | None:
         return None
 
 
-def _resolve_instance_dir(instance: str) -> tuple[Path, str]:
-    key = instance.strip().lower()
+def _infer_install_balance_mode(inst_dir: Path, explicit_balance_mode: str | None = None) -> str:
+    if explicit_balance_mode is not None and str(explicit_balance_mode).strip():
+        bal = str(explicit_balance_mode).strip().lower()
+        if bal not in ("vanilla", "ascension"):
+            raise ValueError(f"Unsupported balance_mode {explicit_balance_mode!r}")
+        return bal
+    for cfg_candidate in (inst_dir / "ucp" / "ucp-config.yml", inst_dir / "ucp-config.yml"):
+        if cfg_candidate.is_file():
+            try:
+                cfg = parse_yaml(cfg_candidate.read_text(encoding="utf-8"))
+            except Exception:
+                cfg = None
+            if isinstance(cfg, Mapping):
+                primary = cfg.get("config-full") or cfg.get("config-sparse") or {}
+                if isinstance(primary, Mapping):
+                    league_sec = primary.get("league") or {}
+                    if isinstance(league_sec, Mapping):
+                        bm = league_sec.get("balance_mode")
+                        if isinstance(bm, str) and bm.strip().lower() in ("vanilla", "ascension"):
+                            return bm.strip().lower()
+                    load_order = primary.get("load-order") or []
+                    exts = {
+                        str(e.get("extension", "")) for e in load_order if isinstance(e, Mapping)
+                    }
+                    if "Ascension-AI-Balance" in exts:
+                        return "ascension"
+                    return "vanilla"
+    low_name = inst_dir.name.lower()
+    if "ascension" in low_name:
+        return "ascension"
+    return "vanilla"
+
+
+def _resolve_instance_dir(
+    instance: str | Path,
+    *,
+    balance_mode: str | None = None,
+) -> tuple[Path, str]:
+    raw = str(instance).strip()
+    key = raw.lower()
     if key == "hillclimb-vanilla":
-        return UCP_ROOT / "Hillclimb-Vanilla", "vanilla"
+        return (UCP_ROOT / "Hillclimb-Vanilla").resolve(), "vanilla"
     if key == "hillclimb-ascension":
-        return UCP_ROOT / "Hillclimb-Ascension", "ascension"
+        return (UCP_ROOT / "Hillclimb-Ascension").resolve(), "ascension"
+    cand = Path(raw)
+    if cand.is_dir():
+        resolved = cand.resolve()
+        return resolved, _infer_install_balance_mode(resolved, explicit_balance_mode=balance_mode)
     raise ValueError(
-        f"Unsupported instance {instance!r}; expected hillclimb-vanilla or hillclimb-ascension"
+        f"Unsupported instance {instance!r}; expected hillclimb-vanilla, hillclimb-ascension, "
+        "or an existing worker/install directory path"
     )
+
+
+def _collect_native_provenance() -> dict[str, Any]:
+    try:
+        from ai import _native
+
+        return dict(_native.readiness())
+    except Exception as exc:
+        return {"ready": False, "enabled": False, "error": f"{type(exc).__name__}: {exc}"}
 
 
 def _agent_to_ai_id(agent_id: str, custom_ai_ids: Mapping[str, int] | None = None) -> int:
@@ -4048,20 +4282,33 @@ def _canonical_teams_from_spec(spec: MatchSpec) -> tuple[tuple[str, ...], ...]:
 def _scoped_live_batch_env(
     *,
     instance: str,
+    inst_dir: Path | None = None,
     vs_path: Path | None = None,
     src_dir: Path | None = None,
 ) -> Iterator[None]:
     """Apply temporary process env & `sys.path` settings and restore unconditionally in `finally`.
+
+    When `inst_dir` is supplied, binds `SHC_INSTANZ`, `SHC_SPIELORDNER`, and `START_CHECK_FOLDER`
+    to the SINGLE resolved worker/install root so launcher, controller (`ai/run.py`), `shc`/`befehl`,
+    `start_check`, and `verify_install` all target the exact same directory.
 
     Deliberately does NOT mutate process-global `SAMURAI_REQUIRE_NATIVE` (child AI subprocesses
     pass `SAMURAI_REQUIRE_NATIVE="1"` explicitly in their own `ai_env` dicts). Restores every
     modified environment variable (deleting keys that were previously absent) and restores
     `sys.path` across normal returns, early exits, and raised exceptions.
     """
+    resolved_root_str = str(Path(inst_dir).resolve()) if inst_dir is not None else None
     updates: dict[str, str] = {
         "SELFAWARE_WORKSPACE": str(REPO_ROOT),
-        "SHC_INSTANZ": instance,
+        "SHC_INSTANZ": (
+            resolved_root_str
+            if (resolved_root_str is not None and Path(str(instance)).is_dir())
+            else str(instance)
+        ),
     }
+    if resolved_root_str is not None:
+        updates["SHC_SPIELORDNER"] = resolved_root_str
+        updates["START_CHECK_FOLDER"] = resolved_root_str
     if vs_path is not None:
         updates["SELFAWARE_VILLAGE_STUDIO_PATH"] = str(vs_path)
 
@@ -4146,6 +4393,238 @@ def _read_jsonl_any(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _safe_attempt_dirname(attempt_uid: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", str(attempt_uid)).strip("_") or "attempt"
+
+
+def attempt_records_dir(match_dir: Path, attempt_uid: str) -> Path:
+    """Return the per-attempt partitioned subdirectory under `match_dir` for O(1) archive lookup."""
+    return Path(match_dir) / "by_attempt" / _safe_attempt_dirname(attempt_uid)
+
+
+def _read_jsonl_header_only(path: Path) -> dict[str, Any] | None:
+    """Read ONLY the header record (scanning at most the first few lines) of a `.jsonl[.gz]` file."""
+    try:
+        opener = gzip.open if path.name.endswith(".gz") else path.open
+        with opener(path, "rt", encoding="utf-8", errors="replace") as fh:  # type: ignore[call-overload]
+            for idx, line in enumerate(fh):
+                if idx >= 8:
+                    break
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    obj = json.loads(s)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and obj.get("kind") == "header":
+                    return obj
+    except (EOFError, OSError, zlib.error):
+        pass
+    return None
+
+
+@dataclass(frozen=True)
+class _IndexedArchiveMeta:
+    mtime_ns: int
+    size: int
+    parent_dir: Path
+    stem: str
+    attempt_token: str | None
+    match_uid: str | None
+    seat: int | None
+    seed: int | None
+    map_name: str | None
+
+
+class AttemptArchiveIndex:
+    """Incremental attempt-keyed archive index for O(1) per-match journal collection (Astra P0 #4).
+
+    Reads only the header of each newly discovered or modified `.jsonl[.gz]` file ONCE across
+    an entire batch, and indexes files by exact `attempt_token` (`attempt_uid` or `match_uid`)
+    so collecting activity ticks for match `k` never re-decompresses historical journals from
+    matches `0..k-1`.
+    """
+
+    def __init__(self, match_dir: Path) -> None:
+        self.match_dir = Path(match_dir).resolve()
+        self._by_path: dict[Path, _IndexedArchiveMeta] = {}
+        self._by_group_attempt: dict[tuple[Path, str], str] = {}
+        self._files_by_token: dict[str, set[Path]] = defaultdict(set)
+        self.header_reads: int = 0
+        self.full_reads: int = 0
+
+    def _stem_for(self, fp: Path) -> str:
+        stem = _archive_match_stem(fp)
+        if stem.endswith(".jsonl"):
+            stem = stem[: -len(".jsonl")]
+        return stem
+
+    def _remove_path(self, rfp: Path) -> None:
+        old = self._by_path.pop(rfp, None)
+        if old is not None:
+            for tok in (old.attempt_token, old.match_uid):
+                if tok:
+                    bucket = self._files_by_token.get(tok)
+                    if bucket is not None:
+                        bucket.discard(rfp)
+                        if not bucket:
+                            del self._files_by_token[tok]
+
+    def _index_file(self, fp: Path) -> None:
+        try:
+            st = fp.stat()
+        except OSError:
+            return
+        rfp = fp.resolve()
+        prev = self._by_path.get(rfp)
+        if prev is not None and prev.mtime_ns == st.st_mtime_ns and prev.size == st.st_size:
+            return
+        self._remove_path(rfp)
+        parent_dir = rfp.parent
+        stem = self._stem_for(rfp)
+        hdr = _read_jsonl_header_only(rfp)
+        self.header_reads += 1
+        att_tok: str | None = None
+        muid: str | None = None
+        seat: int | None = None
+        seed: int | None = None
+        map_name: str | None = None
+        if hdr is not None:
+            raw_att = hdr.get("attempt_uid")
+            raw_muid = hdr.get("match_uid")
+            if isinstance(raw_att, str) and raw_att.strip():
+                att_tok = raw_att.strip()
+            if isinstance(raw_muid, str) and raw_muid.strip():
+                muid = raw_muid.strip()
+                if att_tok is None:
+                    att_tok = muid
+            raw_s = hdr.get("seat")
+            if not isinstance(raw_s, bool) and isinstance(raw_s, int):
+                seat = int(raw_s)
+            raw_sd = hdr.get("seed")
+            if not isinstance(raw_sd, bool) and isinstance(raw_sd, int):
+                seed = int(raw_sd)
+            raw_mp = hdr.get("map")
+            if isinstance(raw_mp, str) and raw_mp.strip():
+                map_name = raw_mp.strip()
+            if att_tok:
+                self._by_group_attempt[(parent_dir, stem)] = att_tok
+        else:
+            # Companion snapshot stream (e.g. `*.snapshots-000.jsonl.gz`) inherits sibling stem's attempt token
+            att_tok = self._by_group_attempt.get((parent_dir, stem))
+
+        meta = _IndexedArchiveMeta(
+            mtime_ns=st.st_mtime_ns,
+            size=st.st_size,
+            parent_dir=parent_dir,
+            stem=stem,
+            attempt_token=att_tok,
+            match_uid=muid,
+            seat=seat,
+            seed=seed,
+            map_name=map_name,
+        )
+        self._by_path[rfp] = meta
+        for tok in (att_tok, muid):
+            if tok:
+                self._files_by_token[tok].add(rfp)
+
+    def _scan_dir(self, root: Path) -> None:
+        if not root.is_dir():
+            return
+        # Index primary journals before companion `.snapshots-` files so stem tokens resolve in 1 pass
+        primaries: list[Path] = []
+        companions: list[Path] = []
+        for pat in ("*.jsonl.gz", "*.jsonl"):
+            for fp in sorted(root.rglob(pat)):
+                if not fp.is_file():
+                    continue
+                if ".snapshots-" in fp.name:
+                    companions.append(fp)
+                else:
+                    primaries.append(fp)
+        for fp in primaries:
+            self._index_file(fp)
+        for fp in companions:
+            self._index_file(fp)
+
+    def files_for_attempt(
+        self,
+        *,
+        expected_attempt_uid: str | None = None,
+        expected_match_uid: str | None = None,
+    ) -> list[list[Path]]:
+        """Return file groups matching the exact attempt token (or match_uid if attempt_uid is None)
+        without re-decompressing unrelated historical journals."""
+        if not self.match_dir.is_dir():
+            return []
+
+        # Fast O(1) partition path check first (`match_dir/by_attempt/<safe_attempt_uid>` or `match_dir/<safe_attempt_uid>`)
+        if expected_attempt_uid:
+            safe_dir = _safe_attempt_dirname(expected_attempt_uid)
+            for part_dir in (self.match_dir / "by_attempt" / safe_dir, self.match_dir / safe_dir):
+                if part_dir.is_dir():
+                    groups: dict[tuple[Path, str], list[Path]] = defaultdict(list)
+                    for pat in ("*.jsonl.gz", "*.jsonl"):
+                        for fp in sorted(part_dir.rglob(pat)):
+                            if fp.is_file():
+                                groups[(fp.parent.resolve(), self._stem_for(fp))].append(fp)
+                    return [
+                        files
+                        for _k, files in sorted(
+                            groups.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])
+                        )
+                    ]
+
+        # Incremental scan of new/modified files in match_dir (only reads header of unseen files)
+        self._scan_dir(self.match_dir)
+        lookup_key = (
+            expected_attempt_uid.strip()
+            if isinstance(expected_attempt_uid, str) and expected_attempt_uid.strip()
+            else (
+                expected_match_uid.strip()
+                if isinstance(expected_match_uid, str) and expected_match_uid.strip()
+                else None
+            )
+        )
+        if lookup_key is None:
+            return []
+        matched_paths = sorted(p for p in self._files_by_token.get(lookup_key, ()) if p.is_file())
+        if not matched_paths:
+            return []
+        # Include any companion snapshot files sharing (parent_dir, stem) with a matched journal
+        matched_groups: set[tuple[Path, str]] = set()
+        for rfp in matched_paths:
+            meta = self._by_path.get(rfp)
+            if meta is not None:
+                matched_groups.add((meta.parent_dir, meta.stem))
+        groups = defaultdict(list)
+        for rfp, meta in self._by_path.items():
+            gkey = (meta.parent_dir, meta.stem)
+            if gkey in matched_groups and rfp.is_file():
+                groups[gkey].append(rfp)
+        return [
+            sorted(files)
+            for _k, files in sorted(groups.items(), key=lambda kv: (str(kv[0][0]), kv[0][1]))
+        ]
+
+
+_DEFAULT_ARCHIVE_INDEXES: dict[Path, AttemptArchiveIndex] = {}
+_MAX_CACHED_ARCHIVE_INDEXES = 32
+
+
+def _get_archive_index(match_dir: Path) -> AttemptArchiveIndex:
+    resolved = Path(match_dir).resolve()
+    idx = _DEFAULT_ARCHIVE_INDEXES.get(resolved)
+    if idx is None:
+        if len(_DEFAULT_ARCHIVE_INDEXES) >= _MAX_CACHED_ARCHIVE_INDEXES:
+            _DEFAULT_ARCHIVE_INDEXES.clear()
+        idx = AttemptArchiveIndex(resolved)
+        _DEFAULT_ARCHIVE_INDEXES[resolved] = idx
+    return idx
+
+
 def _extract_ai_log_seat_ticks(
     ai_log_chunk: str,
     seat_set: set[int],
@@ -4156,7 +4635,7 @@ def _extract_ai_log_seat_ticks(
     out: dict[int, list[int]] = {s: [] for s in seat_set}
     if not ai_log_chunk:
         return out
-    upper = (int(max_tick) + 250) if (max_tick is not None and int(max_tick) > 0) else None
+    upper = int(max_tick) if (max_tick is not None and int(max_tick) > 0) else None
     for line in ai_log_chunk.splitlines():
         if _AI_LOG_REFUSAL_RE.search(line):
             continue
@@ -4180,34 +4659,52 @@ def _record_identity_matches(
     expected_seed: int | None = None,
     expected_map: str | None = None,
 ) -> bool:
-    """Return True iff a journal/telemetry header cleanly matches the current live match attempt."""
-    matched_identity = False
-    raw_muid = header_row.get("match_uid") or header_row.get("attempt_uid")
-    if isinstance(raw_muid, str) and raw_muid.strip():
-        muid_s = raw_muid.strip()
-        allowed_uids = {
-            u.strip()
-            for u in (expected_attempt_uid, expected_match_uid)
-            if isinstance(u, str) and u.strip()
-        }
-        if allowed_uids:
-            if muid_s not in allowed_uids:
-                return False
-            matched_identity = True
+    """Return True iff a journal/telemetry header strictly matches the current live match attempt.
+
+    Astra P0 #4: When `expected_attempt_uid` is supplied, REQUIRES an exact attempt token match
+    (`attempt_uid == expected_attempt_uid`, or if `attempt_uid` is absent then
+    `match_uid == expected_attempt_uid`). NEVER falls back to bare `seed` or bare `match_id`
+    from a sibling FFA4 leg or prior attempt!
+    """
+    exp_att = (
+        expected_attempt_uid.strip()
+        if isinstance(expected_attempt_uid, str) and expected_attempt_uid.strip()
+        else None
+    )
+    exp_mid = (
+        expected_match_uid.strip()
+        if isinstance(expected_match_uid, str) and expected_match_uid.strip()
+        else None
+    )
 
     raw_att = header_row.get("attempt_uid")
-    if isinstance(raw_att, str) and raw_att.strip() and expected_attempt_uid:
-        if raw_att.strip() != str(expected_attempt_uid).strip():
-            return False
-        matched_identity = True
+    hdr_att = raw_att.strip() if isinstance(raw_att, str) and raw_att.strip() else None
+    raw_muid = header_row.get("match_uid")
+    hdr_muid = raw_muid.strip() if isinstance(raw_muid, str) and raw_muid.strip() else None
 
+    if exp_att is not None:
+        if hdr_att is not None:
+            if hdr_att != exp_att:
+                return False
+            if hdr_muid is not None and hdr_muid not in {exp_att, exp_mid}:
+                return False
+        else:
+            # ai/run.py writes bridge `match_uid.txt` (which carries exact attempt_uid) into `match_uid`
+            if hdr_muid is None or hdr_muid != exp_att:
+                return False
+    elif exp_mid is not None:
+        if hdr_muid is None or hdr_muid != exp_mid:
+            return False
+    else:
+        return False
+
+    # Consistency checks when seed / map are also present on the header (never a fallback!)
     raw_seed = header_row.get("seed")
     if raw_seed is not None and expected_seed is not None:
         if isinstance(raw_seed, bool) or not isinstance(raw_seed, int):
             return False
         if not seed_matches_spec(int(raw_seed), int(expected_seed)):
             return False
-        matched_identity = True
 
     raw_map = header_row.get("map")
     if isinstance(raw_map, str) and raw_map.strip() and expected_map:
@@ -4216,7 +4713,7 @@ def _record_identity_matches(
         if m_obs != m_exp:
             return False
 
-    return matched_identity
+    return True
 
 
 def collect_per_seat_activity_ticks(
@@ -4231,30 +4728,34 @@ def collect_per_seat_activity_ticks(
     expected_seed: int | None = None,
     expected_map: str | None = None,
     max_tick: int | None = None,
+    elimination_ticks: Mapping[int, int] | None = None,
+    archive_index: AttemptArchiveIndex | None = None,
 ) -> dict[int, list[int]]:
-    """Collect deduplicated sorted activity/decision ticks per scheduled seat (Astra P1 #6).
+    """Collect deduplicated sorted activity/decision ticks per scheduled seat (Astra P0 #4 & P1 #6).
 
-    Combines:
-    1. Raw `LAGEBILD` ticks parsed from `ucp3.log` (`ucp_lagebild_ticks_by_slot`),
-    2. Match-bound per-seat decision/order/mind/snapshot journals in `match_dir`
-       (`*.jsonl.gz` / `*.jsonl` + paired `*.snapshots-*.jsonl.gz` / `*.snapshots-*.jsonl`),
-    3. Match-scoped per-seat decision lines in `ai_log_chunk` (`Platz <slot>: ... Takt <tick>`),
-    4. Optional match-bound seat telemetry JSON files in `bridge_dir` or `match_dir`
-       (`seat_telemetry.json` / `*seat_telemetry*.json`).
-
-    This ensures seats operating on `MatchCache` cached multi-seat snapshots (without emitting
-    their own raw `LAGEBILD` line in `ucp3.log`) preserve full competitive eligibility metrics
-    while truly inactive/refused seats remain fail-closed (`entered=False`, `blind_share=1.0`).
+    Uses attempt-bound identity matching (NEVER falling back to bare `seed` or bare `match_id`),
+    O(1) partitioned/indexed archive lookup (`AttemptArchiveIndex`), and clean clipping to
+    each seat's terminal or elimination tick.
     """
     seat_list = [int(s) for s in seats]
     seat_set = set(seat_list)
     ticks_by_slot: dict[int, set[int]] = {s: set() for s in seat_list}
-    upper = (int(max_tick) + 250) if (max_tick is not None and int(max_tick) > 0) else None
+    elim_map = {int(k): int(v) for k, v in (elimination_ticks or {}).items()}
+    base_upper = int(max_tick) if (max_tick is not None and int(max_tick) > 0) else None
+
+    def _seat_upper(sl: int) -> int | None:
+        et = elim_map.get(sl)
+        if et is not None and base_upper is not None:
+            return min(base_upper, et)
+        if et is not None:
+            return et
+        return base_upper
 
     def _add_tick(sl: int, tk: Any) -> None:
         if sl not in seat_set or isinstance(tk, bool) or not isinstance(tk, int):
             return
-        if tk >= 1 and (upper is None or tk <= upper):
+        up = _seat_upper(sl)
+        if tk >= 1 and (up is None or tk <= up):
             ticks_by_slot[sl].add(int(tk))
 
     # 1. Raw LAGEBILD ticks from ucp3.log
@@ -4265,27 +4766,25 @@ def collect_per_seat_activity_ticks(
                 _add_tick(sl, tk)
 
     # 2. Match-scoped per-seat AI log ticks
-    for sl, t_list in _extract_ai_log_seat_ticks(ai_log_chunk, seat_set, max_tick=max_tick).items():
+    for sl, t_list in _extract_ai_log_seat_ticks(
+        ai_log_chunk, seat_set, max_tick=base_upper
+    ).items():
         for tk in t_list:
             _add_tick(sl, tk)
 
-    # 3. Match-bound per-seat journals & snapshot streams in match_dir
+    # 3. Attempt-bound per-seat journals & snapshot streams via O(1) partitioned/indexed lookup
     if match_dir is not None and Path(match_dir).is_dir():
-        mdir = Path(match_dir)
-        groups: dict[tuple[Path, str], list[Path]] = defaultdict(list)
-        for pat in ("*.jsonl.gz", "*.jsonl"):
-            for fp in sorted(mdir.rglob(pat)):
-                if fp.is_file():
-                    stem = _archive_match_stem(fp)
-                    if stem.endswith(".jsonl"):
-                        stem = stem[: -len(".jsonl")]
-                    groups[(fp.parent.resolve(), stem)].append(fp)
-
-        for _gkey, files in sorted(groups.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
+        idx = archive_index if archive_index is not None else _get_archive_index(Path(match_dir))
+        matched_groups = idx.files_for_attempt(
+            expected_attempt_uid=expected_attempt_uid,
+            expected_match_uid=expected_match_uid,
+        )
+        for files in matched_groups:
             header_row: dict[str, Any] | None = None
             all_rows: list[dict[str, Any]] = []
             for fp in files:
                 rows = _read_jsonl_any(fp)
+                idx.full_reads += 1
                 all_rows.extend(rows)
                 if header_row is None:
                     for r in rows:
@@ -4321,12 +4820,17 @@ def collect_per_seat_activity_ticks(
                 elif kind == "event" and r.get("name") not in _INACTIVE_RECORD_EVENTS:
                     _add_tick(sl, r.get("tick"))
 
-    # 4. Optional match-bound seat telemetry JSON files (bridge_dir / match_dir)
+    # 4. Optional attempt-bound seat telemetry JSON files (bridge_dir / match_dir)
     telemetry_candidates: list[Path] = []
     if bridge_dir is not None and Path(bridge_dir).is_dir():
         telemetry_candidates.extend(sorted(Path(bridge_dir).glob("*seat_telemetry*.json")))
     if match_dir is not None and Path(match_dir).is_dir():
-        telemetry_candidates.extend(sorted(Path(match_dir).glob("*seat_telemetry*.json")))
+        mdir_p = Path(match_dir)
+        telemetry_candidates.extend(sorted(mdir_p.glob("*seat_telemetry*.json")))
+        if expected_attempt_uid:
+            pdir = attempt_records_dir(mdir_p, expected_attempt_uid)
+            if pdir.is_dir():
+                telemetry_candidates.extend(sorted(pdir.glob("*seat_telemetry*.json")))
 
     for tel_path in telemetry_candidates:
         if not tel_path.is_file():
@@ -4375,9 +4879,10 @@ def compute_per_seat_look_metrics(
     elimination_ticks: Mapping[int, int] | None = None,
     max_p95_ticks: float = DEFAULT_MAX_P95_TICKS,
 ) -> dict[str, Any]:
-    """Compute per-seat entry, look count, p95 latency, max gap, and blind share from tick timelines."""
+    """Compute per-seat entry, look count, p95 latency, max gap, and blind share clipped cleanly
+    to each seat's terminal or elimination tick (Astra P0 #4)."""
     seat_list = [int(s) for s in seats]
-    elim_map = elimination_ticks or {}
+    elim_map = {int(k): int(v) for k, v in (elimination_ticks or {}).items()}
     per_seat_ai_entered: dict[str, bool] = {}
     per_seat_looks: dict[str, int] = {}
     per_seat_p95: dict[str, float | None] = {}
@@ -4386,17 +4891,22 @@ def compute_per_seat_look_metrics(
 
     for s in seat_list:
         raw_ticks = activity_ticks_by_slot.get(s, ())
+        seat_end_tick = max(0, min(int(final_tick), int(elim_map.get(s, final_tick))))
+        # Clip cleanly to `1 <= tk <= seat_end_tick` so post-elimination ghost looks never
+        # inflate look_count, max_gap, p95, or blind_share, and post-elimination silence never
+        # corrupts an eliminated seat's telemetry!
         ticks = sorted(
             {
                 int(tk)
                 for tk in raw_ticks
-                if not isinstance(tk, bool) and isinstance(tk, int) and int(tk) >= 1
+                if not isinstance(tk, bool)
+                and isinstance(tk, int)
+                and 1 <= int(tk) <= seat_end_tick
             }
         )
         entered_s = len(ticks) > 0
         per_seat_ai_entered[str(s)] = entered_s
         per_seat_looks[str(s)] = len(ticks)
-        seat_end_tick = min(int(final_tick), int(elim_map.get(s, final_tick)))
         if len(ticks) >= 2:
             gaps_s = [ticks[i] - ticks[i - 1] for i in range(1, len(ticks))]
             per_seat_p95[str(s)] = round(percentile_p95(gaps_s), 1)
@@ -4408,8 +4918,8 @@ def compute_per_seat_look_metrics(
             if trailing_s > 0:
                 all_gaps_s.append(trailing_s)
             per_seat_max_gap[str(s)] = int(max(all_gaps_s))
-            blind_ticks_s = sum(g for g in all_gaps_s if g > max_p95_ticks)
-            per_seat_blind_share[str(s)] = round(blind_ticks_s / max(1, seat_end_tick), 4)
+            blind_ticks_s = min(seat_end_tick, sum(g for g in all_gaps_s if g > max_p95_ticks))
+            per_seat_blind_share[str(s)] = round(min(1.0, blind_ticks_s / max(1, seat_end_tick)), 4)
         else:
             per_seat_p95[str(s)] = None
             per_seat_max_gap[str(s)] = None
@@ -4460,6 +4970,15 @@ def run_live_league_batch(
     permit_path: Path | None = None,
     base_seed: int | None = None,
     compact_ffa4: bool = False,
+    split: str = "selection",
+    replicates: int = 1,
+    for_promotion: bool = False,
+    promotion_candidate: str | None = None,
+    promotion_incumbent: str | None = None,
+    promotion_min_blocks: int = 48,
+    promotion_min_blocks_per_cell: int = 2,
+    promotion_required_cells: Sequence[tuple[str, int, str]] | None = None,
+    balance_mode: str | None = None,
     dry_run: bool = False,
     frozen: bool = False,
     allow_dirty: bool = False,
@@ -4468,24 +4987,45 @@ def run_live_league_batch(
     expected_balance_hashes: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Execute a live zero-restart governed league batch on Stronghold Crusader 1.41 + UCP3."""
+    split_norm = validate_split(split)
+    eff_modes = validate_modes(modes)
+    if for_promotion and split_norm != "holdout":
+        raise ValueError(f"for_promotion=True requires split='holdout', got split={split_norm!r}")
     if dry_run:
         return build_league_dry_run_report(
             instance=instance,
-            modes=modes,
+            modes=eff_modes,
             packs=packs,
             max_matches=max_matches,
             map_name=map_name,
             base_seed=base_seed,
             compact_ffa4=compact_ffa4,
+            split=split_norm,
+            replicates=replicates,
+            for_promotion=for_promotion,
+            promotion_candidate=promotion_candidate,
+            promotion_incumbent=promotion_incumbent,
+            promotion_min_blocks=promotion_min_blocks,
+            promotion_min_blocks_per_cell=promotion_min_blocks_per_cell,
+            promotion_required_cells=promotion_required_cells,
+            balance_mode=balance_mode,
         )
     if out_dir is None:
         raise ValueError("out_dir is required unless dry_run=True")
     code_provenance = _collect_and_enforce_runtime_provenance(
         repo_root, frozen=frozen, allow_dirty=allow_dirty
     )
+    native_provenance = _collect_native_provenance()
     verify_existing_permit(permit_path)
     deadline = parse_local_deadline(until_local)
-    inst_dir, balance_mode = _resolve_instance_dir(instance)
+    inst_dir, resolved_balance = _resolve_instance_dir(instance)
+    if (
+        balance_mode is not None
+        and str(balance_mode).strip()
+        and str(instance).strip().lower() not in ("hillclimb-vanilla", "hillclimb-ascension")
+    ):
+        resolved_balance = _infer_install_balance_mode(inst_dir, explicit_balance_mode=balance_mode)
+    balance_mode = resolved_balance
     if match_timeout_s <= 0.0:
         match_timeout_s = max(360.0, max_ticks / 40.0 + 120.0)
 
@@ -4495,13 +5035,35 @@ def run_live_league_batch(
         build_league_schedule(
             balance_mode,
             base_seed=base_seed,
-            modes=modes,
+            modes=eff_modes,
             map_name=eff_map,
+            split=split_norm,
             compact_ffa4=compact_ffa4,
             packs=packs,
+            replicates=replicates,
         ),
         max_matches,
     )
+    # Astra P0 #3: Fail fast BEFORE preflight/cleanup/launch if a holdout or promotion schedule
+    # cannot satisfy promotion coverage requirements!
+    if split_norm == "holdout" or for_promotion:
+        feasibility = check_promotion_schedule_feasibility(
+            schedule,
+            candidate_id=promotion_candidate,
+            incumbent_id=promotion_incumbent,
+            required_cells=promotion_required_cells,
+            min_parent_blocks=promotion_min_blocks,
+            min_blocks_per_cell=promotion_min_blocks_per_cell,
+            require_holdout=True,
+            require_mirrored_2v2=True,
+            require_three_order_ffa4=not compact_ffa4,
+        )
+        if not feasibility["feasible"]:
+            raise ValueError(
+                "Holdout/promotion schedule failed pre-execution promotion-coverage feasibility check: "
+                + "; ".join(feasibility["errors"])
+            )
+
     required_maps = tuple(dict.fromkeys([eff_map, *(sp.map_name for sp in schedule)]))
 
     eff_expected_map_hashes = (
@@ -4532,12 +5094,15 @@ def run_live_league_batch(
             + "; ".join(preflight.get("errors") or ("unknown_preflight_failure",))
         )
     worker_artifact_hashes = dict(preflight.get("artifact_hashes") or {})
+    worker_artifact_hashes["native_core"] = native_provenance
     observed_preflight_balance = preflight.get("observed_balance_mode")
     observed_preflight_freeze = preflight.get("observed_freeze_learning")
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    batch_archive_index = AttemptArchiveIndex(out_dir / "match_records")
     with _scoped_live_batch_env(
         instance=instance,
+        inst_dir=inst_dir,
         vs_path=vs_path,
         src_dir=REPO_ROOT / "src",
     ):
@@ -4597,6 +5162,8 @@ def run_live_league_batch(
             ai_env = dict(os.environ)
             ai_env["SAMURAI_REQUIRE_NATIVE"] = "1"
             ai_env["SAMURAI_LOGS"] = str(out_dir / "samurai_logs")
+            ai_env["SHC_SPIELORDNER"] = str(inst_dir.resolve())
+            ai_env["START_CHECK_FOLDER"] = str(inst_dir.resolve())
             (out_dir / "samurai_logs").mkdir(parents=True, exist_ok=True)
             ai_log_fp = ai_log_path.open("w", encoding="utf-8")
             active_seat_profiles: tuple[tuple[int, str], ...] | None = None
@@ -4606,6 +5173,7 @@ def run_live_league_batch(
                 ready_pairs: list[tuple[int, int]],
                 seat_manifest_path: Path | None = None,
                 custom_ais_in_match: Sequence[int] = (),
+                attempt_uid_for_dir: str | None = None,
             ) -> None:
                 nonlocal ai_proc, active_seat_profiles
                 if (
@@ -4619,6 +5187,12 @@ def run_live_league_batch(
                     graceful_stop_ai(ai_proc, stop_file, timeout_s=DEFAULT_GRACEFUL_STOP_TIMEOUT_S)
                     ai_proc = None
                 launch_env = dict(ai_env)
+                eff_match_dir = (
+                    attempt_records_dir(out_dir / "match_records", attempt_uid_for_dir)
+                    if attempt_uid_for_dir
+                    else (out_dir / "match_records")
+                )
+                eff_match_dir.mkdir(parents=True, exist_ok=True)
                 ai_cmd = [
                     sys.executable,
                     "-u",
@@ -4628,9 +5202,9 @@ def run_live_league_batch(
                     "--stop-file",
                     str(stop_file),
                     "--instance",
-                    instance,
+                    str(inst_dir.resolve()) if Path(str(instance)).is_dir() else instance,
                     "--match-dir",
-                    str(out_dir / "match_records"),
+                    str(eff_match_dir),
                 ]
                 if seat_manifest_path is not None:
                     ai_cmd.extend(["--seat-manifest", str(seat_manifest_path)])
@@ -4729,6 +5303,7 @@ def run_live_league_batch(
                         list(zip(seats, kis, strict=True)),
                         seat_manifest_path=seat_manifest_path,
                         custom_ais_in_match=match_custom_ais,
+                        attempt_uid_for_dir=attempt_uid,
                     )
                 if ai_proc is None or ai_proc.poll() is not None:
                     break
@@ -5065,8 +5640,8 @@ def run_live_league_batch(
                 prev_ai_halts = total_ai_halts
                 final_tick_val = int(last_snap.get("tick", 0)) if last_snap else 0
 
-                # Astra P1 #6: Incorporate per-seat snapshot/journal/decision telemetry for seats
-                # running on MatchCache cached multi-seat snapshots alongside raw LAGEBILD ticks.
+                # Astra P0 #4 & P1 #6: Incorporate attempt-bound per-seat journals via O(1)
+                # indexed/partitioned lookup, clipped cleanly to elimination/terminal ticks.
                 activity_ticks_by_slot = collect_per_seat_activity_ticks(
                     seats=seats,
                     ucp_lagebild_ticks_by_slot=lb_ticks_by_slot,
@@ -5078,6 +5653,8 @@ def run_live_league_batch(
                     expected_seed=spec.seed,
                     expected_map=spec.map_name,
                     max_tick=final_tick_val,
+                    elimination_ticks=elimination_ticks,
+                    archive_index=batch_archive_index,
                 )
                 seat_metrics = compute_per_seat_look_metrics(
                     seats,
@@ -5249,11 +5826,13 @@ def run_live_league_batch(
                         require_frozen_learning=True,
                         expected_teams=dict(zip(seats, teams, strict=True)),
                         expected_ai_types=dict(zip(seats, kis, strict=True)),
+                        expected_corners={int(s.slot): int(s.corner) for s in ordered_seats},
                         expected_map=spec.map_name,
                         expected_seed=spec.seed,
                         expected_balance_mode=balance_mode,
                         expected_match_id=spec.match_id,
                         require_human_entry=True,
+                        require_spawn_geometry=True,
                     )
                     outcome = match_outcome_from_live_artifacts(
                         spec,
@@ -5552,8 +6131,10 @@ def run_live_league_batch(
                 require_three_order_ffa4=not compact_ffa4,
             )
             governed["balance_mode"] = balance_mode
+            governed["split"] = split_norm
             governed["stopped_for_deadline"] = stopped_for_deadline
             governed["code_provenance"] = code_provenance
+            governed["native_provenance"] = native_provenance
             governed["worker_artifact_hashes"] = worker_artifact_hashes
             if custom_pack_paths:
                 governed["custom_packs"] = {k: str(v) for k, v in custom_pack_paths.items()}
@@ -5618,6 +6199,7 @@ def run_live_gauntlet_batch(
     code_provenance = _collect_and_enforce_runtime_provenance(
         repo_root, frozen=frozen, allow_dirty=allow_dirty
     )
+    native_provenance = _collect_native_provenance()
     verify_existing_permit(permit_path)
     deadline = parse_local_deadline(until_local)
     inst_dir, balance_mode = _resolve_instance_dir(instance)
@@ -5667,11 +6249,13 @@ def run_live_gauntlet_batch(
             + "; ".join(preflight.get("errors") or ("unknown_preflight_failure",))
         )
     worker_artifact_hashes = dict(preflight.get("artifact_hashes") or {})
+    worker_artifact_hashes["native_core"] = native_provenance
     observed_preflight_freeze = preflight.get("observed_freeze_learning")
 
     out_dir.mkdir(parents=True, exist_ok=True)
     with _scoped_live_batch_env(
         instance=instance,
+        inst_dir=inst_dir,
         vs_path=vs_path,
         src_dir=REPO_ROOT / "src",
     ):
@@ -5730,6 +6314,8 @@ def run_live_gauntlet_batch(
             ai_env = dict(os.environ)
             ai_env["SAMURAI_REQUIRE_NATIVE"] = "1"
             ai_env["SAMURAI_LOGS"] = str(out_dir / "samurai_logs")
+            ai_env["SHC_SPIELORDNER"] = str(inst_dir.resolve())
+            ai_env["START_CHECK_FOLDER"] = str(inst_dir.resolve())
             (out_dir / "samurai_logs").mkdir(parents=True, exist_ok=True)
             ai_log_fp = ai_log_path.open("a", encoding="utf-8")
             ai_proc = subprocess.Popen(
@@ -5742,7 +6328,7 @@ def run_live_gauntlet_batch(
                     "--stop-file",
                     str(stop_file),
                     "--instance",
-                    instance,
+                    str(inst_dir.resolve()) if Path(str(instance)).is_dir() else instance,
                     "--slot",
                     "1",
                     "--seat-profile",
@@ -6581,11 +7167,34 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     p_league = sub.add_parser("league", help="Run governed live selbstspiel league batch")
     p_league.add_argument(
-        "--instance", required=True, choices=("hillclimb-vanilla", "hillclimb-ascension")
+        "--instance",
+        required=True,
+        help="hillclimb-vanilla, hillclimb-ascension, or an explicit isolated worker directory path",
     )
     p_league.add_argument("--out-dir", type=Path, default=None)
     p_league.add_argument("--vs-path", type=Path, default=None)
     p_league.add_argument("--modes", default="1v1,2v2,ffa4")
+    p_league.add_argument(
+        "--split",
+        default="selection",
+        choices=("selection", "holdout"),
+        help="Schedule split: 'selection' or 'holdout' (default: selection).",
+    )
+    p_league.add_argument(
+        "--replicates",
+        type=int,
+        default=1,
+        help="Number of independent parent-seed replicates per matchup (default: 1).",
+    )
+    p_league.add_argument(
+        "--for-promotion",
+        action="store_true",
+        default=False,
+        help="Enforce pre-execution 24-cell promotion coverage feasibility check (requires --split holdout).",
+    )
+    p_league.add_argument("--promotion-candidate", default=None)
+    p_league.add_argument("--promotion-incumbent", default=None)
+    p_league.add_argument("--balance-mode", default=None, choices=("vanilla", "ascension"))
     p_league.add_argument(
         "--map",
         dest="map_name",
@@ -6638,7 +7247,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     p_gauntlet = sub.add_parser("gauntlet", help="Run governed live 1vMany VR gauntlet batch")
     p_gauntlet.add_argument(
-        "--instance", required=True, choices=("hillclimb-vanilla", "hillclimb-ascension")
+        "--instance",
+        required=True,
+        help="hillclimb-vanilla, hillclimb-ascension, or an explicit isolated worker directory path",
     )
     p_gauntlet.add_argument("--out-dir", required=True, type=Path)
     p_gauntlet.add_argument("--vs-path", type=Path, default=None)
@@ -6718,6 +7329,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             until_local=args.until_local,
             base_seed=args.base_seed,
             compact_ffa4=args.compact_ffa4,
+            split=args.split,
+            replicates=args.replicates,
+            for_promotion=args.for_promotion,
+            promotion_candidate=args.promotion_candidate,
+            promotion_incumbent=args.promotion_incumbent,
+            balance_mode=args.balance_mode,
             dry_run=args.dry_run,
             frozen=args.frozen,
             allow_dirty=args.allow_dirty,

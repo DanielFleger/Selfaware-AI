@@ -110,21 +110,27 @@ DEFAULT_BOLT_WEAVE_LEG = weave.LEG  # 2 tiles per turn (`ai/brain/weave.py`)
 # whose non-siege projectile damage (arrows, bolts, sling stones) is halved (`_damage /= 2`).
 _SIEGE_UNIT_TYPES: frozenset[int] = frozenset(_SCHEMA.SIEGE_UNIT_TYPES)
 
-# OpenSHC `processEntityDamageToUnit.cpp:263-280` ET_MANGONEL damage table
-_MANGONEL_DAMAGE: Mapping[int, int] = MappingProxyType(
+# Siege shooters whose projectiles check `siege_one_shot_threshold` (`damage > threshold` -> splat)
+_SIEGE_PROJECTILE_SHOOTERS: frozenset[int] = frozenset(
     {
-        facts.LORD: 50,
-        facts.PORTABLE_SHIELD: 1500,
-        facts.BALLISTA: 1000,
-        facts.FIRE_BALLISTA: 1000,
-        facts.MANGONEL: 500,
-        facts.CATAPULT: 5000,
-        facts.TREBUCHET: 5000,
-        facts.BATTERING_RAM: 10000,
-        facts.SIEGE_TOWER: 10000,
+        facts.BALLISTA,
+        facts.FIRE_BALLISTA,
+        facts.MANGONEL,
+        facts.CATAPULT,
+        facts.TREBUCHET,
     }
 )
-_MANGONEL_DEFAULT_DAMAGE = 30000
+
+# OpenSHC `processEntityDamageToUnit.cpp:263-318` Vanilla siege unit damage baselines
+_MANGONEL_DAMAGE: Mapping[int, int] = _SCHEMA.VANILLA_SIEGE_MANGONEL_DAMAGE
+_MANGONEL_DEFAULT_DAMAGE = _SCHEMA.VANILLA_SIEGE_MANGONEL_DEFAULT_DAMAGE
+_BASE_BALLISTA_DAMAGE: Mapping[int, int] = _SCHEMA.VANILLA_SIEGE_BALLISTA_DAMAGE
+_BASE_CATAPULT_DAMAGE: Mapping[int, int] = _SCHEMA.VANILLA_SIEGE_CATAPULT_DAMAGE
+_BASE_TREBUCHET_DAMAGE: Mapping[int, int] = _SCHEMA.VANILLA_SIEGE_TREBUCHET_DAMAGE
+_BASE_BALLISTA_DEFAULT = _SCHEMA.VANILLA_SIEGE_BALLISTA_DEFAULT_DAMAGE
+_BASE_CATAPULT_DEFAULT = _SCHEMA.VANILLA_SIEGE_CATAPULT_DEFAULT_DAMAGE
+_BASE_TREBUCHET_DEFAULT = _SCHEMA.VANILLA_SIEGE_TREBUCHET_DEFAULT_DAMAGE
+_BASE_SIEGE_ONE_SHOT_THRESHOLD = _SCHEMA.VANILLA_SIEGE_ONE_SHOT_THRESHOLD
 
 # Vanilla 1.41 `ai/catalog/fight.json` shot-scale baselines against UT_A_ASSASSIN (73)
 _VANILLA_ARROW_BASELINE = 1500.0
@@ -153,6 +159,21 @@ class CombatSnapshot:
     sling_damage: Mapping[int, int]
     unit_range: Mapping[int, float]
     threat_dps: Mapping[int, float]
+    ballista_damage: Mapping[int, int] = dataclasses.field(
+        default_factory=lambda: _BASE_BALLISTA_DAMAGE
+    )
+    mangonel_damage: Mapping[int, int] = dataclasses.field(default_factory=lambda: _MANGONEL_DAMAGE)
+    catapult_damage: Mapping[int, int] = dataclasses.field(
+        default_factory=lambda: _BASE_CATAPULT_DAMAGE
+    )
+    trebuchet_damage: Mapping[int, int] = dataclasses.field(
+        default_factory=lambda: _BASE_TREBUCHET_DAMAGE
+    )
+    ballista_default_damage: int = _BASE_BALLISTA_DEFAULT
+    mangonel_default_damage: int = _MANGONEL_DEFAULT_DAMAGE
+    catapult_default_damage: int = _BASE_CATAPULT_DEFAULT
+    trebuchet_default_damage: int = _BASE_TREBUCHET_DEFAULT
+    siege_one_shot_threshold: int = _BASE_SIEGE_ONE_SHOT_THRESHOLD
 
 
 def _compute_threat_dps(unit_type: int, melee_max: float) -> float:
@@ -299,6 +320,10 @@ def _extract_duck_units_overrides(
     sling: dict[int, int],
     ranges: dict[int, float],
     melee_max: dict[int, float],
+    ballista: dict[int, int],
+    mangonel: dict[int, int],
+    catapult: dict[int, int],
+    trebuchet: dict[int, int],
 ) -> bool:
     units_map = getattr(rules, "units", None)
     if not isinstance(units_map, collections.abc.Mapping):
@@ -334,6 +359,36 @@ def _extract_duck_units_overrides(
         if slg is not None:
             sling[uid] = int(slg)
             changed = True
+        bal = (
+            get("ballista_damage")
+            if get("ballista_damage") is not None
+            else get("ballistaBoltDamage")
+        )
+        if bal is not None:
+            ballista[uid] = int(bal)
+            changed = True
+        man = (
+            get("mangonel_damage") if get("mangonel_damage") is not None else get("mangonelDamage")
+        )
+        if man is not None:
+            mangonel[uid] = int(man)
+            changed = True
+        cat = (
+            get("catapult_damage")
+            if get("catapult_damage") is not None
+            else get("catapultRockDamage")
+        )
+        if cat is not None:
+            catapult[uid] = int(cat)
+            changed = True
+        treb = (
+            get("trebuchet_damage")
+            if get("trebuchet_damage") is not None
+            else get("trebuchetRockDamage")
+        )
+        if treb is not None:
+            trebuchet[uid] = int(treb)
+            changed = True
         rng = get("range") if get("range") is not None else get("nominal_range")
         if rng is not None and float(rng) > 0:
             ranges[uid] = float(rng)
@@ -364,6 +419,15 @@ def _build_rules_snapshot(rules) -> CombatSnapshot:
     sling = dict(_BASE_SLING)
     ranges = dict(_BASE_RANGES)
     melee_max = dict(_BASE_MELEE_MAX)
+    ballista = dict(_BASE_BALLISTA_DAMAGE)
+    mangonel = dict(_MANGONEL_DAMAGE)
+    catapult = dict(_BASE_CATAPULT_DAMAGE)
+    trebuchet = dict(_BASE_TREBUCHET_DAMAGE)
+    ballista_def = _BASE_BALLISTA_DEFAULT
+    mangonel_def = _MANGONEL_DEFAULT_DAMAGE
+    catapult_def = _BASE_CATAPULT_DEFAULT
+    trebuchet_def = _BASE_TREBUCHET_DEFAULT
+    one_shot_thresh = _BASE_SIEGE_ONE_SHOT_THRESHOLD
 
     changed = False
     changed |= _overlay_int_map(health, _first_mapping(rules, "unit_health", "unit_hp", "health"))
@@ -381,6 +445,59 @@ def _build_rules_snapshot(rules) -> CombatSnapshot:
     changed |= _overlay_range_map(
         ranges, _first_mapping(rules, "unit_range", "unit_nominal_range", "ranges")
     )
+    changed |= _overlay_int_map(
+        ballista, _first_mapping(rules, "unit_ballista_damage", "ballista_damage")
+    )
+    changed |= _overlay_int_map(
+        mangonel, _first_mapping(rules, "unit_mangonel_damage", "mangonel_damage")
+    )
+    changed |= _overlay_int_map(
+        catapult, _first_mapping(rules, "unit_catapult_damage", "catapult_damage")
+    )
+    changed |= _overlay_int_map(
+        trebuchet, _first_mapping(rules, "unit_trebuchet_damage", "trebuchet_damage")
+    )
+
+    for attr, cur in (
+        ("siege_ballista_default_damage", ballista_def),
+        ("ballista_default_damage", ballista_def),
+    ):
+        val = getattr(rules, attr, None)
+        if val is not None and int(val) != cur:
+            ballista_def = int(val)
+            changed = True
+            break
+    for attr, cur in (
+        ("siege_mangonel_default_damage", mangonel_def),
+        ("mangonel_default_damage", mangonel_def),
+    ):
+        val = getattr(rules, attr, None)
+        if val is not None and int(val) != cur:
+            mangonel_def = int(val)
+            changed = True
+            break
+    for attr, cur in (
+        ("siege_catapult_default_damage", catapult_def),
+        ("catapult_default_damage", catapult_def),
+    ):
+        val = getattr(rules, attr, None)
+        if val is not None and int(val) != cur:
+            catapult_def = int(val)
+            changed = True
+            break
+    for attr, cur in (
+        ("siege_trebuchet_default_damage", trebuchet_def),
+        ("trebuchet_default_damage", trebuchet_def),
+    ):
+        val = getattr(rules, attr, None)
+        if val is not None and int(val) != cur:
+            trebuchet_def = int(val)
+            changed = True
+            break
+    raw_os = getattr(rules, "siege_one_shot_threshold", None)
+    if raw_os is not None and int(raw_os) != one_shot_thresh:
+        one_shot_thresh = int(raw_os)
+        changed = True
 
     # Melee threat DPS updates from modded 80x80 matrix or base/vs overrides
     m_matrix = getattr(rules, "unit_melee_matrix", None)
@@ -411,7 +528,19 @@ def _build_rules_snapshot(rules) -> CombatSnapshot:
                         melee_max[int(k)] = hi
                         changed = True
 
-    changed |= _extract_duck_units_overrides(rules, health, arrow, bolt, sling, ranges, melee_max)
+    changed |= _extract_duck_units_overrides(
+        rules,
+        health,
+        arrow,
+        bolt,
+        sling,
+        ranges,
+        melee_max,
+        ballista,
+        mangonel,
+        catapult,
+        trebuchet,
+    )
 
     snap = (
         _VANILLA_SNAPSHOT
@@ -423,6 +552,15 @@ def _build_rules_snapshot(rules) -> CombatSnapshot:
             sling_damage=MappingProxyType(sling),
             unit_range=MappingProxyType(ranges),
             threat_dps=_build_threat_dps_map(melee_max),
+            ballista_damage=MappingProxyType(ballista),
+            mangonel_damage=MappingProxyType(mangonel),
+            catapult_damage=MappingProxyType(catapult),
+            trebuchet_damage=MappingProxyType(trebuchet),
+            ballista_default_damage=ballista_def,
+            mangonel_default_damage=mangonel_def,
+            catapult_default_damage=catapult_def,
+            trebuchet_default_damage=trebuchet_def,
+            siege_one_shot_threshold=one_shot_thresh,
         )
     )
     if is_frozen:
@@ -622,6 +760,15 @@ def resolve_combat_snapshot(
         sling_damage=MappingProxyType(sling),
         unit_range=MappingProxyType(ranges),
         threat_dps=_build_threat_dps_map(melee_max) if melee_changed else base.threat_dps,
+        ballista_damage=base.ballista_damage,
+        mangonel_damage=base.mangonel_damage,
+        catapult_damage=base.catapult_damage,
+        trebuchet_damage=base.trebuchet_damage,
+        ballista_default_damage=base.ballista_default_damage,
+        mangonel_default_damage=base.mangonel_default_damage,
+        catapult_default_damage=base.catapult_default_damage,
+        trebuchet_default_damage=base.trebuchet_default_damage,
+        siege_one_shot_threshold=base.siege_one_shot_threshold,
     )
 
 
@@ -685,15 +832,17 @@ def _unit_threat_dps(unit_type: int, snapshot: CombatSnapshot | None = None) -> 
 
 
 def _shot_damage_int(shooter_type: int, target_type: int, snap: CombatSnapshot) -> int:
-    """Exact OpenSHC single-shot damage (`processEntityDamageToUnit.cpp:235-317`)."""
+    """Exact OpenSHC single-shot damage (`processEntityDamageToUnit.cpp:235-318`)."""
     if shooter_type == facts.BALLISTA:
-        return int(facts.BALLISTA_DAMAGE.get(target_type, facts.BALLISTA_DEFAULT_DAMAGE))
+        return int(snap.ballista_damage.get(target_type, snap.ballista_default_damage))
     if shooter_type == facts.FIRE_BALLISTA:
-        return int((facts.BALLISTA_DAMAGE.get(target_type, facts.BALLISTA_DEFAULT_DAMAGE) * 2) // 3)
-    if shooter_type in (facts.CATAPULT, facts.TREBUCHET):
-        return 50 if target_type == facts.LORD else 30000
+        return int((snap.ballista_damage.get(target_type, snap.ballista_default_damage) * 2) // 3)
+    if shooter_type == facts.CATAPULT:
+        return int(snap.catapult_damage.get(target_type, snap.catapult_default_damage))
+    if shooter_type == facts.TREBUCHET:
+        return int(snap.trebuchet_damage.get(target_type, snap.trebuchet_default_damage))
     if shooter_type == facts.MANGONEL:
-        return int(_MANGONEL_DAMAGE.get(target_type, _MANGONEL_DEFAULT_DAMAGE))
+        return int(snap.mangonel_damage.get(target_type, snap.mangonel_default_damage))
     if shooter_type == facts.FIRE_THROWER:
         return 6000
 
@@ -714,6 +863,26 @@ def _shot_damage_int(shooter_type: int, target_type: int, snap: CombatSnapshot) 
     if target_type in _SIEGE_UNIT_TYPES:
         dmg //= 2
     return max(1, dmg)
+
+
+def _is_siege_one_shot_hit(shooter_type: int, damage: int, snap: CombatSnapshot) -> bool:
+    """True iff a siege projectile hit triggers OpenSHC's instant splat (`damage > threshold`)."""
+    return shooter_type in _SIEGE_PROJECTILE_SHOOTERS and damage > snap.siege_one_shot_threshold
+
+
+def is_siege_one_shot(
+    shooter_type: int,
+    target_type: int,
+    *,
+    rules=None,
+    fight: Mapping | None = None,
+    snapshot: CombatSnapshot | None = None,
+) -> bool:
+    """True iff a hit from `shooter_type` onto `target_type` triggers instant siege splat."""
+    snap = snapshot if snapshot is not None else resolve_combat_snapshot(rules=rules, fight=fight)
+    st = int(shooter_type)
+    dmg = _shot_damage_int(st, int(target_type), snap)
+    return _is_siege_one_shot_hit(st, dmg, snap)
 
 
 def shot_damage(
@@ -792,7 +961,9 @@ def score_focus_fire_target(
         return None
 
     dmg_i = _shot_damage_int(int(shooter_type), utype, snap)
-    shots = (hp + dmg_i - 1) // dmg_i
+    shots = (
+        1 if _is_siege_one_shot_hit(int(shooter_type), dmg_i, snap) else (hp + dmg_i - 1) // dmg_i
+    )
     dps = _unit_threat_dps(utype, snap)
 
     # Strong finish-wounded bonus: removing an almost-dead enemy eliminates 100% of its DPS!
@@ -951,6 +1122,10 @@ def assign_focus_fire(
         [_shot_damage_int(stype, ut, snap) for ut in range(_UNIT_TYPE_DIM)]
         for stype in shooter_type_order
     ]
+    is_siege_stype: list[bool] = [
+        stype in _SIEGE_PROJECTILE_SHOOTERS for stype in shooter_type_order
+    ]
+    one_shot_thresh = snap.siege_one_shot_threshold
 
     # Deduplicate enemies by `nr` (preserving last entry to match dict comprehension parity),
     # then group live enemies by exact spatial/type/max-HP invariant `(utype, ex, ey, max_hp_denom)`
@@ -1055,7 +1230,10 @@ def assign_focus_fire(
                     if 0 <= utype < _UNIT_TYPE_DIM
                     else _shot_damage_int(shooter_type_order[si], utype, snap)
                 )
-                g_bases[si] = base_num / ((hp + dmg - 1) // dmg)
+                s_need = (
+                    1 if (is_siege_stype[si] and dmg > one_shot_thresh) else (hp + dmg - 1) // dmg
+                )
+                g_bases[si] = base_num / s_need
 
             grp = [
                 eid,
@@ -1116,6 +1294,7 @@ def assign_focus_fire(
             break
         si = stype_to_idx[stype]
         dmg_lut = dmg_luts[si]
+        si_is_siege = is_siege_stype[si]
         reach_int = math.ceil(reach)
         reach_sq_pad = (reach + 1e-9) ** 2
         cx_min = (sx - reach_int) // cell
@@ -1173,7 +1352,7 @@ def assign_focus_fire(
                         if 0 <= utype < _UNIT_TYPE_DIM
                         else _shot_damage_int(stype, utype, snap)
                     )
-                    shots = (hp + dmg - 1) // dmg
+                    shots = 1 if (si_is_siege and dmg > one_shot_thresh) else (hp + dmg - 1) // dmg
                     prox = 1.0 + 20.0 / (d if d > 4.0 else 4.0)
                     score = (grp[5] * prox * grp[6]) / shots
                     if score > best_score or (
@@ -1226,7 +1405,11 @@ def assign_focus_fire(
                                 if 0 <= utype < _UNIT_TYPE_DIM
                                 else _shot_damage_int(stype, utype, snap)
                             )
-                            shots = (hp + dmg - 1) // dmg
+                            shots = (
+                                1
+                                if (si_is_siege and dmg > one_shot_thresh)
+                                else (hp + dmg - 1) // dmg
+                            )
                             prox = 1.0 + 20.0 / (d if d > 4.0 else 4.0)
                             score = (grp[5] * prox * grp[6]) / shots
                             if score > best_score or (
@@ -1264,7 +1447,7 @@ def assign_focus_fire(
                     og_ref[5] = True
                     dirty_ogs.append(og_ref)
             old_hp = best_grp[4]
-            new_hp = old_hp - dmg
+            new_hp = 0 if (si_is_siege and dmg > one_shot_thresh) else (old_hp - dmg)
             if new_hp <= 0:
                 # O(1) head-pointer pop of lethally covered target inside its group
                 next_pos = best_grp[10] + 1
@@ -1301,7 +1484,12 @@ def assign_focus_fire(
                                 if 0 <= utype < _UNIT_TYPE_DIM
                                 else _shot_damage_int(shooter_type_order[ksi], utype, snap)
                             )
-                            bval = r_num / ((next_hp + kdmg - 1) // kdmg)
+                            ks_need = (
+                                1
+                                if (is_siege_stype[ksi] and kdmg > one_shot_thresh)
+                                else (next_hp + kdmg - 1) // kdmg
+                            )
+                            bval = r_num / ks_need
                             new_g_bases[ksi] = bval
                             if bval > max_bases[ksi]:
                                 max_bases[ksi] = bval
@@ -1370,7 +1558,12 @@ def assign_focus_fire(
                         if 0 <= utype < _UNIT_TYPE_DIM
                         else _shot_damage_int(shooter_type_order[ksi], utype, snap)
                     )
-                    bval = r_num / ((new_hp + kdmg - 1) // kdmg)
+                    ks_need = (
+                        1
+                        if (is_siege_stype[ksi] and kdmg > one_shot_thresh)
+                        else (new_hp + kdmg - 1) // kdmg
+                    )
+                    bval = r_num / ks_need
                     g_bases[ksi] = bval
                     if bval > max_bases[ksi]:
                         max_bases[ksi] = bval
@@ -1463,7 +1656,11 @@ def assign_focus_fire(
                         prox = 1.0 + 20.0 / (d if d > 4.0 else 4.0)
                         if og[3]:
                             ratio = top[0]
-                            shots = (top[1] + dmg - 1) // dmg
+                            shots = (
+                                1
+                                if (si_is_siege and dmg > one_shot_thresh)
+                                else (top[1] + dmg - 1) // dmg
+                            )
                             score = (top[4] * prox * top[5]) / shots
                             a_eid = top[2]
                             if ratio < best_ok_ratio or (
@@ -1490,7 +1687,11 @@ def assign_focus_fire(
                                 if item[0] != top_ratio:
                                     continue
                                 ratio = item[0]
-                                shots = (item[1] + dmg - 1) // dmg
+                                shots = (
+                                    1
+                                    if (si_is_siege and dmg > one_shot_thresh)
+                                    else (item[1] + dmg - 1) // dmg
+                                )
                                 score = (item[4] * prox * item[5]) / shots
                                 a_eid = item[2]
                                 if ratio < best_ok_ratio or (

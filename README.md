@@ -13,6 +13,8 @@ strategy, learning and telemetry. Start with the [repository map](docs/ORGANIZAT
 The [strategy design](docs/plans/STRATEGY_DESIGN.md) develops the next behavior
 ideas: sustained aggression, layered defense, phased castles, technology
 choices and explicit state/decision gates, with linked implementation work.
+To scaffold, validate, simulate, and package custom AI personalities, see the
+[custom AI authoring guide](docs/CREATOR.md).
 
 ## Play against SamurAI
 

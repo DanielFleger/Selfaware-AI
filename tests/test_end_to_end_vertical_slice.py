@@ -477,6 +477,7 @@ def test_live_match_artifacts_to_competitive_promotion_and_bridge_capability_gat
             tick=1,
             errors=(),
             observed_gold={int(s.slot): int(spec.start_gold) for s in spec.seats},
+            observed_corners={int(s.slot): int(s.corner) for s in spec.seats},
             provenance="live",
             map_name=spec.map_name,
             seed=spec.seed,

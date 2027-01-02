@@ -3879,3 +3879,131 @@ def test_wave11_8_astra_single_stalled_straggler_and_reached_weave_dest_never_fa
     # MUST NOT falsely blacklist reachable `reached_dest` in `_worker_hunt_no_way`!
     p2.lead({"tick": 4040}, _pic2(4040, reached_dest, (208, 190), is_idle=True))
     assert reached_dest not in p2._worker_hunt_no_way
+
+
+@pytest.mark.parametrize("use_ascension", [False, True])
+def test_wave11_9_astra_snapped_idle_straggler_never_blacklists_shared_dest_of_11_marching_comrades(
+    use_ascension,
+):
+    """Astra P2 #1 / Wave 11.9 `lead()` regression test:
+    Two-enemy fixture with 12 Horse Archers (1 snapped idle straggler + 11 actively marching
+    comrades) hitting `lead()`'s `out_of_range_units` snapped-spot check (`marching_dests`).
+    Reverting `and prev_d not in marching_dests` MUST fail immediately on BOTH Vanilla & Ascension!"""
+    rules = _ascension_rules() if use_ascension else corpus.VANILLA
+    home_archers = list(range(100, 108))
+    ha_squad = list(range(200, 212))
+    straggler = 200
+    marching_11 = set(range(201, 212))
+    snapped_spot = (65, 190)
+
+    class _SnapStragglerHands(_RecordingHands):
+        def __init__(self):
+            super().__init__()
+            self.snap_single_straggler = False
+
+        def order(self, items):
+            results = []
+            for units, what, aim in items:
+                self.orders.append((list(units), what, aim))
+                if (
+                    self.snap_single_straggler
+                    and what in hands.TO_A_TILE
+                    and list(units) == [straggler]
+                ):
+                    results.append(run.hands.Told("queued", spot=snapped_spot))
+                elif what in hands.TO_A_TILE:
+                    results.append(run.hands.Told("queued", spot=tuple(aim)))
+                else:
+                    results.append(run.hands.Told("queued", place=1))
+            return results
+
+    sh = _SnapStragglerHands()
+    p, _ = _make_player(slot=1, rules=rules, pack_id="sovereign", hands_obj=sh)
+    p.home = (60, 190)
+    p.mind_decision = SimpleNamespace(
+        active_strategy="mil.raid_race",
+        military_intent=SimpleNamespace(
+            action="launch_strike",
+            params={"commit_attack": True, "squad_fronts": 1, "primary_role": "mobile_skirmish"},
+        ),
+        team_intent=SimpleNamespace(action="solo_no_ally", params={"joint_target": None}),
+    )
+
+    def _two_enemy_pic(tk, pos_overrides, idle_ha):
+        pos = {
+            **{nr: (64, 190) for nr in home_archers},
+            **{nr: (60, 190) for nr in ha_squad},
+            **pos_overrides,
+        }
+        pic = _lead_picture(
+            p,
+            tick=tk,
+            ranged_ids=home_archers + ha_squad,
+            positions=pos,
+            kinds={
+                **dict.fromkeys(home_archers, facts.ARAB_ARCHER),
+                **dict.fromkeys(ha_squad, facts.HORSE_ARCHER),
+            },
+            enemies=(3, 4),
+            keeps={1: (60, 190), 3: (260, 190), 4: (60, 350)},
+            defence={3: 30, 4: 30},
+            enemy_workers={
+                801: {"owner": 3, "type": facts.PEASANT, "pos": (200, 190)},
+                802: {"owner": 4, "type": facts.PEASANT, "pos": (60, 300)},
+            },
+        )
+        pic["idle"] = list(home_archers) + list(idle_ha)
+        return pic
+
+    # Look 1: Launch all 12 Horse Archers toward Enemy 3's exposed worker 801 -> shared standoff dest
+    p.lead({"tick": 4000}, _two_enemy_pic(4000, {}, ha_squad))
+    init_moves = [
+        tuple(aim)
+        for u_list, what, aim in sh.orders
+        if what in hands.TO_A_TILE and (set(u_list) & set(ha_squad))
+    ]
+    assert init_moves, "Expected initial worker-hunt standoff move"
+    shared_dest = init_moves[0]
+    assert all(p._worker_hunt_dest.get(nr) == shared_dest for nr in ha_squad)
+    assert shared_dest != snapped_spot
+
+    # Look 2: 11 comrades march east (not idle), while 1 straggler sits idle at snapped_spot ->
+    # straggler retry gets snapped to `snapped_spot != shared_dest` via Told("ok", snapped_spot).
+    sh.orders.clear()
+    sh.snap_single_straggler = True
+    p.lead(
+        {"tick": 4040},
+        _two_enemy_pic(
+            4040,
+            {**{nr: (90, 190) for nr in marching_11}, straggler: snapped_spot},
+            [straggler],
+        ),
+    )
+    assert p._worker_hunt_spot.get(straggler) == snapped_spot
+    assert shared_dest not in p._worker_hunt_no_way
+
+    # Look 3: Straggler is idle RIGHT ON `snapped_spot` (distance <= 2, spot != shared_dest)
+    # while the 11 comrades are still actively marching to `shared_dest` -> MUST hit `marching_dests`
+    # guard so `shared_dest` is NEVER blacklisted and the 11 comrades are NEVER redirected!
+    sh.orders.clear()
+    sh.snap_single_straggler = False
+    p.lead(
+        {"tick": 4080},
+        _two_enemy_pic(
+            4080,
+            {**{nr: (110, 190) for nr in marching_11}, straggler: snapped_spot},
+            [straggler],
+        ),
+    )
+    assert shared_dest not in p._worker_hunt_no_way, (
+        f"Snapped idle straggler blacklisted shared_dest {shared_dest} while 11 comrades marched!"
+    )
+    redirected_11 = [
+        u_list
+        for u_list, what, _aim in sh.orders
+        if what in hands.TO_A_TILE and (set(u_list) & marching_11)
+    ]
+    assert redirected_11 == [], (
+        f"Snapped idle straggler redirected 11 marching comrades: {sh.orders}"
+    )
+    assert all(p._worker_hunt_dest.get(nr) == shared_dest for nr in marching_11)

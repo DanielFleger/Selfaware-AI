@@ -175,17 +175,39 @@ k32.Process32FirstW.argtypes = [H, ctypes.POINTER(PROCESSENTRY32W)]
 k32.Process32NextW.argtypes = [H, ctypes.POINTER(PROCESSENTRY32W)]
 
 
-def folder():
-    if os.environ.get(
+HILLCLIMB_FOLDERS = {
+    "hillclimb-vanilla": "Hillclimb-Vanilla",
+    "hillclimb-ascension": "Hillclimb-Ascension",
+}
+
+
+def folder(instance=None):
+    if instance is None and os.environ.get(
         "START_CHECK_FOLDER"
-    ):  # a stand-in game folder, for the checks of this script itself
-        return os.path.normcase(os.path.normpath(os.environ["START_CHECK_FOLDER"]))
-    want = os.environ.get("SHC_INSTANZ", "vanilla")
-    with io.open(INSTANCES, encoding="utf-8") as f:
-        lst = json.load(f)
-    for e in lst["instanzen"]:
-        if want in (e["name"], str(e["nummer"])):
-            return os.path.normcase(os.path.normpath(os.path.join(lst["stamm"], e["ordner"])))
+    ):  # explicit bound root or stand-in game folder
+        return os.path.normcase(os.path.normpath(os.path.abspath(os.environ["START_CHECK_FOLDER"])))
+    if instance is None and os.environ.get("SHC_SPIELORDNER"):
+        return os.path.normcase(os.path.normpath(os.path.abspath(os.environ["SHC_SPIELORDNER"])))
+    want = (
+        str(instance).strip()
+        if instance is not None
+        else os.environ.get("SHC_INSTANZ", "vanilla").strip() or "vanilla"
+    )
+    # 1. Explicit existing directory path (e.g. provisioned isolated worker root)
+    if os.path.isdir(want):
+        return os.path.normcase(os.path.normpath(os.path.abspath(want)))
+    # 2. Registry lookup (VillageStudio/lib/instanzen.json) when present
+    if os.path.isfile(INSTANCES):
+        with io.open(INSTANCES, encoding="utf-8") as f:
+            lst = json.load(f)
+        want_low = want.lower()
+        for e in lst["instanzen"]:
+            if want_low == str(e["name"]).lower() or want == str(e["nummer"]):
+                return os.path.normcase(os.path.normpath(os.path.join(lst["stamm"], e["ordner"])))
+    # 3. Deterministic Hillclimb workspace aliases (`hillclimb-vanilla`, `hillclimb-ascension`)
+    hc_dir = HILLCLIMB_FOLDERS.get(want.lower())
+    if hc_dir:
+        return os.path.normcase(os.path.normpath(os.path.join(os.path.dirname(REPO), hc_dir)))
     sys.exit("instance %r not in %s" % (want, INSTANCES))
 
 

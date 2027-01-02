@@ -19,12 +19,10 @@ audit = ["lupa>=2,<3", "capstone>=5,<6"]
 selfaware = "selfaware.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/selfaware", "ai"]
+only-include = ["src/selfaware", "ai", "tools/ucp_series"]
 
-[tool.hatch.build.targets.wheel.force-include]
-"tools/ucp_series/__init__.py" = "tools/ucp_series/__init__.py"
-"tools/ucp_series/build_series.py" = "tools/ucp_series/build_series.py"
-"tools/ucp_series/yaml_codec.py" = "tools/ucp_series/yaml_codec.py"
+[tool.hatch.build.targets.wheel.sources]
+"src" = ""
 
 [tool.hatch.build.targets.sdist]
 include = ["src", "ai", "tests", "audit", "configs", "docs", "bridge", "tools", "crates", "research", "assets", "README.md", "AGENTS.md", "pyproject.toml", "uv.lock"]

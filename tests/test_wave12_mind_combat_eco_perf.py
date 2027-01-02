@@ -1,0 +1,1189 @@
+"""Wave 12C verification suite: Assault commitment hysteresis, Lord-finish lock,
+proportional raider defense, plain closed-wall breach detection, target-aware live-rules
+siege & emplacement, secondary-front & cover performance hotspots, balance-agnostic
+distance valuation (`value_by_way`), unified prior keying, 0k/2k/3k/10k opening scaling,
+fairness occupancy helper, and Mind Hand-vs-telemetry field contracts.
+"""
+
+from __future__ import annotations
+
+import array
+import json
+import math
+import random
+import statistics
+import time
+from pathlib import Path
+
+import pytest
+
+from ai import facts
+from ai.brain import cover, economy, emplacement, growth, siege, situation, ways
+from ai.brain.army import _WORKER_KINDS, Council, distance
+from ai.corpus import VANILLA, from_rebalancer_file, schema
+from ai.mind.decision import (
+    FEAR_TARGET_RANGE,
+    HAND_CONSUMED_FIELDS,
+    LAUNCH_LCB_FLOOR,
+    SUSTAIN_LCB_FLOOR,
+    TAX_MODE_CONTRACTS,
+    TELEMETRY_ONLY_FIELDS,
+    DecisionContext,
+    MindEngine,
+)
+from ai.mind.profile import load_pack
+from ai.observe.seat_view import build_seat_view
+
+ROOT = Path(__file__).resolve().parent.parent
+PERSONALITIES = ROOT / "ai" / "personalities"
+WORTHS_PATH = ROOT / "ai" / "catalog" / "worths.json"
+ASCENSION_BALANCE_PATH = Path(
+    r"S:\Projects\UCP\Hillclimb-Ascension\ucp\plugins\Ascension-AI-Balance-1.2.0\resources\balance\ascension_ai.json"
+)
+
+
+@pytest.fixture(scope="module")
+def vanilla_rules():
+    return VANILLA
+
+
+@pytest.fixture(scope="module")
+def ascension_rules():
+    if not ASCENSION_BALANCE_PATH.is_file():
+        pytest.skip(f"Ascension 1.2.0 balance file not present: {ASCENSION_BALANCE_PATH}")
+    return from_rebalancer_file(ASCENSION_BALANCE_PATH)
+
+
+def _rules_pair(vanilla_rules, ascension_rules):
+    return [("vanilla_141", vanilla_rules), ("ascension_120", ascension_rules)]
+
+
+def _make_seat_view(
+    own_units: list[tuple[int, int, int, int, int]],
+    enemy_units: list[tuple[int, int, int, int, int]],
+    *,
+    home_pos: tuple[int, int] = (100, 200),
+    enemy_pos: tuple[int, int] = (280, 200),
+    gold: int = 2000,
+    wood: int = 150,
+    stone: int = 80,
+    pop: int = 60,
+    housing: int = 72,
+    popularity: int = 65,
+    enemy_lord_hp_frac: float = 1.0,
+    own_lord_hp_frac: float = 1.0,
+    tick: int = 5000,
+):
+    lord_max = facts.HEALTH[facts.LORD]
+    raw_units = [
+        {
+            "nr": 1,
+            "owner": 1,
+            "type": facts.LORD,
+            "x": home_pos[0],
+            "y": home_pos[1],
+            "health": max(1, int(round(lord_max * own_lord_hp_frac))),
+            "state": 0,
+        },
+        {
+            "nr": 2,
+            "owner": 2,
+            "type": facts.LORD,
+            "x": enemy_pos[0],
+            "y": enemy_pos[1],
+            "health": max(1, int(round(lord_max * enemy_lord_hp_frac))),
+            "state": 0,
+        },
+    ]
+    uid = 100
+    for kind, x, y, hp, state in own_units:
+        uid += 1
+        raw_units.append(
+            {"nr": uid, "owner": 1, "type": kind, "x": x, "y": y, "health": hp, "state": state}
+        )
+    for kind, x, y, hp, state in enemy_units:
+        uid += 1
+        raw_units.append(
+            {"nr": uid, "owner": 2, "type": kind, "x": x, "y": y, "health": hp, "state": state}
+        )
+    raw_view = {
+        "tick": tick,
+        "players": [
+            {
+                "slot": 1,
+                "gold": gold,
+                "wood": wood,
+                "stone": stone,
+                "iron": 40,
+                "pitch": 0,
+                "popularity": popularity,
+                "tax": 2,
+                "population": pop,
+                "housing": housing,
+                "food": 80,
+                "ale": 20,
+                "team": 1,
+                "alive": 1,
+            },
+            {
+                "slot": 2,
+                "gold": 2000,
+                "wood": 100,
+                "stone": 50,
+                "iron": 0,
+                "pitch": 0,
+                "popularity": 60,
+                "tax": 0,
+                "population": 50,
+                "housing": 60,
+                "food": 50,
+                "ale": 0,
+                "team": 2,
+                "alive": 1,
+            },
+        ],
+        "buildings": [
+            {
+                "number": 1,
+                "owner": 1,
+                "type": 70,
+                "x": home_pos[0],
+                "y": home_pos[1],
+                "hp": 1000,
+                "max_hp": 1000,
+            },
+            {
+                "number": 2,
+                "owner": 2,
+                "type": 70,
+                "x": enemy_pos[0],
+                "y": enemy_pos[1],
+                "hp": 1000,
+                "max_hp": 1000,
+            },
+        ],
+    }
+    return build_seat_view(raw_view, raw_units, {1: home_pos, 2: enemy_pos}, me=1)
+
+
+def _make_council_state(
+    *,
+    home: tuple[int, int] = (100, 200),
+    enemy_keep: tuple[int, int] = (280, 200),
+    own_assault: list[tuple[int, int, tuple[int, int]]] = (),
+    own_home: list[tuple[int, int, tuple[int, int]]] = (),
+    hostiles: list[tuple[int, int, tuple[int, int]]] = (),
+    threats_me: list[tuple[int, int, tuple[int, int]]] = (),
+    enemy_lord_hp: int = 150000,
+    own_lord_hp: int = 150000,
+    rules=None,
+    extra: dict | None = None,
+) -> dict:
+    positions: dict[int, tuple[int, int]] = {}
+    kinds: dict[int, int] = {}
+    melee: list[int] = []
+    ranged: list[int] = []
+    for nr, kind, pos in (*own_assault, *own_home):
+        positions[nr] = pos
+        kinds[nr] = kind
+        if kind in facts.RANGED_UNITS:
+            ranged.append(nr)
+        else:
+            melee.append(nr)
+    hostile: dict[int, tuple[int, int]] = {}
+    hostile_kinds: dict[int, int] = {}
+    for nr, kind, pos in hostiles:
+        hostile[nr] = pos
+        hostile_kinds[nr] = kind
+    threat_rows = []
+    for nr, kind, pos in threats_me:
+        hostile[nr] = pos
+        hostile_kinds[nr] = kind
+        threat_rows.append({"nr": nr, "owner": 2, "type": kind, "x": pos[0], "y": pos[1]})
+    s = {
+        "me": 1,
+        "tick": 6000,
+        "home": home,
+        "keeps": {1: home, 2: enemy_keep},
+        "enemies": [2],
+        "positions": positions,
+        "kinds": kinds,
+        "army": {"melee": melee, "ranged": ranged, "raiders": []},
+        "hostile": hostile,
+        "hostile_kinds": hostile_kinds,
+        "defence": {2: len(hostile)},
+        "threats": {1: threat_rows},
+        "lord_tiles": {1: home, 2: enemy_keep},
+        "enemy_lords": {2: 9902},
+        "enemy_lord_hp": {2: enemy_lord_hp},
+        "enemy_lord_max_hp": {2: facts.HEALTH[facts.LORD]},
+        "my_lord_hp": own_lord_hp / float(facts.HEALTH[facts.LORD]),
+        "own_lord_hp_ratio": own_lord_hp / float(facts.HEALTH[facts.LORD]),
+        "campaign_enabled": True,
+        "commit_attack": True,
+        "rules": rules or VANILLA,
+    }
+    if extra:
+        s.update(extra)
+    return s
+
+
+# =============================================================================
+# 1. Opus P0 #1 — Assault Commitment Hysteresis, Lord-Finish Lock & Raider Immunity
+# =============================================================================
+
+
+def test_p0_separate_launch_vs_sustain_lcb_hysteresis():
+    """Launching requires lcb >= 0.52 while an active assault sustains down to 0.36."""
+    pack = load_pack(PERSONALITIES / "siege_fortress" / "ai.json")
+    engine = MindEngine(pack)
+
+    # Fresh launch: 24 own swordsmen staged at HOME vs 17 enemy swordsmen (no lord finish):
+    # p = 24 / 41 = 0.585, risk_q = 0.90 -> lcb ≈ 0.508 sits squarely in [0.36, 0.52)!
+    sv_staged = _make_seat_view(
+        own_units=[(facts.SWORDSMAN, 105, 200, 25000, 0)] * 24,
+        enemy_units=[(facts.SWORDSMAN, 282, 200, 25000, 0)] * 17,
+        enemy_lord_hp_frac=0.90,
+    )
+    b_launch = engine.evaluate(sv_staged, context=DecisionContext(campaign_active=False))
+    mp_l = b_launch.military_intent.params
+    assert SUSTAIN_LCB_FLOOR <= mp_l["lcb_win_prob"] < LAUNCH_LCB_FLOOR
+    assert mp_l["effective_lcb_floor"] == pytest.approx(LAUNCH_LCB_FLOOR)
+    assert mp_l["commit_attack"] is False
+
+    # Active assault (campaign_active=True, troops engaged at enemy keep): sustains down to 0.36!
+    sv_engaged = _make_seat_view(
+        own_units=[(facts.SWORDSMAN, 276, 200, 25000, 106)] * 24,
+        enemy_units=[(facts.SWORDSMAN, 282, 200, 25000, 106)] * 17,
+        enemy_lord_hp_frac=0.90,
+    )
+    b_sustain = engine.evaluate(
+        sv_engaged,
+        context=DecisionContext(campaign_active=True, assault_units_count=24),
+    )
+    mp_s = b_sustain.military_intent.params
+    assert mp_s["effective_lcb_floor"] == pytest.approx(SUSTAIN_LCB_FLOOR)
+    assert mp_s["commit_attack"] is True
+    assert b_sustain.military_intent.action.startswith(("focused_strike:", "multi_front_strike:"))
+
+    # Overwhelmingly lost assault (6 vs 40, no lord finish): lcb < 0.36 -> aborts cleanly
+    sv_lost = _make_seat_view(
+        own_units=[(facts.SWORDSMAN, 276, 200, 25000, 106)] * 6,
+        enemy_units=[(facts.SWORDSMAN, 282, 200, 25000, 106)] * 40,
+        enemy_lord_hp_frac=0.95,
+    )
+    b_abort = engine.evaluate(
+        sv_lost,
+        context=DecisionContext(campaign_active=True, assault_units_count=6),
+    )
+    assert b_abort.military_intent.params["lcb_win_prob"] < SUSTAIN_LCB_FLOOR
+    assert b_abort.military_intent.params["commit_attack"] is False
+
+
+@pytest.mark.parametrize("personality", ["siege_fortress", "eco_boomer"])
+def test_p0_opus_counterfactual1_lord_finish_stays_committed_both_balances(
+    personality, vanilla_rules, ascension_rules
+):
+    """Opus CF1 (Vanilla & Ascension): 24 men fighting enemy Lord at 18% HP vs 17 defenders
+    at lcb ≈ 0.508 stays committed in BOTH Mind and Council with zero release."""
+    pack = load_pack(PERSONALITIES / personality / "ai.json")
+    sv = _make_seat_view(
+        own_units=[(facts.SWORDSMAN, 278, 200, 25000, 106)] * 24,
+        enemy_units=[(facts.SWORDSMAN, 282, 200, 25000, 106)] * 17,
+        enemy_lord_hp_frac=0.18,
+    )
+    for label, rules in _rules_pair(vanilla_rules, ascension_rules):
+        eng = MindEngine(pack)
+        ctx = DecisionContext(
+            campaign_active=True,
+            lord_finish_active=True,
+            enemy_lord_hp_ratio=0.18,
+            assault_units_count=24,
+        )
+        bundle = eng.evaluate(sv, context=ctx)
+        mp = bundle.military_intent.params
+        assert mp["commit_attack"] is True, f"{personality}/{label}"
+        assert mp["lord_finish_active"] is True, f"{personality}/{label}"
+        assert mp["home_crisis_active"] is False, f"{personality}/{label}"
+        assert bundle.military_intent.action.startswith(("focused_strike:", "multi_front_strike:"))
+
+        # Council with active 24-man assault in lord_finish MUST stay locked even under
+        # routine defensive_hold / commit_attack=False / campaign_enabled=False!
+        council = Council()
+        assault_ids = list(range(101, 125))
+        council._campaign_state.target = 2
+        council._campaign_state.mode = "assault"
+        council._campaign_state.phase = "finish"
+        council._campaign_state.unit_ids = set(assault_ids)
+        council._campaign_state.started_count = 24
+        council._campaign_state.peak_count = 24
+        council._campaign_state.lord_finish_locked = True
+        council.campaign_out = set(assault_ids)
+        council._campaign_target = 2
+        council.pictures = 10
+
+        for routine_override in (
+            {"military_action": "hold_and_prepare:siege_breach", "commit_attack": False},
+            {"military_action": "build_defence_chest", "commit_attack": False},
+            {"military_action": "defend_home", "commit_attack": False},
+            {"campaign_enabled": False},
+        ):
+            s = _make_council_state(
+                own_assault=[(nr, facts.SWORDSMAN, (278, 200)) for nr in assault_ids],
+                hostiles=[(500 + i, facts.SWORDSMAN, (282, 200)) for i in range(17)],
+                enemy_lord_hp=int(facts.HEALTH[facts.LORD] * 0.18),
+                rules=rules,
+                extra=routine_override,
+            )
+            council.pictures += 1
+            orders = council._campaign(s, assault_ids, [])
+            assert council._campaign_state.target == 2, (label, routine_override)
+            assert len(council._campaign_state.unit_ids) == 24, (label, routine_override)
+            assert orders, f"Lord-finish assault dropped orders under {routine_override}"
+
+
+def test_p0_opus_counterfactual2_small_raids_zero_recall_both_balances(
+    vanilla_rules, ascension_rules
+):
+    """Opus CF2 (Vanilla & Ascension): sovereign with (a) 3 swordsmen vs 12 defenders and
+    (b) 1 raider vs 4 defenders while 48 men fight enemy Lord -> zero crisis, zero recall!"""
+    pack = load_pack(PERSONALITIES / "sovereign" / "ai.json")
+    cases = [
+        ("3_swordsmen_vs_12_defenders", 3, 12),
+        ("1_raider_vs_4_defenders", 1, 4),
+    ]
+    for label, rules in _rules_pair(vanilla_rules, ascension_rules):
+        for case_name, n_raiders, n_def in cases:
+            sv = _make_seat_view(
+                own_units=(
+                    [(facts.SWORDSMAN, 278, 200, 25000, 106)] * 48
+                    + [(facts.SWORDSMAN, 102, 200, 25000, 0)] * n_def
+                ),
+                enemy_units=(
+                    [(facts.SWORDSMAN, 105, 200, 25000, 106)] * n_raiders
+                    + [(facts.ARCHER, 282, 200, 10000, 0)] * 14
+                ),
+                enemy_lord_hp_frac=0.55,
+            )
+            eng = MindEngine(pack)
+            bundle = eng.evaluate(
+                sv,
+                context=DecisionContext(campaign_active=True, assault_units_count=48),
+            )
+            mp = bundle.military_intent.params
+            assert mp["home_crisis_active"] is False, (label, case_name)
+            assert mp["recall_mode"] == "none", (label, case_name)
+            assert mp["recall_units_needed"] == 0, (label, case_name)
+            assert bundle.portfolio_intent.params["home_crisis_preempted"] is False
+            assert mp["commit_attack"] is True, (label, case_name)
+            assert bundle.military_intent.action.startswith(
+                ("focused_strike:", "multi_front_strike:")
+            )
+
+            # Council also keeps all 48 assault units committed with zero recall
+            council = Council()
+            assault_ids = list(range(101, 149))
+            home_ids = list(range(201, 201 + n_def))
+            council._campaign_state.target = 2
+            council._campaign_state.mode = "assault"
+            council._campaign_state.phase = "storm"
+            council._campaign_state.unit_ids = set(assault_ids)
+            council._campaign_state.started_count = 48
+            council._campaign_state.peak_count = 48
+            council.campaign_out = set(assault_ids)
+            council._campaign_target = 2
+            council.pictures = 15
+
+            s = _make_council_state(
+                own_assault=[(nr, facts.SWORDSMAN, (278, 200)) for nr in assault_ids],
+                own_home=[(nr, facts.SWORDSMAN, (102, 200)) for nr in home_ids],
+                hostiles=[(600 + i, facts.ARCHER, (282, 200)) for i in range(14)],
+                threats_me=[(700 + i, facts.SWORDSMAN, (105, 200)) for i in range(n_raiders)],
+                rules=rules,
+                extra={"mind_decision": bundle},
+            )
+            council._reconcile_campaign(s, assault_ids + home_ids, [])
+            assert council._campaign_state.target == 2, (label, case_name)
+            assert len(council._campaign_state.unit_ids) == 48, (label, case_name)
+            assert len(council._campaign_state.last_partial_recall_units) == 0
+
+
+def test_p0_real_home_collapse_recalls_and_moderate_threat_partial_recall(
+    vanilla_rules, ascension_rules
+):
+    """Opus CF3 (Vanilla & Ascension):
+    1. Genuine home collapse (25 swordsmen overwhelming 4 archers & damaged Lord) -> full recall!
+    2. Moderate home threat against a 48-man strike force -> proportional partial recall only!"""
+    pack = load_pack(PERSONALITIES / "sovereign" / "ai.json")
+
+    for label, rules in _rules_pair(vanilla_rules, ascension_rules):
+        # 1. Genuine home collapse -> full recall (even if lord_finish was active!)
+        sv_collapse = _make_seat_view(
+            own_units=(
+                [(facts.SWORDSMAN, 278, 200, 25000, 106)] * 40
+                + [(facts.ARCHER, 102, 200, 10000, 0)] * 4
+            ),
+            enemy_units=[(facts.SWORDSMAN, 103, 200, 25000, 106)] * 25,
+            own_lord_hp_frac=0.45,
+            enemy_lord_hp_frac=0.20,
+        )
+        eng = MindEngine(pack)
+        b_col = eng.evaluate(
+            sv_collapse,
+            context=DecisionContext(
+                campaign_active=True,
+                lord_finish_active=True,
+                enemy_lord_hp_ratio=0.20,
+                assault_units_count=40,
+            ),
+        )
+        mp_c = b_col.military_intent.params
+        assert mp_c["home_crisis_active"] is True, label
+        assert mp_c["home_collapse"] is True, label
+        assert mp_c["recall_mode"] == "full", label
+        assert b_col.military_intent.action == "emergency_home_defense", label
+        assert b_col.portfolio_intent.params["home_crisis_preempted"] is True, label
+
+        council = Council()
+        assault_ids = list(range(101, 141))
+        home_ids = list(range(201, 205))
+        council._campaign_state.target = 2
+        council._campaign_state.mode = "assault"
+        council._campaign_state.phase = "finish"
+        council._campaign_state.unit_ids = set(assault_ids)
+        council._campaign_state.started_count = 40
+        council._campaign_state.peak_count = 40
+        council._campaign_state.lord_finish_locked = True
+        council.campaign_out = set(assault_ids)
+        council._campaign_target = 2
+        council.pictures = 20
+
+        s_col = _make_council_state(
+            own_assault=[(nr, facts.SWORDSMAN, (278, 200)) for nr in assault_ids],
+            own_home=[(nr, facts.ARCHER, (102, 200)) for nr in home_ids],
+            threats_me=[(800 + i, facts.SWORDSMAN, (103, 200)) for i in range(25)],
+            own_lord_hp=int(facts.HEALTH[facts.LORD] * 0.45),
+            enemy_lord_hp=int(facts.HEALTH[facts.LORD] * 0.20),
+            rules=rules,
+            extra={"mind_decision": b_col},
+        )
+        council._reconcile_campaign(s_col, assault_ids, home_ids)
+        assert council._campaign_state.target is None, label
+        assert not council._campaign_state.unit_ids, label
+
+        # 2. Moderate home threat (10 enemy swordsmen vs 8 home swordsmen -> threat exceeds
+        # home defenders without collapsing keep) against 48-man strike force -> PARTIAL recall!
+        sv_mod = _make_seat_view(
+            own_units=(
+                [(facts.SWORDSMAN, 278, 200, 25000, 106)] * 48
+                + [(facts.SWORDSMAN, 102, 200, 25000, 0)] * 8
+            ),
+            enemy_units=(
+                [(facts.SWORDSMAN, 106, 200, 25000, 106)] * 10
+                + [(facts.ARCHER, 282, 200, 10000, 0)] * 12
+            ),
+            own_lord_hp_frac=0.95,
+            enemy_lord_hp_frac=0.60,
+        )
+        b_mod = MindEngine(pack).evaluate(
+            sv_mod,
+            context=DecisionContext(campaign_active=True, assault_units_count=48),
+        )
+        mp_m = b_mod.military_intent.params
+        assert mp_m["recall_mode"] == "partial", label
+        assert 1 <= mp_m["recall_units_needed"] < 24, label
+        assert mp_m["home_collapse"] is False, label
+
+        # Council detaches only a proportional slice, keeping the main strike force intact!
+        council_p = Council()
+        assault_48 = list(range(101, 149))
+        home_8 = list(range(201, 209))
+        council_p._campaign_state.target = 2
+        council_p._campaign_state.mode = "assault"
+        council_p._campaign_state.phase = "storm"
+        council_p._campaign_state.unit_ids = set(assault_48)
+        council_p._campaign_state.started_count = 48
+        council_p._campaign_state.peak_count = 48
+        council_p.campaign_out = set(assault_48)
+        council_p._campaign_target = 2
+        council_p.pictures = 25
+
+        s_mod = _make_council_state(
+            own_assault=[(nr, facts.SWORDSMAN, (278, 200)) for nr in assault_48],
+            own_home=[(nr, facts.SWORDSMAN, (102, 200)) for nr in home_8],
+            hostiles=[(600 + i, facts.ARCHER, (282, 200)) for i in range(12)],
+            threats_me=[(750 + i, facts.SWORDSMAN, (106, 200)) for i in range(10)],
+            own_lord_hp=int(facts.HEALTH[facts.LORD] * 0.95),
+            rules=rules,
+            extra={
+                "mind_decision": b_mod,
+                "recall_mode": "partial",
+                "recall_units_needed": mp_m["recall_units_needed"],
+            },
+        )
+        council_p._reconcile_campaign(s_mod, assault_48 + home_8, [])
+        assert council_p._campaign_state.target == 2, label
+        assert 24 <= len(council_p._campaign_state.unit_ids) < 48, label
+        assert len(council_p._campaign_state.last_partial_recall_units) > 0, label
+
+
+# =============================================================================
+# 2. Opus P1 #4 — Closed-Wall Breach Detection & Target-Aware Multi-Engine Siege
+# =============================================================================
+
+
+def test_p1_plain_closed_wall_breach_detection_no_gate_no_tower():
+    """Plain closed walls with ZERO gatehouses or towers MUST set needs_breach / breach phase
+    and NEVER spam useless `move` orders straight onto the walled-off enemy keep."""
+    road = ways.Ways()
+    road.height[:] = bytearray([8]) * ways.CELLS
+    road.logic[:] = array.array("I", [0x8000]) * ways.CELLS
+    # Build a walkable exterior and a closed WALL ring around enemy keep (280, 200)
+    # with NO gatehouse and NO tower anywhere!
+    keep_x, keep_y = 280, 200
+    wall_tiles: list[tuple[int, int]] = []
+    for dx in range(-8, 9):
+        for dy in range(-8, 9):
+            if max(abs(dx), abs(dy)) == 8:
+                wx, wy = keep_x + dx, keep_y + dy
+                wall_tiles.append((wx, wy))
+                road.logic[ways.cell((wx, wy))] = ways.WALL
+    # Mark outside walkable (link=1) and inside keep isolated (link=2) so road.way() returns None
+    for y in range(170, 230):
+        for x in range(250, 310):
+            c = ways.cell((x, y))
+            if max(abs(x - keep_x), abs(y - keep_y)) < 8:
+                road.link[c] = 2
+            elif max(abs(x - keep_x), abs(y - keep_y)) > 8:
+                road.link[c] = 1
+            else:
+                road.link[c] = 0
+    # Also mark our own staging position (255, 200) as link=1
+    road.link[ways.cell((255, 200))] = 1
+
+    assault_ids = list(range(101, 121))
+    council = Council()
+    council._campaign_state.target = 2
+    council._campaign_state.mode = "assault"
+    council._campaign_state.phase = "march"
+    council._campaign_state.unit_ids = set(assault_ids)
+    council._campaign_state.started_count = 20
+    council._campaign_state.peak_count = 20
+    council.campaign_out = set(assault_ids)
+    council._campaign_target = 2
+    council.pictures = 30
+
+    # Zero enemy_fortifications (no gatehouse, no tower!), only plain closed wall ring + outer house
+    s = _make_council_state(
+        own_assault=[(nr, facts.SWORDSMAN, (255, 200)) for nr in assault_ids],
+        enemy_keep=(keep_x, keep_y),
+        extra={
+            "road": road,
+            "enemy_fortifications": {2: []},
+            "enemy_walls": {2: [{"number": 9001, "type": 73, "x": 272, "y": 200}]},
+            "enemy_wall_tiles": {2: wall_tiles},
+            "enemy_houses": {2: [{"number": 8001, "type": 1, "x": 265, "y": 200}]},
+        },
+    )
+    orders = council._campaign(s, assault_ids, [])
+    assert council._campaign_state.phase == "breach"
+    assert council._campaign_state.needs_siege_breach is True
+
+    req = council.siege_breach_request(s)
+    assert req is not None
+    assert req["target"] == 2
+    assert req["wall_only"] is True
+    assert req["needed"] is True
+
+    # Heavy melee MUST NOT spam `move` onto the walled-off keep `(280, 200)`!
+    for _uids, ord_d in orders:
+        assert not (
+            ord_d.get("verb") == "move" and tuple(ord_d.get("target") or ()) == (keep_x, keep_y)
+        ), f"Stalled melee spammed move onto walled-off keep: {ord_d}"
+
+
+def test_p1_target_aware_emplacement_distinct_enemies_and_live_rules(
+    vanilla_rules, ascension_rules
+):
+    """Enemy 3 and Enemy 4 MUST select distinct valid in-range firing tiles under BOTH
+    Vanilla (Catapult 75 / Treb 85) and Ascension (Catapult 57 / Treb 68) live rules."""
+    home = (100, 200)
+    enemy_keeps = {3: (240, 290), 4: (260, 110)}
+    enemy_forts = {
+        3: [{"number": 301, "type": facts.TOWER_SQUARE_TYPE, "x": 234, "y": 286}],
+        4: [{"number": 401, "type": facts.TOWER_ROUND_TYPE, "x": 254, "y": 116}],
+    }
+    for label, rules in _rules_pair(vanilla_rules, ascension_rules):
+        for eng_type in (facts.CATAPULT, facts.TREBUCHET):
+            eff_reach, raw_reach = emplacement.engine_reach_for_rules(eng_type, rules=rules)
+            c3 = emplacement.select_emplacement(
+                eng_type,
+                home,
+                target_slot=3,
+                enemy_keeps=enemy_keeps,
+                enemy_fortifications=enemy_forts,
+                rules=rules,
+            )
+            c4 = emplacement.select_emplacement(
+                eng_type,
+                home,
+                target_slot=4,
+                enemy_keeps=enemy_keeps,
+                enemy_fortifications=enemy_forts,
+                rules=rules,
+            )
+            assert c3 is not None and c4 is not None, (label, eng_type)
+            assert c3.target_slot == 3 and c4.target_slot == 4
+            assert c3.place != c4.place, "Enemy 3 and Enemy 4 collided on same emplacement!"
+            assert c3.raw_reach == pytest.approx(raw_reach)
+            assert math.hypot(c3.place[0] - 234, c3.place[1] - 286) <= raw_reach
+            assert math.hypot(c4.place[0] - 254, c4.place[1] - 116) <= raw_reach
+            assert c3.in_range_targets and c4.in_range_targets
+
+    # Verify live Ascension range enforcement: tile at dist=65 from tower (234, 286)
+    # is IN-RANGE for Vanilla Catapult (75) but OUT-OF-RANGE for Ascension Catapult (57)!
+    cand_65 = [(234 - 65, 286)]
+    van_65 = emplacement.select_emplacement(
+        facts.CATAPULT,
+        home,
+        target_slot=3,
+        enemy_keeps=enemy_keeps,
+        enemy_fortifications=enemy_forts,
+        places=cand_65,
+        rules=vanilla_rules,
+    )
+    asc_65 = emplacement.select_emplacement(
+        facts.CATAPULT,
+        home,
+        target_slot=3,
+        enemy_keeps=enemy_keeps,
+        enemy_fortifications=enemy_forts,
+        places=cand_65,
+        rules=ascension_rules,
+    )
+    assert van_65 is not None and van_65.used_fallback is False
+    assert asc_65 is not None and asc_65.used_fallback is True
+    assert asc_65.raw_reach == pytest.approx(57.0)
+    assert van_65.raw_reach == pytest.approx(75.0)
+
+
+def test_p1_live_rules_siege_force_shield_screen_and_stage2_entrypoints(
+    vanilla_rules, ascension_rules
+):
+    """Verify 100% live-rules siege force planning, shield screen, and Stage 2 live entrypoints
+    across Vanilla 1.41 and Ascension 1.2.0 costs, stone/wood/iron gates, ranges & half-ammo."""
+    # Exact cost divergence check
+    van_costs = siege.siege_costs_for_rules(vanilla_rules)
+    asc_costs = siege.siege_costs_for_rules(ascension_rules)
+    assert van_costs[facts.TREBUCHET] == (0, 0, 0, 0, 150)
+    assert asc_costs[facts.TREBUCHET] == (0, 15, 0, 0, 250)
+    assert van_costs[facts.CATAPULT] == (0, 0, 0, 0, 150)
+    assert asc_costs[facts.CATAPULT] == (0, 10, 0, 0, 150)
+    assert van_costs[facts.PORTABLE_SHIELD] == (0, 0, 0, 0, 5)
+    assert asc_costs[facts.PORTABLE_SHIELD] == (3, 0, 0, 0, 0)
+    assert van_costs[facts.BATTERING_RAM] == (0, 0, 0, 0, 150)
+    assert asc_costs[facts.BATTERING_RAM] == (20, 0, 1, 0, 0)
+
+    # Plan siege force on Vanilla vs Ascension with identical resources
+    plan_van = siege.plan_siege_force(
+        target_towers=3,
+        target_walls=12,
+        target_ranged=16,
+        gold=800,
+        stone=60,
+        engineers_available=12,
+        has_gatehouse=True,
+        rules=vanilla_rules,
+        wood=40,
+        iron=5,
+        target_slot=3,
+    )
+    plan_asc = siege.plan_siege_force(
+        target_towers=3,
+        target_walls=12,
+        target_ranged=16,
+        gold=800,
+        stone=60,
+        engineers_available=12,
+        has_gatehouse=True,
+        rules=ascension_rules,
+        wood=40,
+        iron=5,
+        target_slot=3,
+    )
+    assert plan_van.catapult_range == pytest.approx(75.0)
+    assert plan_van.trebuchet_range == pytest.approx(85.0)
+    assert plan_van.boulders_per_reload == 20
+    assert plan_van.stone_build_cost == 0
+
+    assert plan_asc.catapult_range == pytest.approx(57.0)
+    assert plan_asc.trebuchet_range == pytest.approx(68.0)
+    assert plan_asc.boulders_per_reload == 10
+    assert plan_asc.stone_build_cost > 0
+    assert plan_asc.wood_cost > 0
+    assert plan_asc.target_slot == 3
+
+    # Ascension stone gate: with 0 stone, Ascension CANNOT build stone-costed catapult/treb!
+    plan_asc_no_stone = siege.plan_siege_force(
+        target_towers=2,
+        target_walls=8,
+        target_ranged=8,
+        gold=1000,
+        stone=0,
+        engineers_available=10,
+        has_gatehouse=True,
+        rules=ascension_rules,
+        wood=30,
+        iron=2,
+        target_slot=3,
+    )
+    assert plan_asc_no_stone.catapults == 0
+    assert plan_asc_no_stone.trebuchets == 0
+    assert plan_asc_no_stone.battering_rams >= 1 or plan_asc_no_stone.portable_shields >= 1
+
+    # Stage 2 runtime entrypoints: plan_live_siege_production & plan_live_shield_orders
+    picture = {
+        "home": (100, 200),
+        "keeps": {1: (100, 200), 3: (240, 290), 4: (260, 110)},
+        "enemies": [3, 4],
+        "campaign_target": 3,
+        "gold": 900,
+        "stone": 80,
+        "wood": 50,
+        "iron": 10,
+        "engineers": 10,
+        "enemy_fortifications": {
+            3: [{"number": 301, "type": facts.TOWER_SQUARE_TYPE, "x": 234, "y": 286}],
+            4: [{"number": 401, "type": facts.TOWER_ROUND_TYPE, "x": 254, "y": 116}],
+        },
+        "enemy_walls": {3: 10, 4: 10},
+        "defence_kinds": {3: {facts.ARCHER: 12}, 4: {facts.ARCHER: 10}},
+        "positions": {501: (185, 250), 601: (183, 250)},
+        "kinds": {501: facts.PORTABLE_SHIELD, 601: facts.CATAPULT},
+        "own_mobile_siege": [601],
+        "hostile": {901: (234, 286)},
+        "hostile_kinds": {901: facts.ARCHER},
+    }
+    for rules in (vanilla_rules, ascension_rules):
+        live_3 = siege.plan_live_siege_production(picture, rules=rules, target_slot=3)
+        live_4 = siege.plan_live_siege_production(picture, rules=rules, target_slot=4)
+        assert live_3.target_slot == 3 and live_4.target_slot == 4
+        assert live_3.emplacement_choice is not None and live_4.emplacement_choice is not None
+        assert live_3.emplacement_choice.place != live_4.emplacement_choice.place
+        shield_orders = siege.plan_live_shield_orders(picture, rules=rules)
+        assert len(shield_orders) == 1
+        assert shield_orders[0].shield_id == 501
+        assert shield_orders[0].threat_tile == (234, 286)
+
+
+# =============================================================================
+# 3. Astra P1 #6 — Combat Hotspots (Secondary-Front O(N^2) & Cover Budget/Cache)
+# =============================================================================
+
+
+def test_p1_secondary_front_800x800_exact_parity_and_under_15ms():
+    """Secondary-front 800x800 worker x guard scan MUST match O(N^2) brute-force 100%
+    identically AND run in < 15 ms (down from ~218-287 ms)."""
+
+    def make_800(seed: int) -> dict:
+        rng = random.Random(seed)
+        keeps = {1: (100, 200), 2: (280, 200), 3: (200, 280), 4: (200, 120)}
+        enemy_workers = {
+            10000 + i: {
+                "owner": 3 if (i % 2 == 0) else 4,
+                "pos": (60 + rng.randint(0, 280), 60 + rng.randint(0, 280)),
+            }
+            for i in range(800)
+        }
+        hostile = {
+            20000 + i: (120 + rng.randint(0, 200), 120 + rng.randint(0, 200)) for i in range(800)
+        }
+        hostile_kinds = {20000 + i: facts.ARCHER for i in range(800)}
+        return {
+            "me": 1,
+            "tick": 1000,
+            "home": keeps[1],
+            "keeps": keeps,
+            "enemies": [2, 3, 4],
+            "enemy_workers": enemy_workers,
+            "hostile": hostile,
+            "hostile_kinds": hostile_kinds,
+            "defence": {2: 40, 3: 10, 4: 10},
+            "positions": {i: (110 + (i % 5), 200 + (i // 5)) for i in range(1, 21)},
+            "kinds": {i: facts.HORSE_ARCHER for i in range(1, 21)},
+            "army": {"melee": [], "ranged": list(range(1, 21))},
+            "threats": {},
+            "lord_tiles": {2: keeps[2], 3: keeps[3], 4: keeps[4]},
+            "enemy_lords": {2: 992, 3: 993, 4: 994},
+            "commit_attack": True,
+            "campaign_enabled": True,
+            "squad_fronts": 2,
+            "my_lord_hp": 1.0,
+            "own_lord_hp_ratio": 1.0,
+        }
+
+    def brute_unprotected(s: dict, slot: int):
+        home = s["home"]
+        e_lord = s["lord_tiles"].get(slot) or s["keeps"][slot]
+        guards = [
+            pt
+            for hnr, pt in s["hostile"].items()
+            if s["hostile_kinds"].get(hnr) not in _WORKER_KINDS
+        ]
+        cands = []
+        for w_nr, info in s["enemy_workers"].items():
+            if info["owner"] != slot:
+                continue
+            wp = info["pos"]
+            if distance(wp, e_lord) <= 10:
+                continue
+            if any(distance(wp, gp) <= 10 for gp in guards):
+                continue
+            cands.append((distance(wp, home), int(w_nr), wp))
+        cands.sort()
+        return cands
+
+    timings_ms: list[float] = []
+    for seed in (101, 202, 303):
+        s = make_800(seed)
+        bf = {e: brute_unprotected(s, e) for e in (3, 4)}
+        bf_target = min(
+            (3, 4),
+            key=lambda e: (
+                0 if bf[e] else 1,
+                s["defence"][e],
+                distance(s["home"], s["keeps"][e]),
+                e,
+            ),
+        )
+        assert bf[bf_target], "test fixture expects unprotected workers"
+        bf_worker = bf[bf_target][0][1]
+
+        council = Council()
+        council._campaign_target = 2
+        council.pictures = 10
+        t0 = time.perf_counter()
+        orders = council._secondary_front(s, [], list(range(1, 21)), [], set())
+        timings_ms.append((time.perf_counter() - t0) * 1000.0)
+        assert council._secondary_front_target == bf_target
+        assert orders and orders[0][1]["target"] == bf_worker
+
+    assert statistics.median(timings_ms) < 15.0, f"800x800 too slow: {timings_ms}"
+
+
+def test_p1_cover_refresh_budget_convergence_and_per_seat_cache_isolation():
+    """Cover scene MUST:
+    1. Respect `NEW_VIEWS` budget on cold 192-archer refresh, prioritizing closest/highest-DPS
+       deterministically and converging smoothly to all 192 across consecutive looks.
+    2. Keep per-seat views pinned across alternating 220+220 (> KEPT=400) seats with ZERO
+       eviction thrashing and ZERO cross-seat shooter visibility leakage.
+    3. Match dense bitmask ground truth on `_AimWho` / `_WhoSnapshot` (`Plain` isolation)."""
+    road = ways.Ways()
+    road.height[:] = bytearray([8]) * ways.CELLS
+    road.logic[:] = array.array("I", [0x8000]) * ways.CELLS
+    road.link[:] = bytearray([1]) * ways.CELLS
+
+    # 1. Cold 192 fresh archers: look 1 sweeps at most NEW_VIEWS (8), closest first
+    hostile = {i + 1: (160 + (i % 16) * 3, 160 + (i // 16) * 3) for i in range(192)}
+    kinds = {i + 1: facts.ARCHER for i in range(192)}
+    around = [(200, 200)]
+
+    lines = cover.Lines(road)
+    sc1 = cover.Scene(lines, hostile, kinds, (), around, place=1)
+    assert len(sc1.shooters) == cover.NEW_VIEWS
+    assert len(lines.views) == cover.NEW_VIEWS
+
+    # Verify deterministic closest-first prioritization
+    expected_top8 = sorted(
+        hostile, key=lambda nr: (ways.apart(hostile[nr], around[0]), -cover.TAKES[facts.ARCHER], nr)
+    )[: cover.NEW_VIEWS]
+    assert [nr for nr, _, _ in sc1.shooters] == expected_top8
+
+    # Converge smoothly to all 192 shooters across 23 more looks (8 * 24 = 192)
+    for _ in range(23):
+        sc_k = cover.Scene(lines, hostile, kinds, (), around, place=1)
+    assert len(sc_k.shooters) == 192
+    assert len(lines.views) == 192
+
+    # 2. Alternating 220 + 220 distinct shooters (> KEPT=400) with per-seat isolation
+    lines_alt = cover.Lines(road)
+    h_a = {i + 1: (130 + (i % 22) * 2, 180 + (i // 22) * 2) for i in range(220)}
+    k_a = {i + 1: facts.ARCHER for i in range(220)}
+    h_b = {i + 1001: (220 + (i % 22) * 2, 180 + (i // 22) * 2) for i in range(220)}
+    k_b = {i + 1001: facts.ARCHER for i in range(220)}
+    for _ in range(28):
+        sa = cover.Scene(lines_alt, h_a, k_a, (), [(152, 190)], place=1)
+        sb = cover.Scene(lines_alt, h_b, k_b, (), [(242, 190)], place=2)
+    assert len(sa.shooters) == 220
+    assert len(sb.shooters) == 220
+    assert len(lines_alt.views) == 440
+
+    # Strict observer isolation: seat 1 never sees seat 2's shooters & vice versa!
+    t_a, t_b = (151, 190), (241, 190)
+    assert sa.shot(t_a) is True and sa.shot(t_b) is False
+    assert sb.shot(t_b) is True and sb.shot(t_a) is False
+
+    # 3. Lazy _AimWho / _WhoSnapshot parity & Plain mutation isolation
+    c_a = ways.cell(t_a)
+    plain_a = cover.Plain(sa, cover.volley.RATES)
+    mask_before = sa.who[c_a]
+    assert mask_before != 0
+    assert plain_a.who[c_a] == mask_before
+    assert sa.hits(mask_before) == pytest.approx(sa.aim._takes_tenths[c_a] / 10.0)
+    # Mutating Scene.who[cell] must NOT leak into already-created Plain snapshot
+    sa.who[c_a] = 0
+    assert plain_a.who[c_a] == mask_before
+    assert sa.shot(t_a) is False
+
+
+# =============================================================================
+# 4. Opus #2, #3, #5 — Balance-Agnostic value_by_way, Prior Keying & 0k/2k/3k/10k
+# =============================================================================
+
+
+def test_eco_value_by_way_monotonic_and_balance_aware(vanilla_rules, ascension_rules):
+    """`value_by_way` & `marginal_chain_value` MUST decrease monotonically with distance across
+    Vanilla & Ascension chains and reflect real live-rules shifts (e.g. Dairy vs Apple)."""
+    direct_chains = [
+        schema.RT_WOOD,
+        schema.RT_PITCH,
+        schema.RT_APPLE,
+        schema.RT_CHEESE,
+        schema.RT_BREAD,
+        schema.RT_ALE,
+        schema.RT_BOW,
+        schema.RT_MACE,
+    ]
+    pipelined_chains = [schema.RT_STONE, schema.RT_IRON]
+    for label, rules in _rules_pair(vanilla_rules, ascension_rules):
+        for ware in direct_chains:
+            v_near = economy.value_by_way(ware, 8, rules=rules)
+            v_mid = economy.value_by_way(ware, 22, rules=rules)
+            v_far = economy.value_by_way(ware, 40, rules=rules)
+            assert v_near > v_mid > v_far > 0.0, (label, ware, v_near, v_mid, v_far)
+            v_very_far = economy.value_by_way(ware, 65, rules=rules)
+            assert 0.0 <= v_very_far < v_far, (label, ware, v_far, v_very_far)
+
+            mc_net = economy.marginal_chain_value(ware, 20, rules=rules, include_build_cost=True)
+            assert mc_net["gross_gold_per_worker_month"] >= mc_net["net_gold_per_worker_month"]
+            assert mc_net["build_cost_gold"] > 0.0
+
+        # 2-worker pipelined chains (quarry+ox, iron miner+carrier) stay flat while the
+        # extraction worker is the bottleneck, then decrease strictly once haul walk dominates!
+        for ware in pipelined_chains:
+            v_8 = economy.value_by_way(ware, 8, rules=rules)
+            v_28 = economy.value_by_way(ware, 28, rules=rules)
+            v_65 = economy.value_by_way(ware, 65, rules=rules)
+            v_110 = economy.value_by_way(ware, 110, rules=rules)
+            v_160 = economy.value_by_way(ware, 160, rules=rules)
+            assert v_8 >= v_28 >= v_65 > v_110 > v_160 > 0.0, (
+                label,
+                ware,
+                v_8,
+                v_28,
+                v_65,
+                v_110,
+                v_160,
+            )
+
+    # Vanilla vs Ascension balance sensitivity:
+    # Vanilla: Apple > Dairy (cheese); Ascension: Dairy beats Apple (cheaper/stronger dairy!).
+    assert economy.value_by_way(schema.RT_APPLE, 20, rules=vanilla_rules) > economy.value_by_way(
+        schema.RT_CHEESE, 20, rules=vanilla_rules
+    )
+    assert economy.value_by_way(schema.RT_CHEESE, 20, rules=ascension_rules) > economy.value_by_way(
+        schema.RT_APPLE, 20, rules=ascension_rules
+    )
+
+    # Fear modifier sensitivity: negative fear (-5) boosts production over neutral (0) & +5!
+    v_good_fear = economy.value_by_way(schema.RT_WOOD, 20, rules=vanilla_rules, fear_level=-5)
+    v_zero_fear = economy.value_by_way(schema.RT_WOOD, 20, rules=vanilla_rules, fear_level=0)
+    v_bad_fear = economy.value_by_way(schema.RT_WOOD, 20, rules=vanilla_rules, fear_level=5)
+    assert v_good_fear > v_zero_fear > v_bad_fear > 0.0
+
+
+def test_eco_canonical_prior_key_unifies_vanilla_and_isolates_ascension(
+    vanilla_rules, ascension_rules
+):
+    """`hillclimb-vanilla:8376320`, `steam:8376320`, and `vanilla:8383664` MUST ALL resolve
+    the canonical Vanilla prior, while Ascension stays strictly isolated from Vanilla!"""
+    k_hc = economy.canonical_prior_key(vanilla_rules, instance_name="hillclimb-vanilla:8376320")
+    k_st = economy.canonical_prior_key(vanilla_rules, instance_name="steam", exe_bytes=8376320)
+    k_va = economy.canonical_prior_key(vanilla_rules, instance_name="vanilla:8383664")
+    assert k_hc == k_st == k_va
+    assert k_hc.startswith("vanilla:")
+
+    # Ascension on the EXACT same 8,376,320-byte Steam exe MUST NOT share Vanilla key!
+    k_asc_steam = economy.canonical_prior_key(
+        ascension_rules, instance_name="steam", exe_bytes=8376320
+    )
+    k_asc_hc = economy.canonical_prior_key(
+        ascension_rules, instance_name="hillclimb-ascension:8376320"
+    )
+    assert k_asc_steam == k_asc_hc
+    assert k_asc_steam.startswith("ascension:")
+    assert k_asc_steam != k_hc
+
+    # Resolve real `ai/catalog/worths.json` entries
+    worths_data = json.loads(WORTHS_PATH.read_text(encoding="utf-8"))
+    w_hc = economy.resolve_prior_entry(
+        worths_data, vanilla_rules, instance_name="hillclimb-vanilla:8376320"
+    )
+    w_st = economy.resolve_prior_entry(
+        worths_data, vanilla_rules, instance_name="steam", exe_bytes=8376320
+    )
+    w_va = economy.resolve_prior_entry(worths_data, vanilla_rules, instance_name="vanilla:8383664")
+    assert w_hc == w_st == w_va
+    assert len(w_hc) >= 2
+    assert w_hc[schema.RT_WOOD] > 0.0
+    assert w_hc[schema.RT_APPLE] > 0.0
+
+    # Ascension must NOT inherit Vanilla's `worths.json` entry!
+    w_asc = economy.resolve_prior_entry(
+        worths_data, ascension_rules, instance_name="steam", exe_bytes=8376320
+    )
+    assert w_asc == {}
+
+
+def test_growth_opening_plan_0k_2k_3k_10k_scaling_both_balances(vanilla_rules, ascension_rules):
+    """`opening_plan` & `plan_opening` scale cleanly across 0k/2k/3k/10k on BOTH Vanilla 1.41
+    and Ascension 1.2.0; 10k deploys substantially more capital than 3k (never ~8,800g idle!)."""
+    assert growth.plan_opening is growth.opening_plan
+
+    for label, rules in _rules_pair(vanilla_rules, ascension_rules):
+        p0 = growth.opening_plan(rules, start_gold=0, start_goods={"wood": 60, "stone": 50})
+        p2 = growth.opening_plan(rules, start_gold=2000, start_goods={"wood": 100, "stone": 50})
+        p3 = growth.opening_plan(rules, start_gold=3000, start_goods={"wood": 100, "stone": 50})
+        p10 = growth.opening_plan(rules, start_gold=10000, start_goods={"wood": 150, "stone": 100})
+
+        # Monotonic capital deployment: 0k < 2k < 3k << 10k
+        assert p0["gold_deployed"] <= 100, label
+        assert p2["gold_deployed"] < p3["gold_deployed"] < p10["gold_deployed"], label
+        # 10k deploys substantial infrastructure (>= 2.5x 3k and >= 2,500g deployed,
+        # while preserving a >= 40% liquid recruitment/defense war chest)
+        assert p10["gold_deployed"] >= 2500, (label, p10["gold_deployed"])
+        assert p10["gold_deployed"] >= 2.5 * p3["gold_deployed"], (
+            label,
+            p10["gold_deployed"],
+            p3["gold_deployed"],
+        )
+        assert p10["gold_deployed"] <= 6000, (label, p10["gold_deployed"])
+        assert p10["housing"] > p3["housing"] >= p2["housing"], label
+        assert p10["workshops_planned"] > p3["workshops_planned"] >= p2["workshops_planned"], label
+        assert p10["barracks_planned"] >= 1, label
+        assert p10["counts"].get(growth.POST, 0) >= 1, label
+        assert p10["counts"].get(growth.ENGINEERS_GUILD, 0) >= 1, label
+
+
+# =============================================================================
+# 5. Fairness Cleanup (`situation.py`) & Mind Telemetry Clarity (`decision.py`)
+# =============================================================================
+
+
+def test_fairness_seat_has_fair_presence_ignores_foreign_pop_housing_and_hidden_traps():
+    """Under `fair_human_strict`, foreign `population`/`housing` and invisible traps (67/68)
+    MUST NEVER count as seat presence; only fair observables do."""
+    # Foreign population & housing alone -> MUST return False!
+    assert (
+        situation.seat_has_fair_presence(
+            2,
+            {"population": 45, "housing": 64},
+            keeps={1: (100, 200)},
+            visible_unit_slots=(),
+            buildings_by_owner={},
+            is_ally=False,
+            fairness_profile="fair_human_strict",
+        )
+        is False
+    )
+
+    # Hidden enemy traps ONLY (Killing Pit 67 & Pitch Ditch 68) -> MUST return False!
+    assert (
+        situation.seat_has_fair_presence(
+            2,
+            {"population": 20, "housing": 32},
+            keeps={1: (100, 200)},
+            visible_unit_slots=(),
+            buildings_by_owner={2: {facts.KILLING_PIT: 5, facts.PITCH_DITCH: 8}},
+            is_ally=False,
+            fairness_profile="fair_human_strict",
+        )
+        is False
+    )
+
+    # Fair observable signals -> MUST return True!
+    assert (
+        situation.seat_has_fair_presence(
+            2, {}, keeps={1: (100, 200), 2: (280, 200)}, fairness_profile="fair_human_strict"
+        )
+        is True
+    )
+    assert (
+        situation.seat_has_fair_presence(
+            2,
+            {},
+            keeps={1: (100, 200)},
+            visible_unit_slots=(2,),
+            fairness_profile="fair_human_strict",
+        )
+        is True
+    )
+    assert (
+        situation.seat_has_fair_presence(
+            2,
+            {},
+            keeps={1: (100, 200)},
+            buildings_by_owner={2: {facts.HOVEL_TYPE: 2}},
+            fairness_profile="fair_human_strict",
+        )
+        is True
+    )
+
+
+def test_mind_hand_consumed_vs_telemetry_partition_and_fear_tax_contracts():
+    """`HAND_CONSUMED_FIELDS` and `TELEMETRY_ONLY_FIELDS` MUST be strictly disjoint and cover
+    100% of emitted `ScoredIntent.params` keys; `hand_directives()` exposes crisp `fear_target`
+    and `tax_mode` (`raise_tax_harvest`) contracts."""
+    for dom in set(HAND_CONSUMED_FIELDS) | set(TELEMETRY_ONLY_FIELDS):
+        hc = frozenset(HAND_CONSUMED_FIELDS.get(dom, ()))
+        to = frozenset(TELEMETRY_ONLY_FIELDS.get(dom, ()))
+        assert not (hc & to), f"Overlap in domain {dom}: {hc & to}"
+
+    assert "raise_tax_harvest" in TAX_MODE_CONTRACTS
+    assert "cut_tax_boost_pop" in TAX_MODE_CONTRACTS
+    assert "hold_tax_steady" in TAX_MODE_CONTRACTS
+    assert FEAR_TARGET_RANGE == (-5, 5)
+
+    pack = load_pack(PERSONALITIES / "sovereign" / "ai.json")
+    engine = MindEngine(pack)
+
+    # High popularity (85.0 = 8500 hundredths vs pop_buffer=54 -> raise_tax_harvest) + active assault!
+    sv_high_pop = _make_seat_view(
+        own_units=[(facts.SWORDSMAN, 278, 200, 25000, 106)] * 30,
+        enemy_units=[(facts.ARCHER, 282, 200, 10000, 0)] * 10,
+        popularity=8500,
+    )
+    bundle = engine.evaluate(
+        sv_high_pop,
+        context=DecisionContext(campaign_active=True, assault_units_count=30),
+    )
+
+    for dom, intent in (
+        ("portfolio", bundle.portfolio_intent),
+        ("economy", bundle.economy_intent),
+        ("military", bundle.military_intent),
+        ("castle", bundle.castle_intent),
+        ("team", bundle.team_intent),
+    ):
+        hc = frozenset(HAND_CONSUMED_FIELDS.get(dom, ()))
+        to = frozenset(TELEMETRY_ONLY_FIELDS.get(dom, ()))
+        unclassified = set(intent.params.keys()) - hc - to
+        assert not unclassified, f"Unclassified params in {dom}: {sorted(unclassified)}"
+
+    directives = bundle.hand_directives()
+    assert directives["tax_mode"] == "raise_tax_harvest"
+    assert directives["tax_harvest_allowed"] is True
+    assert directives["tax_contract"] == TAX_MODE_CONTRACTS["raise_tax_harvest"]
+    assert FEAR_TARGET_RANGE[0] <= directives["fear_target"] <= FEAR_TARGET_RANGE[1]
+    assert directives["fear_target"] == pack.economy.fear_factor_combat_target
+    assert directives["assault_active"] is True

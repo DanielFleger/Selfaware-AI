@@ -13,6 +13,7 @@ is set, every caller transparently falls back to pure Python with zero errors.
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import math
 import os
 import struct
@@ -20,6 +21,7 @@ import sys
 import threading
 from array import array
 from collections.abc import KeysView, Mapping
+from typing import Any
 
 SIZE = 400
 WIDE = 404
@@ -34,13 +36,41 @@ MODE_TO_GO_CLIMBS = 4
 
 _LIB: ctypes.CDLL | None = None
 _LIB_PATH: str | None = None
+_LIB_SHA256: str | None = None
+_LIB_ABI_VERSION: int | None = None
+_LOAD_ERROR: str | None = None
 _LOAD_TRIED = False
 _LOAD_LOCK = threading.Lock()
 
 
-def _is_disabled() -> bool:
-    val = os.environ.get("SAMURAI_DISABLE_NATIVE", "")
+def _is_truthy_env(name: str) -> bool:
+    val = os.environ.get(name, "")
     return bool(val) and val.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _is_disabled() -> bool:
+    return _is_truthy_env("SAMURAI_DISABLE_NATIVE")
+
+
+def _is_required() -> bool:
+    return _is_truthy_env("SAMURAI_REQUIRE_NATIVE")
+
+
+def _arch_label() -> str:
+    return "x64" if struct.calcsize("P") == 8 else "x86"
+
+
+def _sha256_file(path: str | None) -> str | None:
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
 
 
 def _candidate_paths() -> list[str]:
@@ -231,13 +261,20 @@ def _configure_signatures(lib: ctypes.CDLL) -> None:
 
 
 def _ensure_loaded() -> ctypes.CDLL | None:
-    global _LIB, _LIB_PATH, _LOAD_TRIED
+    global _LIB, _LIB_PATH, _LIB_SHA256, _LIB_ABI_VERSION, _LOAD_ERROR, _LOAD_TRIED
     if _LOAD_TRIED:
         return _LIB
     with _LOAD_LOCK:
         if _LOAD_TRIED:
             return _LIB
-        for path in _candidate_paths():
+        errors: list[str] = []
+        _LIB = None
+        _LIB_PATH = None
+        _LIB_SHA256 = None
+        _LIB_ABI_VERSION = None
+        _LOAD_ERROR = None
+        candidates = _candidate_paths()
+        for path in candidates:
             if not path or not os.path.isfile(path):
                 continue
             try:
@@ -245,20 +282,97 @@ def _ensure_loaded() -> ctypes.CDLL | None:
                 ver_fn = lib.samurai_core_version
                 ver_fn.argtypes = []
                 ver_fn.restype = ctypes.c_uint32
-                if ver_fn() != ABI_VERSION:
+                got_abi = int(ver_fn())
+                if got_abi != ABI_VERSION:
+                    errors.append(f"{path}: ABI mismatch (got {got_abi}, expected {ABI_VERSION})")
                     continue
                 _configure_signatures(lib)
                 _LIB = lib
-                _LIB_PATH = path
+                _LIB_PATH = os.path.abspath(path)
+                _LIB_SHA256 = _sha256_file(_LIB_PATH)
+                _LIB_ABI_VERSION = got_abi
+                _LOAD_ERROR = None
                 break
-            except (OSError, AttributeError):
+            except (OSError, AttributeError) as exc:
+                errors.append(f"{path}: {type(exc).__name__}: {exc}")
                 continue
+        if _LIB is None:
+            _LOAD_ERROR = (
+                "; ".join(errors) if errors else f"no samurai_core library found in {candidates}"
+            )
         _LOAD_TRIED = True
         return _LIB
 
 
+def readiness() -> dict[str, Any]:
+    """Return structured native-library readiness and provenance metadata (never raises)."""
+    disabled = _is_disabled()
+    required = _is_required()
+    candidates = _candidate_paths()
+    lib = None if disabled else _ensure_loaded()
+    dll_path = _LIB_PATH if lib is not None else None
+    sha256 = (_LIB_SHA256 or _sha256_file(dll_path)) if dll_path else None
+    abi_ver = _LIB_ABI_VERSION if lib is not None else None
+    if lib is not None and abi_ver is None:
+        try:
+            abi_ver = int(lib.samurai_core_version())
+        except Exception:
+            abi_ver = None
+    if disabled:
+        err = (
+            "SAMURAI_REQUIRE_NATIVE=1 conflicts with SAMURAI_DISABLE_NATIVE=1"
+            if required
+            else "disabled via SAMURAI_DISABLE_NATIVE"
+        )
+    elif lib is None:
+        err = _LOAD_ERROR or "samurai_core native library unavailable"
+    else:
+        err = None
+    ready = (not disabled) and (lib is not None) and (abi_ver == ABI_VERSION)
+    return {
+        "ready": ready,
+        "enabled": ready,
+        "required": required,
+        "disabled": disabled,
+        "arch": _arch_label(),
+        "platform": sys.platform,
+        "expected_abi_version": ABI_VERSION,
+        "abi_version": abi_ver,
+        "dll_path": dll_path,
+        "sha256": sha256,
+        "error": err,
+        "candidate_paths": candidates,
+    }
+
+
+provenance = readiness
+
+
+def require_native() -> dict[str, Any]:
+    """Assert native acceleration is active and ABI-compatible; raise RuntimeError otherwise."""
+    info = readiness()
+    if not info["ready"]:
+        raise RuntimeError(
+            "Native samurai_core library is required (SAMURAI_REQUIRE_NATIVE=1) but unavailable: "
+            f"{info['error']} (arch={info['arch']}, expected_abi={info['expected_abi_version']})"
+        )
+    return info
+
+
+def _enforce_required_if_set() -> None:
+    if _is_required():
+        require_native()
+
+
 def enabled() -> bool:
-    """Return True if the compiled Rust native library is loaded and not disabled by env."""
+    """Return True if the compiled Rust native library is loaded and not disabled by env.
+
+    When `SAMURAI_REQUIRE_NATIVE=1` is set, fails closed with `RuntimeError` if native is
+    disabled via `SAMURAI_DISABLE_NATIVE=1` or unavailable/ABI-incompatible.
+    """
+    if _is_required():
+        require_native()
+        return True
     if _is_disabled():
         return False
     return _ensure_loaded() is not None
@@ -271,7 +385,9 @@ def library_path() -> str | None:
 
 
 def raw_library() -> ctypes.CDLL | None:
-    """Return the loaded ctypes.CDLL (ignoring disable flag only if already loaded)."""
+    """Return the loaded ctypes.CDLL (enforcing `SAMURAI_REQUIRE_NATIVE=1` when set)."""
+    if _is_required():
+        require_native()
     if _is_disabled():
         return None
     return _ensure_loaded()

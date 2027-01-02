@@ -79,7 +79,14 @@ def _corpus():
 
 _CORPUS = _corpus()
 _PHYS = _CORPUS.openshc_physics
-VANILLA = _CORPUS.schema.VANILLA
+_SCHEMA = _CORPUS.schema
+VANILLA = _SCHEMA.VANILLA
+_VANILLA_BALANCE_FP = _CORPUS.balance_fingerprint(VANILLA)
+
+# Canonical Vanilla 1.41 executable byte sizes (original CD/HD 8,383,664 vs Steam HD 8,376,320)
+# that share byte-identical .text/.rdata/.data/.rsrc sections (`ai/catalog/worths.json`).
+VANILLA_EXE_BYTES = frozenset({8383664, 8376320})
+VANILLA_LEGACY_PRIOR_KEYS = ("vanilla", "vanilla:8383664", "vanilla:8376320")
 
 POST, MARKET = growth.POST, growth.MARKET
 BARRACKS = "BT_BARRACKS"
@@ -1283,3 +1290,390 @@ def solve_household_4week(
         "feasible_count": len(feasible),
         "candidates": tuple(feasible if feasible else candidates),
     }
+
+
+# ---------------------------------------------------------------------------
+# Balance-Agnostic Next-Workplace Distance Valuation (`value_by_way`)
+# & Canonical Balance-Qualified Prior Keying (`canonical_prior_key`)
+# ---------------------------------------------------------------------------
+
+_WORKSHOP_WARE_SET = frozenset(_PHYS.WORKSHOP_CRAFT_TICKS.keys())
+_WARE_DEFAULT_CHAIN_CODES = {
+    _SCHEMA.RT_WOOD: (works.HUT,),
+    _SCHEMA.RT_APPLE: (works.APPLE_FARM,),
+    _SCHEMA.RT_CHEESE: (works.DAIRY_FARM,),
+    _SCHEMA.RT_MEAT: (works.HUNTER,),
+    _SCHEMA.RT_PITCH: (works.PITCH_RIG,),
+    _SCHEMA.RT_IRON: (works.IRON_MINE,),
+    _SCHEMA.RT_STONE: (works.QUARRY, works.OX_TETHER),
+    _SCHEMA.RT_BREAD: (works.WHEAT_FARM, works.MILL, works.BAKERY),
+    _SCHEMA.RT_ALE: (works.HOP_FARM, works.BREWERY),
+    _SCHEMA.RT_BOW: (works.FLETCHER,),
+    _SCHEMA.RT_CROSSBOW: (works.FLETCHER,),
+    _SCHEMA.RT_SPEAR: (works.POLETURNER,),
+    _SCHEMA.RT_PIKE: (works.POLETURNER,),
+    _SCHEMA.RT_MACE: (works.BLACKSMITH,),
+    _SCHEMA.RT_SWORD: (works.BLACKSMITH,),
+    _SCHEMA.RT_LEATHERARMOR: (works.TANNER,),
+    _SCHEMA.RT_IRONARMOR: (works.ARMOURER,),
+}
+
+
+def _material_opportunity_price(rules, ware: int, buy_prices=None) -> float:
+    """Resolve live gold value of a material unit from explicit `buy_prices` or `rules`."""
+    if buy_prices and ware in buy_prices and buy_prices[ware]:
+        return float(buy_prices[ware])
+    bp = rules.buy_unit_price(ware)
+    if bp > 0:
+        return float(bp)
+    sp = rules.sell_unit_price(ware)
+    return float(sp) if sp > 0 else 0.0
+
+
+def _building_gold_cost(code: str, rules, buy_prices=None) -> float:
+    w, st, ir, pi, g = rules.building_cost(code)
+    return (
+        float(g)
+        + float(w) * _material_opportunity_price(rules, _SCHEMA.RT_WOOD, buy_prices)
+        + float(st) * _material_opportunity_price(rules, _SCHEMA.RT_STONE, buy_prices)
+        + float(ir) * _material_opportunity_price(rules, _SCHEMA.RT_IRON, buy_prices)
+        + float(pi) * _material_opportunity_price(rules, _SCHEMA.RT_PITCH, buy_prices)
+    )
+
+
+def marginal_chain_value(
+    ware,
+    way: float,
+    rules=None,
+    *,
+    sell_price: float | None = None,
+    buy_prices=None,
+    fear_level: int = 0,
+    skirmish: bool = True,
+    payback_months: float = PAYBACK_MONTHS,
+    delivered: float = 1.0,
+    include_build_cost: bool = True,
+    secondary_way: float | None = None,
+) -> dict:
+    """Balance-agnostic expected marginal gold/worker/month at the next placement distance `way`.
+
+    Generalizes upstream `by_its_way` across ALL Vanilla 1.41 and modded/Ascension chains
+    (wood, stone, iron, pitch, apple, dairy, meat, hops/ale, wheat/bread, and all weapon/armor
+    workshops) directly from OpenSHC physics (`openshc_physics`) and live `rules` prices,
+    building costs, skirmish bonuses, and fear modifiers.
+    """
+    active = VANILLA if rules is None else rules
+    ware_id = _PHYS._resolve_chain_ware(ware)
+    d = max(1.0, float(way))
+    d2 = max(1.0, float(secondary_way)) if secondary_way is not None else min(d, 10.0)
+    months = max(0.5, float(payback_months))
+    horizon_ticks = months * float(MONTH_TICKS)
+    obs_mult = max(0.0, float(delivered))
+
+    price = float(sell_price) if sell_price is not None else float(active.sell_unit_price(ware_id))
+    scale = (
+        1.0
+        if fear_level <= 0
+        else _PHYS.fear_throughput_multiplier(active, ware_id, fear_level, skirmish)
+    )
+    deliv = _PHYS.effective_delivery(active, ware_id, fear_level, skirmish)
+
+    workers = 1.0
+    begins_ticks = 0.0
+    gross_per_worker = 0.0
+    build_cost_gold = 0.0
+
+    if price > 0.0:
+        if ware_id == _SCHEMA.RT_WOOD:
+            cycle = _PHYS.WOOD_WORK_TICKS + _PHYS.WOOD_TILE_TICKS * d
+            pieces = deliv * MONTH_TICKS / cycle * scale
+            begins_ticks = cycle * 0.5
+            gross_per_worker = pieces * price
+            build_cost_gold = _building_gold_cost(works.HUT, active, buy_prices)
+        elif ware_id == _SCHEMA.RT_APPLE:
+            cycle = _PHYS.APPLE_WORK_TICKS + _PHYS.APPLE_TILE_TICKS * d
+            pieces = deliv * MONTH_TICKS / cycle * scale
+            # Apple trees ripen in 1,000 ticks before first harvest arrives (`tactics_rules.json`)
+            begins_ticks = 1000.0 + _PHYS.APPLE_TILE_TICKS * d
+            gross_per_worker = pieces * price
+            build_cost_gold = _building_gold_cost(works.APPLE_FARM, active, buy_prices)
+        elif ware_id == _SCHEMA.RT_CHEESE:
+            cycle = _PHYS.DAIRY_WORK_TICKS + _PHYS.DAIRY_TILE_TICKS * d
+            pieces = deliv * MONTH_TICKS / cycle * scale
+            begins_ticks = cycle
+            gross_per_worker = pieces * price
+            build_cost_gold = _building_gold_cost(works.DAIRY_FARM, active, buy_prices)
+        elif ware_id == _SCHEMA.RT_MEAT:
+            cycle = _PHYS.HUNTER_WORK_TICKS + _PHYS.HUNTER_TILE_TICKS * d
+            pieces = deliv * MONTH_TICKS / cycle * scale
+            begins_ticks = cycle
+            gross_per_worker = pieces * price
+            build_cost_gold = _building_gold_cost(works.HUNTER, active, buy_prices)
+        elif ware_id == _SCHEMA.RT_PITCH:
+            cycle = _PHYS.PITCH_WORK_TICKS + _PHYS.PITCH_TILE_TICKS * d
+            pieces = deliv * MONTH_TICKS / cycle * scale
+            begins_ticks = cycle
+            gross_per_worker = pieces * price
+            build_cost_gold = _building_gold_cost(works.PITCH_RIG, active, buy_prices)
+        elif ware_id == _SCHEMA.RT_IRON:
+            workers = 2.0
+            dig_ticks = (
+                2.0 * _PHYS.IRON_DIG_TICKS if active.iron_double_pickup else _PHYS.IRON_DIG_TICKS
+            )
+            trip_ticks = max(dig_ticks, _PHYS.IRON_CARRIER_BASE_TICKS + _PHYS.IRON_TILE_TICKS * d)
+            pieces_mine = deliv * MONTH_TICKS / trip_ticks * scale
+            begins_ticks = trip_ticks
+            gross_per_worker = (pieces_mine * price) / workers
+            build_cost_gold = _building_gold_cost(works.IRON_MINE, active, buy_prices)
+        elif ware_id == _SCHEMA.RT_STONE:
+            oxen_req = _PHYS.quarry_ox_ratio(d, active, fear_level, skirmish)
+            workers = 3.0 + oxen_req
+            cut_month = _PHYS.quarry_stone_output(active, fear_level, skirmish)
+            stone_month = _PHYS.quarry_delivered_stone_per_month(
+                cut_month, active, fear_level, skirmish, raw_per_ox=8
+            )
+            begins_ticks = _PHYS.OX_LOAD_BASE_TICKS + _PHYS.OX_TILE_TICKS * d
+            gross_per_worker = (stone_month * price) / workers
+            build_cost_gold = _building_gold_cost(
+                works.QUARRY, active, buy_prices
+            ) + oxen_req * _building_gold_cost(works.OX_TETHER, active, buy_prices)
+        elif ware_id == _SCHEMA.RT_BREAD:
+            wheat_cycle = _PHYS.WHEAT_WORK_TICKS + _PHYS.WHEAT_TILE_TICKS * d
+            wheat_out = (
+                _PHYS.effective_delivery(active, _SCHEMA.RT_WHEAT, fear_level, skirmish)
+                * MONTH_TICKS
+                / wheat_cycle
+            )
+            mill_out = _PHYS.mill_mutex_flour_cap(active, fear_level, d2, skirmish)
+            baker_cycle = _PHYS.BAKER_WORK_TICKS + _PHYS.BAKER_TILE_TICKS * d2
+            baker_cycles = MONTH_TICKS / baker_cycle
+            workers_per_flour = (
+                (1.0 / max(0.1, wheat_out))
+                + (3.0 / max(0.1, mill_out))
+                + (1.0 / max(0.1, baker_cycles))
+            )
+            workers = workers_per_flour
+            bread_per_worker = (deliv / workers_per_flour) * scale
+            begins_ticks = wheat_cycle + baker_cycle
+            gross_per_worker = bread_per_worker * price
+            build_cost_gold = (
+                (1.0 / max(0.1, wheat_out))
+                * _building_gold_cost(works.WHEAT_FARM, active, buy_prices)
+                + (1.0 / max(0.1, mill_out)) * _building_gold_cost(works.MILL, active, buy_prices)
+                + (1.0 / max(0.1, baker_cycles))
+                * _building_gold_cost(works.BAKERY, active, buy_prices)
+            )
+        elif ware_id == _SCHEMA.RT_ALE:
+            hops_cycle = _PHYS.HOPS_WORK_TICKS + _PHYS.HOPS_TILE_TICKS * d
+            hops_out = (
+                _PHYS.effective_delivery(active, _SCHEMA.RT_HOPS, fear_level, skirmish)
+                * MONTH_TICKS
+                / hops_cycle
+            )
+            brew_cycle = _PHYS.BREWER_WORK_TICKS + _PHYS.BREWER_TILE_TICKS * d2
+            brew_cycles = MONTH_TICKS / brew_cycle
+            workers_per_hop = (1.0 / max(0.1, hops_out)) + (1.0 / max(0.1, brew_cycles))
+            workers = workers_per_hop
+            ale_per_worker = (deliv / workers_per_hop) * scale
+            begins_ticks = hops_cycle + brew_cycle
+            gross_per_worker = ale_per_worker * price
+            build_cost_gold = (1.0 / max(0.1, hops_out)) * _building_gold_cost(
+                works.HOP_FARM, active, buy_prices
+            ) + (1.0 / max(0.1, brew_cycles)) * _building_gold_cost(
+                works.BREWERY, active, buy_prices
+            )
+        elif ware_id in _WORKSHOP_WARE_SET:
+            craft = _PHYS.WORKSHOP_CRAFT_TICKS[ware_id]
+            w_in = _PHYS.WORKSHOP_WOOD_INPUT.get(ware_id, 0)
+            i_in = _PHYS.WORKSHOP_IRON_INPUT.get(ware_id, 0)
+            inputs = w_in + i_in + (1 if ware_id == _SCHEMA.RT_LEATHERARMOR else 0)
+            armoury_d = float(secondary_way) if secondary_way is not None else d
+            round_t = (
+                craft
+                + inputs * (2.0 * d * _PHYS.WORKSHOP_TILE_TICKS + _PHYS.WORKSHOP_LOAD_TICKS)
+                + 2.0 * armoury_d * _PHYS.WORKSHOP_TILE_TICKS
+                + _PHYS.WORKSHOP_DEPOSIT_TICKS
+            )
+            cow_cost = 0.0
+            if ware_id == _SCHEMA.RT_LEATHERARMOR:
+                cheese_deliv = _PHYS.effective_delivery(
+                    active, _SCHEMA.RT_CHEESE, fear_level, skirmish
+                )
+                cow_cost = (
+                    2.5 * cheese_deliv / max(1, active.leather_per_cow)
+                ) * active.sell_unit_price(_SCHEMA.RT_CHEESE)
+            wood_in_price = _material_opportunity_price(active, _SCHEMA.RT_WOOD, buy_prices)
+            iron_in_price = (
+                float(buy_prices[_SCHEMA.RT_IRON])
+                if (buy_prices and buy_prices.get(_SCHEMA.RT_IRON))
+                else float(active.sell_unit_price(_SCHEMA.RT_IRON))
+            )
+            net_round = deliv * price - w_in * wood_in_price - i_in * iron_in_price - cow_cost
+            begins_ticks = round_t
+            gross_per_worker = max(0.0, (net_round * MONTH_TICKS / round_t) * scale)
+            codes = _WARE_DEFAULT_CHAIN_CODES.get(ware_id, ())
+            build_cost_gold = sum(_building_gold_cost(c, active, buy_prices) for c in codes)
+
+    # Ramp-up window over `payback_months` (nothing arrives before `begins_ticks`)
+    active_frac = max(0.0, min(1.0, (horizon_ticks - begins_ticks) / horizon_ticks))
+    gross_adj = max(0.0, gross_per_worker * active_frac * obs_mult)
+    amortized_cost = (
+        (build_cost_gold / (max(1e-6, workers) * months)) if include_build_cost else 0.0
+    )
+    net_val = max(0.0, gross_adj - amortized_cost) if include_build_cost else gross_adj
+    return {
+        "ware": ware_id,
+        "way": d,
+        "gross_gold_per_worker_month": round(gross_adj, 4),
+        "amortized_build_cost_per_worker_month": round(amortized_cost, 4),
+        "net_gold_per_worker_month": round(net_val, 4),
+        "build_cost_gold": round(build_cost_gold, 2),
+        "workers": round(workers, 4),
+        "payback_months": months,
+        "effective_delivery": round(deliv, 4),
+        "active_horizon_fraction": round(active_frac, 4),
+    }
+
+
+def value_by_way(
+    ware,
+    way: float,
+    rules=None,
+    *,
+    sell_price: float | None = None,
+    buy_prices=None,
+    fear_level: int = 0,
+    skirmish: bool = True,
+    payback_months: float = PAYBACK_MONTHS,
+    delivered: float = 1.0,
+    include_build_cost: bool = False,
+    secondary_way: float | None = None,
+) -> float:
+    """Return expected marginal gold/worker/month at candidate placement distance `way`."""
+    res = marginal_chain_value(
+        ware,
+        way,
+        rules=rules,
+        sell_price=sell_price,
+        buy_prices=buy_prices,
+        fear_level=fear_level,
+        skirmish=skirmish,
+        payback_months=payback_months,
+        delivered=delivered,
+        include_build_cost=include_build_cost,
+        secondary_way=secondary_way,
+    )
+    return (
+        float(res["net_gold_per_worker_month"])
+        if include_build_cost
+        else float(res["gross_gold_per_worker_month"])
+    )
+
+
+def canonical_prior_key(
+    rules=None,
+    instance_name: str | None = None,
+    exe_bytes: int | str | None = None,
+) -> str:
+    """Resolve a canonical balance-qualified prior key isolating Vanilla from modded balances.
+
+    Guarantees:
+    - All Vanilla 1.41 instances (`hillclimb-vanilla:8376320`, `steam:8376320`,
+      `vanilla:8383664`, `vanilla:8376320`) under Vanilla rules resolve identically to
+      `"vanilla:<vanilla_balance_fp>"`.
+    - Modded/Ascension rulesets resolve to `"ascension:<balance_fp>"` (or `"mod:<balance_fp>"`)
+      even when launched on the identical 8,376,320-byte Steam executable — strictly preventing
+      Vanilla priors from contaminating Ascension or vice versa!
+    """
+    parsed_inst = (instance_name or "").strip()
+    if ":" in parsed_inst and exe_bytes is None:
+        left, right = parsed_inst.split(":", 1)
+        parsed_inst = left.strip()
+        if right.strip().isdigit():
+            exe_bytes = int(right.strip())
+    inst_lower = parsed_inst.lower()
+
+    if rules is None:
+        # Fail-closed when unprobed instance name explicitly denotes Ascension/modded play
+        if "ascension" in inst_lower:
+            return "ascension:unprobed"
+        return f"vanilla:{_VANILLA_BALANCE_FP}"
+
+    bal_fp = _CORPUS.balance_fingerprint(rules)
+    if bal_fp == _VANILLA_BALANCE_FP:
+        return f"vanilla:{_VANILLA_BALANCE_FP}"
+
+    rules_name = str(getattr(rules, "name", "") or "").strip().lower()
+    if "ascension" in rules_name or "ascension" in inst_lower:
+        return f"ascension:{bal_fp}"
+    return f"mod:{bal_fp}"
+
+
+def prior_key_aliases(
+    rules=None,
+    instance_name: str | None = None,
+    exe_bytes: int | str | None = None,
+) -> tuple[str, ...]:
+    """Return ordered canonical + legacy prior keys accepted for `(rules, instance_name, exe_bytes)`.
+
+    Vanilla resolves canonical `"vanilla:<fp>"` PLUS legacy `worths.json` keys
+    (`"vanilla:8383664"`, `"vanilla:8376320"`, `"vanilla"`). Ascension/modded balances ONLY
+    accept their exact balance-qualified key (never Vanilla legacy aliases!).
+    """
+    key = canonical_prior_key(rules, instance_name=instance_name, exe_bytes=exe_bytes)
+    if key == f"vanilla:{_VANILLA_BALANCE_FP}":
+        aliases = [key, *VANILLA_LEGACY_PRIOR_KEYS]
+        if instance_name:
+            raw = str(instance_name).strip()
+            if raw not in aliases:
+                aliases.append(raw)
+            if exe_bytes is not None and ":" not in raw:
+                combo = f"{raw}:{exe_bytes}"
+                if combo not in aliases:
+                    aliases.append(combo)
+        return tuple(aliases)
+    return (key,)
+
+
+def resolve_prior_entry(
+    measured_entries,
+    rules=None,
+    *,
+    instance_name: str | None = None,
+    exe_bytes: int | str | None = None,
+) -> dict[int, float]:
+    """Resolve `{ware_id: gold_per_worker_month}` from `worths.json` `measured` entries.
+
+    `measured_entries` may be a list of entry dicts or a top-level `{"measured": [...]}` dict.
+    Strictly isolates Ascension/modded rules from Vanilla priors while unifying all Vanilla
+    instance/exe aliases (`hillclimb-vanilla:8376320`, `steam:8376320`, `vanilla:8383664`).
+    """
+    if isinstance(measured_entries, dict):
+        entries = measured_entries.get("measured") or ()
+    else:
+        entries = measured_entries or ()
+    accepted = set(prior_key_aliases(rules, instance_name=instance_name, exe_bytes=exe_bytes))
+    bal_fp = _CORPUS.balance_fingerprint(VANILLA if rules is None else rules)
+    is_vanilla = canonical_prior_key(rules, instance_name=instance_name, exe_bytes=exe_bytes) == (
+        f"vanilla:{_VANILLA_BALANCE_FP}"
+    )
+    wares_by_name = {name: ware for ware, name in works.ALL_NAMES.items()}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        entry_keys = {entry.get("game"), *(entry.get("same_code") or ())}
+        entry_fp = entry.get("balance_fingerprint")
+        matched = bool(entry_keys & accepted) or (
+            entry_fp is not None
+            and str(entry_fp) == bal_fp
+            and (not is_vanilla or "vanilla" in str(entry.get("game", "")).lower())
+        )
+        if not matched:
+            continue
+        worth_map = entry.get("worth") or {}
+        return {
+            wares_by_name[name]: float(val)
+            for name, val in worth_map.items()
+            if name in wares_by_name
+        }
+    return {}

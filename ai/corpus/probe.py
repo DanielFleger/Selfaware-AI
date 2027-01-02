@@ -134,6 +134,8 @@ from ai.corpus.schema import (
     RT_SWORD,
     RT_WHEAT,
     RT_WOOD,
+    SIEGE_BALLISTA_MANGONEL_SPECIAL_UNITS,
+    SIEGE_ROCK_SPECIAL_UNITS,
     UT_A_ARCHER,
     UT_A_ASSASSIN,
     UT_A_FIRETHROWER,
@@ -2306,6 +2308,54 @@ def from_rebalancer_json(
         if "skirmishBonus" in rspec:
             r_bonus[rid] = bool(rspec["skirmishBonus"])
 
+    # Exact `rebalancer-1.1.9/init.lua` section order: `edit_siege` runs BEFORE `edit_units`
+    # so default broadcasts populate non-special units first, then per-unit overrides apply.
+    siege_half_ammo = bool(base.siege_half_ammo)
+    siege_one_shot = int(base.siege_one_shot_threshold)
+    s_bal_def = int(base.siege_ballista_default_damage)
+    s_man_def = int(base.siege_mangonel_default_damage)
+    s_cat_def = int(base.siege_catapult_default_damage)
+    s_treb_def = int(base.siege_trebuchet_default_damage)
+    u_ballista = dict(base.unit_ballista_damage)
+    u_mangonel = dict(base.unit_mangonel_damage)
+    u_catapult = dict(base.unit_catapult_damage)
+    u_trebuchet = dict(base.unit_trebuchet_damage)
+    siege_unit_damage_touched = False
+
+    if isinstance(cfg_dict.get("siege"), Mapping):
+        scfg = cfg_dict["siege"]
+        if "enable_half_siege_ammo" in scfg:
+            siege_half_ammo = bool(scfg["enable_half_siege_ammo"])
+        elif "enable_half_ammo" in scfg:
+            siege_half_ammo = bool(scfg["enable_half_ammo"])
+        if "siegeProjectileOneShotThreshold" in scfg:
+            siege_one_shot = int(scfg["siegeProjectileOneShotThreshold"])
+            siege_unit_damage_touched = True
+        if "defaultBallistaBoltUnitDamage" in scfg:
+            s_bal_def = int(scfg["defaultBallistaBoltUnitDamage"])
+            u_ballista = {
+                k: v for k, v in u_ballista.items() if k in SIEGE_BALLISTA_MANGONEL_SPECIAL_UNITS
+            }
+            siege_unit_damage_touched = True
+        if "defaultMangonelPebbleUnitDamage" in scfg:
+            s_man_def = int(scfg["defaultMangonelPebbleUnitDamage"])
+            u_mangonel = {
+                k: v for k, v in u_mangonel.items() if k in SIEGE_BALLISTA_MANGONEL_SPECIAL_UNITS
+            }
+            siege_unit_damage_touched = True
+        if "defaultCatapultRockUnitDamage" in scfg:
+            s_cat_def = int(scfg["defaultCatapultRockUnitDamage"])
+            u_catapult = {k: v for k, v in u_catapult.items() if k in SIEGE_ROCK_SPECIAL_UNITS}
+            siege_unit_damage_touched = True
+        if "defaultTrebuchetRockUnitDamage" in scfg:
+            s_treb_def = int(scfg["defaultTrebuchetRockUnitDamage"])
+            u_trebuchet = {k: v for k, v in u_trebuchet.items() if k in SIEGE_ROCK_SPECIAL_UNITS}
+            siege_unit_damage_touched = True
+    if "enable_half_siege_ammo" in cfg_dict:
+        siege_half_ammo = bool(cfg_dict["enable_half_siege_ammo"])
+    elif "enable_half_ammo" in cfg_dict:
+        siege_half_ammo = bool(cfg_dict["enable_half_ammo"])
+
     u_gold = dict(base.unit_gold_cost)
     u_hp = dict(base.unit_health)
     u_arr = dict(base.unit_arrow_damage)
@@ -2340,6 +2390,18 @@ def from_rebalancer_json(
             u_xbow[uid] = int(uspec["xbowDamage"])
         if "stoneDamage" in uspec:
             u_stone[uid] = int(uspec["stoneDamage"])
+        if "ballistaBoltDamage" in uspec:
+            u_ballista[uid] = int(uspec["ballistaBoltDamage"])
+            siege_unit_damage_touched = True
+        if "mangonelDamage" in uspec:
+            u_mangonel[uid] = int(uspec["mangonelDamage"])
+            siege_unit_damage_touched = True
+        if "catapultRockDamage" in uspec:
+            u_catapult[uid] = int(uspec["catapultRockDamage"])
+            siege_unit_damage_touched = True
+        if "trebuchetRockDamage" in uspec:
+            u_trebuchet[uid] = int(uspec["trebuchetRockDamage"])
+            siege_unit_damage_touched = True
         if "speedLevel" in uspec or "speed" in uspec:
             raw_speed = uspec.get("speedLevel", uspec.get("speed"))
             u_speed[uid] = int(raw_speed)
@@ -2552,17 +2614,8 @@ def from_rebalancer_json(
         if "penalties" in ccfg:
             crowd_pen = tuple(int(x) for x in ccfg["penalties"])
 
-    siege_half_ammo = base.siege_half_ammo
-    if isinstance(cfg_dict.get("siege"), Mapping):
-        scfg = cfg_dict["siege"]
-        if "enable_half_siege_ammo" in scfg:
-            siege_half_ammo = bool(scfg["enable_half_siege_ammo"])
-        elif "enable_half_ammo" in scfg:
-            siege_half_ammo = bool(scfg["enable_half_ammo"])
-    if "enable_half_siege_ammo" in cfg_dict:
-        siege_half_ammo = bool(cfg_dict["enable_half_siege_ammo"])
-    elif "enable_half_ammo" in cfg_dict:
-        siege_half_ammo = bool(cfg_dict["enable_half_ammo"])
+    if siege_unit_damage_touched:
+        field_prov["siege_unit_damage"] = "rebalancer_json"
 
     return replace(
         base,
@@ -2595,6 +2648,15 @@ def from_rebalancer_json(
         iron_double_pickup=bool(cfg_dict.get("enable_iron_double_pickup", base.iron_double_pickup)),
         leather_per_cow=int(cfg_dict.get("leather_per_cow", base.leather_per_cow)),
         siege_half_ammo=siege_half_ammo,
+        siege_one_shot_threshold=siege_one_shot,
+        siege_ballista_default_damage=s_bal_def,
+        siege_mangonel_default_damage=s_man_def,
+        siege_catapult_default_damage=s_cat_def,
+        siege_trebuchet_default_damage=s_treb_def,
+        unit_ballista_damage=MappingProxyType(u_ballista),
+        unit_mangonel_damage=MappingProxyType(u_mangonel),
+        unit_catapult_damage=MappingProxyType(u_catapult),
+        unit_trebuchet_damage=MappingProxyType(u_trebuchet),
         field_provenance=MappingProxyType(field_prov),
     )
 

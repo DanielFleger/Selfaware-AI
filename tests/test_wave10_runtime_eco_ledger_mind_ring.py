@@ -1247,23 +1247,71 @@ def test_opus6_early_small_ring_all_5_packs_and_ascension_0k_bootstrap_gate():
 
 def test_opus8_peasant_allocation_and_takings_verified_deaths_and_frozen_isolation(tmp_path):
     asc = _ascension_rules()
-    # 1. Non-frozen TakingsBook records ONLY verified observable deaths (NEVER fog disappearance!)
+    # 1. Non-frozen TakingsBook records ONLY verified observable deaths engaged by committed raiders
+    #    (NEVER fog disappearance or unrelated deaths!)
     p_live, _ = _make_player(rules=asc, pack_id="sovereign", frozen=False)
-    pic = _base_picture(p_live, enemies=[1], tick=1000)
+    p_live.council._campaign_state = SimpleNamespace(
+        mode="harass", target=1, unit_ids=frozenset({401})
+    )
+    pic = _base_picture(
+        p_live,
+        enemies=[1],
+        tick=1000,
+        positions={401: (200, 200)},
+        kinds={401: facts.HORSE_ARCHER},
+    )
     visible_t1 = [
-        {"nr": 500, "owner": 1, "type": facts.PEASANT, "state": 1, "health": 100, "dying": False},
-        {"nr": 501, "owner": 1, "type": facts.PEASANT, "state": 1, "health": 100, "dying": False},
+        {
+            "nr": 401,
+            "owner": p_live.slot,
+            "type": facts.HORSE_ARCHER,
+            "x": 200,
+            "y": 200,
+            "state": 1,
+            "health": 1000,
+            "dying": False,
+        },
+        {
+            "nr": 500,
+            "owner": 1,
+            "type": facts.PEASANT,
+            "x": 205,
+            "y": 200,
+            "state": 1,
+            "health": 100,
+            "dying": False,
+        },
+        {
+            "nr": 501,
+            "owner": 1,
+            "type": facts.PEASANT,
+            "x": 206,
+            "y": 200,
+            "state": 1,
+            "health": 100,
+            "dying": False,
+        },
     ]
     p_live._update_takings(1000, pic, visible_t1, verified_dead_ids=set())
-    assert p_live.takings.books.get(1) is None
+    assert p_live.takings.telemetry["worker_kills"] == 0
 
     # Unit 500 disappears silently (fog) -> MUST NOT count as kill!
-    p_live._update_takings(1050, pic, [visible_t1[1]], verified_dead_ids=set())
-    assert p_live.takings.books.get(1) is None
+    p_live._update_takings(1050, pic, [visible_t1[0], visible_t1[2]], verified_dead_ids=set())
+    assert p_live.takings.telemetry["worker_kills"] == 0
 
-    # Unit 501 enters dying state 111 -> VERIFIED kill!
+    # Unit 501 enters dying state 111 near committed raider 401 -> VERIFIED attributed raid kill!
     visible_t3 = [
-        {"nr": 501, "owner": 1, "type": facts.PEASANT, "state": 111, "health": 0, "dying": True},
+        visible_t1[0],
+        {
+            "nr": 501,
+            "owner": 1,
+            "type": facts.PEASANT,
+            "x": 206,
+            "y": 200,
+            "state": 111,
+            "health": 0,
+            "dying": True,
+        },
     ]
     p_live._update_takings(1100, pic, visible_t3, verified_dead_ids={501})
     assert p_live.takings.telemetry["worker_kills"] == 1
@@ -1609,11 +1657,18 @@ def test_wave10_1_takings_single_corpse_across_200_tick_boundary_and_no_home_pea
     p, _ = _make_player(rules=corpus.VANILLA, pack_id="sovereign")
     p.frozen = False
     p.home = (100, 100)
-    # Active harass squad against enemy 1
+    # Active harass squad against enemy 1 positioned in combat range of the targets
     p.council._campaign_state = SimpleNamespace(
         mode="harass", target=1, unit_ids=frozenset({501, 502})
     )
-    pic = _base_picture(p, tick=1190, home=(100, 100), keeps={2: (100, 100), 1: (240, 240)})
+    pic = _base_picture(
+        p,
+        tick=1190,
+        home=(100, 100),
+        keeps={2: (100, 100), 1: (240, 240)},
+        positions={501: (232, 235), 502: (110, 108)},
+        kinds={501: facts.HORSE_ARCHER, 502: facts.HORSE_ARCHER},
+    )
 
     # 1. Single enemy peasant corpse seen across ticks 1190, 1200, 1399, 1400, 1600 -> 1 kill ONLY!
     corpse_peasant = {
@@ -2641,8 +2696,12 @@ def test_wave10_3_p02_obs_timestamp_incomplete_evidence_and_direct_hidden_assass
             assert run.takings.unit_replacement_cost(special_kind, rules=None) == 0.0
         assert run.takings.unit_replacement_cost(facts.SWORDSMAN, rules=None) > 0.0
         p_dead_special = _fresh_player()
+        p_dead_special.council._campaign_state = SimpleNamespace(
+            mode="harass", target=1, unit_ids=frozenset({601})
+        )
         special_dead_rows = [
             [1, 2, facts.LORD, 100, 100, 150000, 1, 100, 100, 0],
+            [601, 2, facts.HORSE_ARCHER, 142, 100, 8000, 1, 142, 100, 0],
             [2, 1, facts.LORD, 250, 250, 0, 111, 250, 250, 0],
             [520, 1, facts.CATAPULT, 140, 100, 0, 111, 140, 100, 0],
             [521, 1, facts.TREBUCHET, 141, 100, 0, 111, 141, 100, 0],

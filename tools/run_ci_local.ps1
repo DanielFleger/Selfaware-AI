@@ -139,7 +139,14 @@ print(f"relocations.json OK ({len(m['files'])} entries verified against HEAD)")
                             tests/test_english_progress.py `
                             tests/test_rust_native_equivalence.py `
                             tests/test_ucp_series_and_league.py `
-                            tests/test_astra_doctrine_mind_author_league.py
+                            tests/test_astra_doctrine_mind_author_league.py `
+                            tests/test_wave11_council_mind_siege_ledger.py `
+                            tests/test_wave11_tactics_perf_riders_combat.py `
+                            tests/test_wave11_runtime_transactions_authoring_frozen.py `
+                            tests/test_wave12_ssot_authoring.py `
+                            tests/test_wave12_mind_combat_eco_perf.py `
+                            tests/test_wave12_league_eye_native.py `
+                            tests/test_wave12_runtime_integration_and_contracts.py
                     }
                 } else {
                     Invoke-Step "pytest FULL suite native-required (Python $pyVer)" {
@@ -251,7 +258,14 @@ for py in $pyList; do
       tests/test_english_progress.py \
       tests/test_rust_native_equivalence.py \
       tests/test_ucp_series_and_league.py \
-      tests/test_astra_doctrine_mind_author_league.py
+      tests/test_astra_doctrine_mind_author_league.py \
+      tests/test_wave11_council_mind_siege_ledger.py \
+      tests/test_wave11_tactics_perf_riders_combat.py \
+      tests/test_wave11_runtime_transactions_authoring_frozen.py \
+      tests/test_wave12_ssot_authoring.py \
+      tests/test_wave12_mind_combat_eco_perf.py \
+      tests/test_wave12_league_eye_native.py \
+      tests/test_wave12_runtime_integration_and_contracts.py
   elif [ "$sparseFlag" = "1" ]; then
     `$UV run --python "`$py" pytest -p no:cacheprovider -q --durations=15 --tb=short -k "not test_relocation_manifest_preserves_research_and_removes_old_paths"
   else

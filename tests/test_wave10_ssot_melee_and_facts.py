@@ -9,7 +9,7 @@ Verifies:
      - Exact Ascension 1.2.0 raw SHA-256 `cc305ff663193061917504cdef79f7732a615e6fce94b3c208d9dd59663064bd`
      - Triple parity: Unified Python (`LiveRuleset` & `CombatRules`) == Toolkit Python == Toolkit JS ESM
      - 100% invariance of v1 (`1e6df98709df4955`, `2052e47d49a613ea`, `09b6730a34a3b8c9`, `98ccdfaddcd3c3e0`),
-       combat.v2 (`caa945abc09f98e6`, `9076180ab7906ce2`), and internal Vanilla (`f7d6a2efac68572e`)
+       combat.v2 (`77a8d9ffafb8e60e`, `31e6e6fdc3ca2443`), and internal Vanilla (`f7d6a2efac68572e`)
      - Broader `balance_fingerprint()` reflects ANY 80x80 melee cell change cleanly
   3. Zero discrepancies in `vanilla_combat_rules()` across all 6,400 cells + exact `1..77` base-row
      replacement semantics preserving indices `0, 78, 79`.
@@ -130,8 +130,8 @@ EXPECTED_V1_VANILLA_BALANCE_FP = "1e6df98709df4955"
 EXPECTED_V1_VANILLA_PHYSICS_FP = "2052e47d49a613ea"
 EXPECTED_V1_ASCENSION_BALANCE_FP = "09b6730a34a3b8c9"
 EXPECTED_V1_ASCENSION_PHYSICS_FP = "98ccdfaddcd3c3e0"
-EXPECTED_V2_VANILLA_COMBAT_FP = "caa945abc09f98e6"
-EXPECTED_V2_ASCENSION_COMBAT_FP = "9076180ab7906ce2"
+EXPECTED_V2_VANILLA_COMBAT_FP = "77a8d9ffafb8e60e"
+EXPECTED_V2_ASCENSION_COMBAT_FP = "31e6e6fdc3ca2443"
 EXPECTED_INTERNAL_VANILLA_BALANCE_FP = "f7d6a2efac68572e"
 EXPECTED_INTERNAL_VANILLA_PHYSICS_FP = "5e9b798da9759b5d"
 EXPECTED_MELEE_V1_VANILLA_FP = "5e7f510c5a6df471"

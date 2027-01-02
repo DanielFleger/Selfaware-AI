@@ -34,10 +34,29 @@ pub fn weg_aus_plan(ort: (i32, i32), index: i16, laenge: i16, plan: &[u8]) -> Ve
     }
     aus
 }
-const UNIT_LETZTER: i32 = 2499;
-/// DAT_BuildingsState 0x00F98520: +8 Zahl der Plaetze; Datensatz je 0x32C Byte, Felder wie logik.lua (mit 0x14-Versatz)
+const UNIT_PLAETZE: i32 = 2500;
+const UNIT_LETZTER: i32 = UNIT_PLAETZE - 1;
+/// DAT_BuildingsState 0x00F98520: +8 Zahl der Plaetze (OpenSHC BuildingsState.hpp:45 `Building buildings[2000]`);
+/// Datensatz je 0x32C Byte, Felder wie logik.lua (mit 0x14-Versatz)
 const GEBAEUDE: usize = 0x00F9_8520;
 const G_SCHRITT: usize = 0x32C;
+const GEBAEUDE_PLAETZE: i32 = 2000;
+
+/// OpenSHC UnitsState.hpp:64 `Unit units[2500]` + updateUnits.cpp:62-68:
+/// `maxUnitCount` ist exklusiv (`highestActiveSlot + 1`), gueltige Plaetze sind `1..maxUnitCount` (< 2500).
+pub fn einheiten_bereich(max_unit_count: i32) -> std::ops::Range<i32> {
+    1..max_unit_count.clamp(1, UNIT_PLAETZE)
+}
+
+/// OpenSHC BuildingsState.hpp:45 `Building buildings[2000]` + countFarms.cpp:14:
+/// `maxBuildingsCount` ist exklusiv (`1..maxBuildingsCount`), gekappt auf hoechstens 2000 Plaetze (`1..=1999`).
+pub fn gebaeude_bereich(max_buildings_count: i32) -> std::ops::Range<i32> {
+    if (2..=GEBAEUDE_PLAETZE).contains(&max_buildings_count) {
+        1..max_buildings_count
+    } else {
+        1..1
+    }
+}
 /// translationMatrix: je Kartenzeile 12 Byte - +0 erstes x, +4 Nummer des ersten Feldes, +8 addXgetTile (gemessen 20.10.:
 /// Zeile y < 200 hat 2y+2 Felder, ab 200 entsprechend weniger; zusammen 80.400)
 const ZEILEN: usize = 0x0233_72F8;
@@ -335,7 +354,9 @@ impl Welt {
             self.einheiten_max = i32_bei(UNITS_STATE);
             self.blind.clear();
             let mut roh_jetzt: Vec<(i32, i16)> = Vec::new();
-            for i in 1..=self.einheiten_max.clamp(0, UNIT_LETZTER) {
+            let unit_bereich = einheiten_bereich(self.einheiten_max);
+            let unit_ende = unit_bereich.end;
+            for i in unit_bereich {
                 let u = UNITS + i as usize * UNIT_GROESSE;
                 let typ = i16_bei(u + 0x8E);
                 if typ <= 0 || i16_bei(u + 0x8C) == 0 || i16_bei(u + 672) != 0 {
@@ -421,7 +442,7 @@ impl Welt {
                 });
             }
             // Kern 154: Plaetze oberhalb der Zahl sieht die Schleife gar nicht an - auch die werden gemeldet
-            for &(nr, art_vorher) in self.vorher.iter().filter(|v| v.0 > self.einheiten_max.clamp(0, UNIT_LETZTER)) {
+            for &(nr, art_vorher) in self.vorher.iter().filter(|v| v.0 >= unit_ende && v.0 <= UNIT_LETZTER) {
                 let u = UNITS + nr as usize * UNIT_GROESSE;
                 self.blind.push(Blind { nr, art_vorher, art: i16_bei(u + 0x8E), logik: i16_bei(u + 0x8C), stirbt: i16_bei(u + 672), zustand: i16_bei(u + 704),
                                         leben: i32_bei(u + 968), plaetze: self.einheiten_max });
@@ -439,30 +460,28 @@ impl Welt {
             self.vorher_zustand = self.einheiten.iter().map(|e| (e.nr, e.zustand)).collect();
             self.vorher_roh = roh_jetzt;
             let anz = i32_bei(GEBAEUDE + 8);
-            if (2..=4000).contains(&anz) {
-                for i in 1..anz {
-                    let b = GEBAEUDE + i as usize * G_SCHRITT;
-                    if i16_bei(b + 0xE4) == 0 {
-                        continue;
-                    }
-                    self.gebaeude.push(Gebaeude {
-                        nr: i,
-                        besitzer: i16_bei(b + 0xEA),
-                        typ: i16_bei(b + 0xE6),
-                        x: i16_bei(b + 0x102),
-                        y: i16_bei(b + 0x104),
-                        leben: i16_bei(b + 0x120),
-                        uid: i32_bei(b + 0xEC),
-                        vorrat: i32_bei(b + 0x198),
-                        grenze: i32_bei(b + 0x19C),
-                        verbund: i16_bei(b + 0x1A6),
-                        ware: i32_bei(b + 0x1A0),
-                        groesse: i32_bei(b + 0x10C),
-                        erreichbar: -9,
-                        feuer: i16_bei(b + 0x2D2),
-                        tor: u8_bei(b + 0x2B7) as i16,
-                    });
+            for i in gebaeude_bereich(anz) {
+                let b = GEBAEUDE + i as usize * G_SCHRITT;
+                if i16_bei(b + 0xE4) == 0 {
+                    continue;
                 }
+                self.gebaeude.push(Gebaeude {
+                    nr: i,
+                    besitzer: i16_bei(b + 0xEA),
+                    typ: i16_bei(b + 0xE6),
+                    x: i16_bei(b + 0x102),
+                    y: i16_bei(b + 0x104),
+                    leben: i16_bei(b + 0x120),
+                    uid: i32_bei(b + 0xEC),
+                    vorrat: i32_bei(b + 0x198),
+                    grenze: i32_bei(b + 0x19C),
+                    verbund: i16_bei(b + 0x1A6),
+                    ware: i32_bei(b + 0x1A0),
+                    groesse: i32_bei(b + 0x10C),
+                    erreichbar: -9,
+                    feuer: i16_bei(b + 0x2D2),
+                    tor: u8_bei(b + 0x2B7) as i16,
+                });
             }
             for i in 1..=TRUPP_LETZTER {
                 let t = TRUPPS + i * TRUPP_SCHRITT;
@@ -798,6 +817,27 @@ mod tests {
         assert_eq!(graben_bits(0x4000 | 0x8000), 1);
         assert_eq!(graben_bits(0x4000_8000), 2);
         assert_eq!(graben_bits(0x4000_4000), 3);
+    }
+
+    #[test]
+    fn openshc_grenzen_fuer_einheiten_und_gebaeude_sind_exklusiv_und_gekappt() {
+        // UnitsState.hpp:64 `Unit units[2500]`, updateUnits.cpp:62-68 `maxUnitCount = highestActiveSlot + 1`
+        assert!(einheiten_bereich(-5).is_empty());
+        assert!(einheiten_bereich(0).is_empty());
+        assert!(einheiten_bereich(1).is_empty());
+        assert_eq!(einheiten_bereich(2), 1..2);
+        assert_eq!(einheiten_bereich(10), 1..10); // exclusive: highest visited ID is 9, never 10
+        assert_eq!(einheiten_bereich(2500), 1..2500); // highest visited ID is 2499
+        assert_eq!(einheiten_bereich(9999), 1..2500); // capped strictly below units[2500]
+
+        // BuildingsState.hpp:45 `Building buildings[2000]`, countFarms.cpp:14 `buildingID < maxBuildingsCount`
+        assert!(gebaeude_bereich(-1).is_empty());
+        assert!(gebaeude_bereich(0).is_empty());
+        assert!(gebaeude_bereich(1).is_empty());
+        assert_eq!(gebaeude_bereich(2), 1..2);
+        assert_eq!(gebaeude_bereich(2000), 1..2000); // highest visited ID is 1999
+        assert!(gebaeude_bereich(2001).is_empty(), "above BuildingsState::buildings[2000] rejected");
+        assert!(gebaeude_bereich(4000).is_empty(), "old 4000 upper bound must no longer pass");
     }
 
     #[test]

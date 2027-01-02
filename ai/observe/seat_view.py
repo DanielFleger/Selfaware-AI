@@ -24,6 +24,7 @@ from types import MappingProxyType
 from typing import Any
 
 from ai import facts
+from ai.brain import situation as _situation
 from ai.observe.fairness import (
     SEAT_KIND_HUMAN,
     SEAT_KIND_SHC_AI,
@@ -703,26 +704,14 @@ def build_seat_view(
         p_row = players_by_slot[slot]
         other_team = int(p_row.get("team") or 0)
         is_ally = _are_allies(me, my_team, slot, other_team)
-        b_map = buildings_by_owner.get(slot)
-        if b_map:
-            if is_ally:
-                has_visible_building = any(cnt > 0 for cnt in b_map.values())
-            else:
-                has_visible_building = any(
-                    cnt > 0 and bt not in HIDDEN_TRAP_BUILDING_TYPES for bt, cnt in b_map.items()
-                )
-        else:
-            has_visible_building = False
-        has_presence = (
-            slot in keeps
-            or slot in visible_unit_slots
-            or has_visible_building
-            or int(p_row.get("population", 0) or 0) > 0
-            or int(p_row.get("housing", 0) or 0) > 0
-            or int(p_row.get("current_ai", 0) or 0) > 0
-            or int(p_row.get("ai_type", 0) or 0) > 0
-            or str(p_row.get("kind", "")).lower() == "human"
-            or bool(p_row.get("alive", False))
+        has_presence = _situation.seat_has_fair_presence(
+            slot,
+            p_row,
+            keeps=keeps,
+            visible_unit_slots=visible_unit_slots,
+            buildings_by_owner=buildings_by_owner,
+            is_ally=is_ally,
+            fairness_profile=profile.name,
         )
         if not has_presence:
             continue

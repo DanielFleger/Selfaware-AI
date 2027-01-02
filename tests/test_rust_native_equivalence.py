@@ -289,6 +289,12 @@ def _require_native() -> None:
         pytest.skip("samurai_core native library unavailable or disabled")
 
 
+def _disable_native(mp: pytest.MonkeyPatch) -> None:
+    """Temporarily disable native kernels for pure-Python reference/fallback checks."""
+    mp.delenv("SAMURAI_REQUIRE_NATIVE", raising=False)
+    mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+
+
 def _assert_trees_equal(fast, ref, road, start, sample_targets, *, climbs=False, over_link=None):
     """Assert 0 / 163,216 diffs on done, exact costs/before/order/_topo equality, and valid routes."""
     assert fast.done == ref.done, "done mask mismatch"
@@ -387,6 +393,7 @@ def test_wrong_abi_and_missing_symbol_dll_fallback_cleanly(monkeypatch, tmp_path
             mp.setattr(_native, "_candidate_paths", lambda: [str(fake_dll)])
             mp.setattr(_native.ctypes, "CDLL", lambda _path, cls=fake_cls: cls())
             mp.delenv("SAMURAI_DISABLE_NATIVE", raising=False)
+            mp.delenv("SAMURAI_REQUIRE_NATIVE", raising=False)
             assert _native._ensure_loaded() is None
             assert _native.enabled() is False
 
@@ -414,7 +421,7 @@ def test_cover_see_zero_diffs_300x300_and_edges(world_300, monkeypatch):
     sc_nat.level = native_buf
     sc_nat._see(eyes)
 
-    monkeypatch.setenv("SAMURAI_DISABLE_NATIVE", "1")
+    _disable_native(monkeypatch)
     sc_py = cover.Scene(lines, {}, {}, [], around)
     sc_py.level = py_buf
     sc_py._see(eyes)
@@ -446,7 +453,7 @@ def test_lines_sweep_zero_diffs_and_no_duplicates(world_300, monkeypatch):
         assert len(native_view) == len(set(native_view)), "duplicate cell in lines_sweep"
 
         with monkeypatch.context() as mp:
-            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            _disable_native(mp)
             lines.views.clear()
             lines.old.clear()
             py_view = list(lines.view(cell, reach))
@@ -491,7 +498,7 @@ def test_scene_tree_zero_diffs_valid_routes_and_goal_termination(world_300, monk
 
     fast = sc.tree(start, **kwargs)
     with monkeypatch.context() as mp:
-        mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+        _disable_native(mp)
         ref = sc.tree(start, **kwargs)
 
     _assert_trees_equal(
@@ -522,14 +529,14 @@ def test_scene_tree_drawn_share_and_start_in_shut_and_fire_shortcut(world_300, m
     for share in (0.0, 0.25):
         fast = sc.tree((180, 200), 2.0, goals=[[(225, 200)]], drawn=drawn, share=share)
         with monkeypatch.context() as mp:
-            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            _disable_native(mp)
             ref = sc.tree((180, 200), 2.0, goals=[[(225, 200)]], drawn=drawn, share=share)
         _assert_trees_equal(fast, ref, road, (180, 200), [(210, 200), (225, 200)])
 
     # Start outside `within` box (shut[start] == 2) -> reaches nothing
     fast_shut = sc.tree((110, 200), 5.0, within=((220, 200), 20))
     with monkeypatch.context() as mp:
-        mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+        _disable_native(mp)
         ref_shut = sc.tree((110, 200), 5.0, within=((220, 200), 20))
     assert fast_shut.done == ref_shut.done
     assert fast_shut.reached() == []
@@ -539,7 +546,7 @@ def test_scene_tree_drawn_share_and_start_in_shut_and_fire_shortcut(world_300, m
     # Force high price so walking through light sight/fire is strictly cheaper than detouring around 28-tile sight ring
     fast_sc = sc_sc.tree((165, 200), 100.0, within=((200, 200), 45))
     with monkeypatch.context() as mp:
-        mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+        _disable_native(mp)
         ref_sc = sc_sc.tree((165, 200), 100.0, within=((200, 200), 45))
     _assert_trees_equal(fast_sc, ref_sc, road, (165, 200), [(200, 200), (235, 200)])
 
@@ -556,14 +563,14 @@ def test_scene_to_go_and_aims_gatherings_entrances_equivalence(world_300, monkey
     # Foot to_go
     fast_go = sc.to_go(goal, climbs=False)
     with monkeypatch.context() as mp:
-        mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+        _disable_native(mp)
         ref_go = sc.to_go(goal, climbs=False)
     _assert_trees_equal(fast_go, ref_go, road, goal, samples)
 
     # Climbs to_go with far=60
     fast_climb = sc.to_go((240, 200), climbs=True, far=60)
     with monkeypatch.context() as mp:
-        mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+        _disable_native(mp)
         ref_climb = sc.to_go((240, 200), climbs=True, far=60)
     _assert_trees_equal(
         fast_climb,
@@ -581,7 +588,7 @@ def test_scene_to_go_and_aims_gatherings_entrances_equivalence(world_300, monkey
     t_nat = sc.tree(start, aims.HURRY)
     g_nat = aims.gatherings(sc, [t_nat], lord, end=goal)
     with monkeypatch.context() as mp:
-        mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+        _disable_native(mp)
         t_py = sc.tree(start, aims.HURRY)
         g_py = aims.gatherings(sc, [t_py], lord, end=goal)
     assert g_nat == g_py
@@ -605,7 +612,7 @@ def test_scene_to_go_and_aims_gatherings_entrances_equivalence(world_300, monkey
     if first is not None:
         e_nat = aims.Aims().entrances(s_pic, 4, start, [first])
         with monkeypatch.context() as mp:
-            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            _disable_native(mp)
             e_py = aims.Aims().entrances(s_pic, 4, start, [first])
         assert e_nat == e_py
 
@@ -627,7 +634,7 @@ def test_plain_tree_and_branches_zero_diffs_and_valid_routes(world_300, monkeypa
 
     fast = plain.tree(start, raid.PRICE, raid.SLAVE_PACE, goals=goals, within=within)
     with monkeypatch.context() as mp:
-        mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+        _disable_native(mp)
         ref = plain.tree(start, raid.PRICE, raid.SLAVE_PACE, goals=goals, within=within)
     _assert_trees_equal(fast, ref, road, start, samples)
 
@@ -635,7 +642,7 @@ def test_plain_tree_and_branches_zero_diffs_and_valid_routes(world_300, monkeypa
     tiles = [(145 + i, 200) for i in range(25)]
     b_fast = plain.branches(tiles, raid.PRICE, raid.SLAVE_PACE, goals, within=50)
     with monkeypatch.context() as mp:
-        mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+        _disable_native(mp)
         b_ref = plain.branches(tiles, raid.PRICE, raid.SLAVE_PACE, goals, within=50)
     assert b_fast.done == b_ref.done
     assert list(b_fast.order) == list(b_ref.order)
@@ -670,7 +677,7 @@ def test_shooter_float_order_counterexample_and_takes_mutation(monkeypatch):
     for sc in (sc_a, sc_b):
         fast = sc.tree((192, 200), 1.0, within=((202, 202), 12))
         with monkeypatch.context() as mp:
-            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            _disable_native(mp)
             ref = sc.tree((192, 200), 1.0, within=((202, 202), 12))
         _assert_trees_equal(fast, ref, road, (192, 200), [(202, 205), (212, 200)])
 
@@ -703,7 +710,7 @@ def test_shooter_float_order_counterexample_and_takes_mutation(monkeypatch):
         sc_nt = cover.Scene(lines, {1: (202, 200)}, {1: ARCHER}, [], [(202, 200)])
         t_215_nat = sc_nt.tree((202, 201), 10.8, within=((202, 202), 5))
         with monkeypatch.context() as mp:
-            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            _disable_native(mp)
             t_215_py = sc_nt.tree((202, 201), 10.8, within=((202, 202), 5))
         assert abs(t_215_nat.cost((202, 202)) - 207.2) < 1e-12
         assert t_215_nat.cost((202, 202)) == t_215_py.cost((202, 202))
@@ -711,7 +718,7 @@ def test_shooter_float_order_counterexample_and_takes_mutation(monkeypatch):
         cover.TAKES[ARCHER] = 2.25
         t_225_nat = sc_nt.tree((202, 201), 10.8, within=((202, 202), 5))
         with monkeypatch.context() as mp:
-            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            _disable_native(mp)
             t_225_py = sc_nt.tree((202, 201), 10.8, within=((202, 202), 5))
         assert abs(t_225_nat.cost((202, 202)) - 208.8) < 1e-12
         assert t_225_nat.cost((202, 202)) == t_225_py.cost((202, 202))
@@ -720,7 +727,7 @@ def test_shooter_float_order_counterexample_and_takes_mutation(monkeypatch):
         cover.TAKES[ARCHER] = 2.5
         t_25_nat = sc_nt.tree((202, 201), 10.8, within=((202, 202), 5))
         with monkeypatch.context() as mp:
-            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            _disable_native(mp)
             t_25_py = sc_nt.tree((202, 201), 10.8, within=((202, 202), 5))
         assert abs(t_25_nat.cost((202, 202)) - 16.0 * (10.8 + 2.5)) < 1e-12
         assert t_25_nat.cost((202, 202)) == t_25_py.cost((202, 202))
@@ -776,7 +783,7 @@ def test_50_seeded_random_multi_shooter_trees_exact_parity(world_300, monkeypatc
         }
         fast = sc.tree(start, price, **kwargs)
         with monkeypatch.context() as mp:
-            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            _disable_native(mp)
             ref = sc.tree(start, price, **kwargs)
         _assert_trees_equal(fast, ref, road, start, [goal])
 
@@ -804,7 +811,7 @@ def test_ways_reachable_zero_diffs_300x300(world_300, monkeypatch, team):
     for start in [(110, 200), (205, 210), (175, 160)]:
         nat = road.reachable(start, goals, team=team)
         with monkeypatch.context() as mp:
-            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            _disable_native(mp)
             py = road.reachable(start, goals, team=team)
         assert nat == py, f"reachable mismatch for start={start}, team={team}"
 
@@ -867,7 +874,7 @@ def test_ring_flood_path_loose_zero_diffs_and_valid_routes(world_300, monkeypatc
     for cur_shut, most in [((), ring.CELLS), (shut, ring.CELLS), (shut, 40)]:
         nat = ring.flood(ring.walk(road), starts, cur_shut, most)
         with monkeypatch.context() as mp:
-            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            _disable_native(mp)
             py = ring.flood(ring.walk(road), starts, cur_shut, most)
         assert nat == py
         assert py == nat
@@ -891,7 +898,7 @@ def test_ring_flood_path_loose_zero_diffs_and_valid_routes(world_300, monkeypatc
     ]:
         nat_p = ring.path(ring.walk(road), [ways.cell((110, 200))], cur_goals, cur_shut)
         with monkeypatch.context() as mp:
-            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            _disable_native(mp)
             py_p = ring.path(ring.walk(road), [ways.cell((110, 200))], cur_goals, cur_shut)
         assert nat_p == py_p
         if nat_p is not None:
@@ -904,7 +911,7 @@ def test_ring_flood_path_loose_zero_diffs_and_valid_routes(world_300, monkeypatc
     m_clean = ring.laid(road)
     nat_clean = ring.loose(m_clean)
     with monkeypatch.context() as mp:
-        mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+        _disable_native(mp)
         py_clean = ring.loose(m_clean)
     assert nat_clean._link == py_clean._link
 
@@ -917,7 +924,7 @@ def test_ring_flood_path_loose_zero_diffs_and_valid_routes(world_300, monkeypatc
         m_merl._relink(c)
     nat_merl = ring.loose(m_merl)
     with monkeypatch.context() as mp:
-        mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+        _disable_native(mp)
         py_merl = ring.loose(m_merl)
     diffs = sum(a != b for a, b in zip(nat_merl._link, py_merl._link, strict=True))
     assert diffs == 0
@@ -971,7 +978,7 @@ def test_breach_cheapest_zero_diffs_single_multi_and_fire(monkeypatch):
     for falls in (None, falls_list, falls_arr):
         b_nat = breach.Breach(road, (155, 200), [(199, 200), (201, 200)], keeps, {2}, falls=falls)
         with monkeypatch.context() as mp:
-            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            _disable_native(mp)
             b_py = breach.Breach(
                 road, (155, 200), [(199, 200), (201, 200)], keeps, {2}, falls=falls
             )
@@ -1012,7 +1019,7 @@ def test_breach_price_zero_diamond_and_wet_vs_dry_detour_parity(monkeypatch):
     b1 = _make_breach_obj(link1, s1, [n_wet, door1], [door1])
     nat1 = b1._cheapest(0.0)
     with monkeypatch.context() as mp:
-        mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+        _disable_native(mp)
         py1 = b1._cheapest(0.0)
     assert nat1 == py1 == [([n_wet, door1], None)]
 
@@ -1041,7 +1048,7 @@ def test_breach_price_zero_diamond_and_wet_vs_dry_detour_parity(monkeypatch):
         b2 = _make_breach_obj(link2, s2, [w_mid, door2], [door2])
         nat2 = b2._cheapest(0.3)
         with monkeypatch.context() as mp:
-            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            _disable_native(mp)
             py2 = b2._cheapest(0.3)
         assert nat2 == py2, f"breach mismatch for detour_half={detour_half}: {nat2} vs {py2}"
 
@@ -1150,7 +1157,7 @@ def test_python_bridge_buffer_validation_and_negative_most(world_300, monkeypatc
     for bad_most in (-5, 0, -math.inf):
         fast = sc.tree((145, 200), 5.0, most=bad_most)
         with monkeypatch.context() as mp:
-            mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+            _disable_native(mp)
             ref = sc.tree((145, 200), 5.0, most=bad_most)
         assert fast.done == ref.done
         assert fast.reached() == []
@@ -1308,7 +1315,7 @@ def test_graceful_fallback_when_disabled_or_missing_dll(world_300, monkeypatch):
     road, lines, hostile, kinds, lords, around, _ = world_300
     # 10a. SAMURAI_DISABLE_NATIVE=1
     with monkeypatch.context() as mp:
-        mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+        _disable_native(mp)
         assert _native.enabled() is False
         sc = cover.Scene(lines, hostile, kinds, lords, around, team={2})
         t = sc.tree((145, 200), 5.0, within=((160, 200), 20))
@@ -1318,6 +1325,8 @@ def test_graceful_fallback_when_disabled_or_missing_dll(world_300, monkeypatch):
 
     # 10b. Missing DLL simulation
     with monkeypatch.context() as mp:
+        mp.delenv("SAMURAI_REQUIRE_NATIVE", raising=False)
+        mp.delenv("SAMURAI_DISABLE_NATIVE", raising=False)
         mp.setattr(_native, "_LIB", None)
         mp.setattr(_native, "_LOAD_TRIED", True)
         assert _native.enabled() is False
@@ -1390,18 +1399,23 @@ def _bench_interleaved(fn_w1, fn_py, fn_nat, fn_raw, reps: int = 5, *, warmup: b
     t_nat: list[float] = []
     t_raw: list[float] = []
     saved = os.environ.get("SAMURAI_DISABLE_NATIVE")
+    saved_req = os.environ.get("SAMURAI_REQUIRE_NATIVE")
     try:
         for _ in range(reps):
             if fn_w1 is not None:
+                os.environ.pop("SAMURAI_REQUIRE_NATIVE", None)
                 os.environ["SAMURAI_DISABLE_NATIVE"] = "1"
                 t0 = time.perf_counter()
                 fn_w1()
                 t_w1.append((time.perf_counter() - t0) * 1000.0)
+            os.environ.pop("SAMURAI_REQUIRE_NATIVE", None)
             os.environ["SAMURAI_DISABLE_NATIVE"] = "1"
             t0 = time.perf_counter()
             fn_py()
             t_py.append((time.perf_counter() - t0) * 1000.0)
             os.environ["SAMURAI_DISABLE_NATIVE"] = "0"
+            if saved_req is not None:
+                os.environ["SAMURAI_REQUIRE_NATIVE"] = saved_req
             t0 = time.perf_counter()
             fn_nat()
             t_nat.append((time.perf_counter() - t0) * 1000.0)
@@ -1414,6 +1428,10 @@ def _bench_interleaved(fn_w1, fn_py, fn_nat, fn_raw, reps: int = 5, *, warmup: b
             os.environ.pop("SAMURAI_DISABLE_NATIVE", None)
         else:
             os.environ["SAMURAI_DISABLE_NATIVE"] = saved
+        if saved_req is None:
+            os.environ.pop("SAMURAI_REQUIRE_NATIVE", None)
+        else:
+            os.environ["SAMURAI_REQUIRE_NATIVE"] = saved_req
     return (
         statistics.median(t_w1) if t_w1 else None,
         statistics.median(t_py),
@@ -1864,24 +1882,31 @@ def run_ab_benchmarks(reps: int = 5, world=None, *, warmup: bool = False):
 
     # Pre-timing verification: assert Python, Rust RT, and Raw Kernel match on EVERY single row!
     saved_env = os.environ.get("SAMURAI_DISABLE_NATIVE")
+    saved_req = os.environ.get("SAMURAI_REQUIRE_NATIVE")
     try:
         for name, _fn_w1, fn_py, fn_nat, fn_raw in cases:
             if name.startswith("cover.Scene._see"):
                 sc.level[:] = bytes(cells_n)
+                os.environ.pop("SAMURAI_REQUIRE_NATIVE", None)
                 os.environ["SAMURAI_DISABLE_NATIVE"] = "1"
                 fn_py()
                 py_lvl = bytes(sc.level)
                 sc.level[:] = bytes(cells_n)
                 os.environ["SAMURAI_DISABLE_NATIVE"] = "0"
+                if saved_req is not None:
+                    os.environ["SAMURAI_REQUIRE_NATIVE"] = saved_req
                 fn_nat()
                 nat_lvl = bytes(sc.level)
                 lvl_buf[:] = bytes(cells_n)
                 assert fn_raw() == 0
                 assert py_lvl == nat_lvl == bytes(lvl_buf), f"bench mismatch in {name}"
             else:
+                os.environ.pop("SAMURAI_REQUIRE_NATIVE", None)
                 os.environ["SAMURAI_DISABLE_NATIVE"] = "1"
                 py_res = fn_py()
                 os.environ["SAMURAI_DISABLE_NATIVE"] = "0"
+                if saved_req is not None:
+                    os.environ["SAMURAI_REQUIRE_NATIVE"] = saved_req
                 nat_res = fn_nat()
                 raw_rc = fn_raw()
                 if name.startswith("cover.Lines._sweep"):
@@ -1923,6 +1948,7 @@ def run_ab_benchmarks(reps: int = 5, world=None, *, warmup: bool = False):
                     raw_path = list(rp_out[:raw_rc])
                     # Verify FULL raw path (start cell, every land/water step, goal cell) against
                     # Python Breach._cheapest reference path AND moats!
+                    os.environ.pop("SAMURAI_REQUIRE_NATIVE", None)
                     os.environ["SAMURAI_DISABLE_NATIVE"] = "1"
                     doors_b = [ways.tile_of(c) for c in b_obj.doors]
 
@@ -1955,6 +1981,8 @@ def run_ab_benchmarks(reps: int = 5, world=None, *, warmup: bool = False):
                     met_b = [(tree_b.cost(d), d) for d in doors_b if tree_b.cost(d) is not None]
                     py_path = list(map(ways.cell, tree_b.way(min(met_b)[1]))) if met_b else []
                     os.environ["SAMURAI_DISABLE_NATIVE"] = "0"
+                    if saved_req is not None:
+                        os.environ["SAMURAI_REQUIRE_NATIVE"] = saved_req
                     assert raw_path == py_path, name
                     raw_moats, water = [], []
                     for c in [*raw_path, None]:
@@ -1971,6 +1999,10 @@ def run_ab_benchmarks(reps: int = 5, world=None, *, warmup: bool = False):
             os.environ.pop("SAMURAI_DISABLE_NATIVE", None)
         else:
             os.environ["SAMURAI_DISABLE_NATIVE"] = saved_env
+        if saved_req is None:
+            os.environ.pop("SAMURAI_REQUIRE_NATIVE", None)
+        else:
+            os.environ["SAMURAI_REQUIRE_NATIVE"] = saved_req
 
     rows = []
     for name, fn_w1, fn_py, fn_nat, fn_raw in cases:
@@ -1988,10 +2020,14 @@ def run_ab_benchmarks(reps: int = 5, world=None, *, warmup: bool = False):
         return aims.gatherings(sc, [t], e2e_lord, end=e2e_goal)
 
     saved_env = os.environ.get("SAMURAI_DISABLE_NATIVE")
+    saved_req = os.environ.get("SAMURAI_REQUIRE_NATIVE")
     try:
+        os.environ.pop("SAMURAI_REQUIRE_NATIVE", None)
         os.environ["SAMURAI_DISABLE_NATIVE"] = "1"
         g_py = _run_gatherings()
         os.environ["SAMURAI_DISABLE_NATIVE"] = "0"
+        if saved_req is not None:
+            os.environ["SAMURAI_REQUIRE_NATIVE"] = saved_req
         g_nat = _run_gatherings()
         assert g_py == g_nat, "end-to-end aims.gatherings mismatch"
     finally:
@@ -1999,6 +2035,10 @@ def run_ab_benchmarks(reps: int = 5, world=None, *, warmup: bool = False):
             os.environ.pop("SAMURAI_DISABLE_NATIVE", None)
         else:
             os.environ["SAMURAI_DISABLE_NATIVE"] = saved_env
+        if saved_req is None:
+            os.environ.pop("SAMURAI_REQUIRE_NATIVE", None)
+        else:
+            os.environ["SAMURAI_REQUIRE_NATIVE"] = saved_req
 
     g_w1, g_py_ms, g_nat_ms, g_raw_ms = _bench_interleaved(
         None, _run_gatherings, _run_gatherings, None, reps=reps, warmup=warmup

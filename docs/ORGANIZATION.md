@@ -25,6 +25,7 @@ connector fix is implied by moving a file.
 | `src/selfaware/baukasten/` | Module map, line-ups, plug slots, recruiting gate and shared tools such as dodging and formations; plan in `docs/plans/Plan_Baukasten.md` |
 | `configs/aufstellungen/` | Versioned line-ups: `aufstellung=<name>` sets the switches and module versions of a match |
 | `crates/samurai-kern/` | Existing B-115 Rust DLL, C ABI exports and explicit 32-bit Windows build |
+| `tools/creator.py` | Offline custom AI authoring CLI (`scaffold`, `validate`, `compile`, `simulate-switches`, `diff`, `package`); guide in [docs/CREATOR.md](CREATOR.md) |
 | `tools/windows/` | PowerShell window/process helpers |
 | `tools/research/` | AIV decoder client and Ghidra extraction script |
 | `bridge/snapshots/` | Three original dated Lua snapshots; the complete external module is still missing |

@@ -702,6 +702,7 @@ def test_p08_kern_requires_explicit_opt_in_exact_v181_full_abi_and_blocks_test_e
 def test_p09_verify_install_fail_closed_on_active_drift_and_structured_fallback_findings(tmp_path):
     from tests.test_ucp_series_and_league import _make_synthetic_install
 
+    canon_init = (LOGIK_LUA.parent / "init.lua").read_bytes()
     canon_logik = LOGIK_LUA.read_bytes()
     canon_eye = EYE_LUA.read_bytes()
 
@@ -711,6 +712,7 @@ def test_p09_verify_install_fail_closed_on_active_drift_and_structured_fallback_
     (clean_dir / "ucp" / "villagestudio" / "logik.lua").write_bytes(canon_logik)
     (clean_dir / "ucp" / "villagestudio" / "eye.lua").write_bytes(canon_eye)
     (clean_dir / "ucp" / "modules" / "villagestudio-0.1.0").mkdir(parents=True, exist_ok=True)
+    (clean_dir / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua").write_bytes(canon_init)
     (clean_dir / "ucp" / "modules" / "villagestudio-0.1.0" / "logik.lua").write_bytes(canon_logik)
     (clean_dir / "ucp" / "modules" / "villagestudio-0.1.0" / "eye.lua").write_bytes(canon_eye)
 
@@ -731,6 +733,8 @@ def test_p09_verify_install_fail_closed_on_active_drift_and_structured_fallback_
     # -> MUST surface ready=False AND fail closed under competitive_league=True!
     drift_dir = tmp_path / "active_drift"
     _make_synthetic_install(drift_dir, balance_mode="ascension")
+    (drift_dir / "ucp" / "modules" / "villagestudio-0.1.0").mkdir(parents=True, exist_ok=True)
+    (drift_dir / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua").write_bytes(canon_init)
     (drift_dir / "ucp" / "villagestudio" / "logik.lua").write_bytes(
         canon_logik + b"\n-- local drifted active copy\n"
     )
@@ -760,6 +764,8 @@ def test_p09_verify_install_fail_closed_on_active_drift_and_structured_fallback_
     # Case 3: Active protocol-version drift -> status="active_protocol_drift", fail-closed
     proto_dir = tmp_path / "proto_drift"
     _make_synthetic_install(proto_dir, balance_mode="ascension")
+    (proto_dir / "ucp" / "modules" / "villagestudio-0.1.0").mkdir(parents=True, exist_ok=True)
+    (proto_dir / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua").write_bytes(canon_init)
     (proto_dir / "ucp" / "villagestudio" / "logik.lua").write_bytes(canon_logik)
     (proto_dir / "ucp" / "villagestudio" / "eye.lua").write_text(
         "-- protocol-version: 0.9\nlocal s = '{\"game_over\":0}'\n",
@@ -780,6 +786,7 @@ def test_p09_verify_install_fail_closed_on_active_drift_and_structured_fallback_
     (fb_dir / "ucp" / "villagestudio" / "logik.lua").write_bytes(canon_logik)
     (fb_dir / "ucp" / "villagestudio" / "eye.lua").write_bytes(canon_eye)
     (fb_dir / "ucp" / "modules" / "villagestudio-0.1.0").mkdir(parents=True, exist_ok=True)
+    (fb_dir / "ucp" / "modules" / "villagestudio-0.1.0" / "init.lua").write_bytes(canon_init)
     (fb_dir / "ucp" / "modules" / "villagestudio-0.1.0" / "logik.lua").write_text(
         "-- stale fallback copy\n", encoding="utf-8"
     )
@@ -860,7 +867,8 @@ def test_opus9_creator_validate_dead_knob_detector_text_json_and_strict(tmp_path
     valid packs' exit code unless `--strict` is set."""
     packs = load_all_personalities()
 
-    # 1. Sovereign has enclose_perimeter_max_tiles=80 (shadowed) + payback masked by horizon
+    # 1. Sovereign has enclose_perimeter_max_tiles=80 (shadowed), payback masked by horizon,
+    #    AND inherited telemetry-only `economy.relocate_stockpile=True` (honestly flagged!)
     sov_path = REPO / "ai" / "personalities" / "sovereign" / "ai.json"
     capsys.readouterr()
     assert creator.main(["validate", str(sov_path), "--json"]) == 0
@@ -870,6 +878,8 @@ def test_opus9_creator_validate_dead_knob_detector_text_json_and_strict(tmp_path
     codes = {d["code"] for d in sov_val["dead_knobs"]}
     assert "castle.enclose_perimeter_max_tiles" in knobs
     assert "enclose_perimeter_shadowed" in codes
+    assert "economy.relocate_stockpile" in knobs
+    assert "unimplemented_runtime_knob" in codes
 
     # Text output prints PASS + WARNING dead-knob lines, exit 0
     capsys.readouterr()
@@ -904,12 +914,14 @@ def test_opus9_creator_validate_dead_knob_detector_text_json_and_strict(tmp_path
     assert "payback_below_realistic_floor" in bad_codes
     assert "ability_disabled_knob" in bad_codes
 
-    # 3. Clean pack with zero dead knobs passes BOTH default AND `--strict`!
+    # 3. Clean pack with zero dead knobs (including disabling inherited telemetry-only
+    #    `relocate_stockpile`) passes BOTH default AND `--strict`!
     clean = copy.deepcopy(packs["sovereign"].to_dict())
     clean["id"] = "clean_knobs_pack"
     clean["lobby_slot"] = "caliph"
     clean["economy"]["growth_horizon_ticks"] = 16000
     clean["economy"]["payback_max_months"] = 16
+    clean["economy"]["relocate_stockpile"] = False
     clean["military"]["spare_peasant_raid_floor"] = 14
     clean["military"]["lord_sortie_min_hp_frac"] = 0.60
     clean["castle"]["enclose_perimeter_max_tiles"] = 220

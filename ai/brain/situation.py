@@ -203,6 +203,55 @@ ECONOMY_BUILDINGS = frozenset(
         18,  # brewery
     }
 )
+# Hidden trap building types (OpenSHC BuildingType.hpp, FAIRNESS.md F12):
+# enemy killing pits (67) and pitch ditches (68) are invisible and MUST NEVER
+# count as visible presence or visible buildings for a foreign seat.
+HIDDEN_TRAP_BUILDINGS = frozenset({_FACTS.KILLING_PIT, _FACTS.PITCH_DITCH})
+
+
+def seat_has_fair_presence(
+    slot,
+    player_row=None,
+    *,
+    keeps=None,
+    visible_unit_slots=(),
+    buildings_by_owner=None,
+    is_ally=False,
+    fairness_profile="fair_human_strict",
+):
+    """Determine whether a foreign seat slot is occupied using ONLY fair observable evidence.
+
+    Grounded in `docs/FAIRNESS.md` (R3, F4, F12): NEVER reads foreign `population` or
+    `housing` (nor foreign gold, goods, taxes, rations, popularity, or hidden enemy traps).
+    Uses strictly publicly observable occupancy signals:
+    - a standing visible keep (`slot in keeps`),
+    - living visible units (`slot in visible_unit_slots`),
+    - visible non-trap buildings (or any allied building when `is_ally=True`), or
+    - public lobby/slot metadata (`current_ai > 0`, `ai_type > 0`, `kind == "human"`, `alive`).
+    """
+    _ = fairness_profile  # reserved for future profile hooks; never relaxes hidden-state ban
+    if keeps and slot in keeps:
+        return True
+    if visible_unit_slots and slot in visible_unit_slots:
+        return True
+    if buildings_by_owner:
+        b_map = buildings_by_owner.get(slot)
+        if b_map:
+            if is_ally:
+                if any(cnt > 0 for cnt in b_map.values()):
+                    return True
+            elif any(cnt > 0 and bt not in HIDDEN_TRAP_BUILDINGS for bt, cnt in b_map.items()):
+                return True
+    if isinstance(player_row, dict):
+        if int(player_row.get("current_ai", 0) or 0) > 0:
+            return True
+        if int(player_row.get("ai_type", 0) or 0) > 0:
+            return True
+        if str(player_row.get("kind", "")).strip().lower() == "human":
+            return True
+        if bool(player_row.get("alive", False)):
+            return True
+    return False
 
 
 def spot(unit):

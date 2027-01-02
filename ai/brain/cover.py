@@ -167,7 +167,11 @@ HIS_EYES = 68  # source: ai/brain/situation.py THREAT_RADIUS, and 28 tiles more 
 NEAR = 35  # source: own choice SAI 26.12.2026 - so many tiles around her men and his keep she looks who shoots there
 VIEWS = 8  # source: own choice SAI 26.12.2026 - so many shooters who have moved are looked at anew at one picture: 12 ms each
 # (linie_vergleich.py). Of the others she goes by what they had a free line to from where they stood before
+NEW_VIEWS = 8  # Astra P1 #6: per-look refresh budget for never-seen-before shooters so 192 fresh archers converge smoothly instead of bursting
 KEPT = 400  # source: own choice SAI 26.12.2026 - so many views are kept, for shooters who go back to their posts
+SEAT_VIEWS_MAX = (
+    8  # max concurrent observer seats whose active views are pinned against cross-seat eviction
+)
 FREE_MAX = 16384  # cap for Lines.free LRU cache
 GROUNDS_MAX = 8  # LRU capacity for Lines.grounds (prevents alternating-seat thrashing)
 FANS_MAX = 32  # LRU capacity for Lines.fans (bounded across modded live shooter ranges)
@@ -195,22 +199,35 @@ def _reverse_link(link):
     return bytearray(acc.to_bytes(CELLS, "little"))
 
 
+@functools.lru_cache(maxsize=64)
+def _fan_cached(reach):
+    """Cached exact O(R^2) perimeter generator for `fan(reach)` (identical order to O(R^3) scan)."""
+    number, found = {(0, 0): 0}, []
+    r_sq = reach * reach
+    for ring in range(1, reach + 1):
+        side = range(-ring, ring + 1)
+        ring_m1 = ring - 1
+        # Exact same (x, y) lexicographic order as `for x in side for y in side if max(|x|,|y|)==ring`
+        pts = [(-ring, y) for y in side]
+        for x in range(-ring + 1, ring):
+            pts.append((x, -ring))
+            pts.append((x, ring))
+        pts.extend((ring, y) for y in side)
+        for x, y in pts:
+            if x * x + y * y > r_sq:
+                continue
+            bx = int(abs(x) * ring_m1 / ring + 0.5) * (1 if x > 0 else -1)
+            by = int(abs(y) * ring_m1 / ring + 0.5) * (1 if y > 0 else -1)
+            back = (1 if x > 0 else -1) if abs(y) <= abs(x) else WIDE * (1 if y > 0 else -1)
+            number[x, y] = len(found) + 1
+            found.append((x, y, number[bx, by], back, ring))
+    return tuple(found)
+
+
 def fan(reach):
     """All tiles within `reach` of a shooter, ring by ring: (x and y from him, the number in this list of the tile before it on
     the line, the step back towards him, its ring)."""
-    number, found = {(0, 0): 0}, []
-    for ring in range(1, reach + 1):
-        side = range(-ring, ring + 1)
-        for x, y in [(x, y) for x in side for y in side if max(abs(x), abs(y)) == ring]:
-            if x * x + y * y > reach * reach:
-                continue
-            before = tuple(
-                int(abs(at) * (ring - 1) / ring + 0.5) * (1 if at > 0 else -1) for at in (x, y)
-            )
-            back = (1 if x > 0 else -1) if abs(y) <= abs(x) else WIDE * (1 if y > 0 else -1)
-            number[x, y] = len(found) + 1
-            found.append((x, y, number[before], back, ring))
-    return found
+    return _fan_cached(reach)
 
 
 class Lines:
@@ -225,6 +242,10 @@ class Lines:
         self.views = {}
         self.old = set()  # the views from before a house came or went within their reach
         self.aims = {}  # one of her places -> Aim
+        self._seat_views = (
+            OrderedDict()
+        )  # place -> tuple of active view keys (prevents multi-seat eviction thrash)
+        self._view_sets = {}  # view -> frozenset(cells), built lazily only for sparse bitmask lookups
         self.grounds = OrderedDict()  # (tile, how far around it) -> ground()
         self.free = (
             OrderedDict()
@@ -340,16 +361,49 @@ class Lines:
             self.views[view] = swept if isinstance(swept, array) else array("i", swept)
             self.old.discard(view)
             self.split.pop(view, None)
+            self._view_sets.pop(view, None)
         return self.views[view]
 
-    def keep(self, needed):
-        """A picture goes by these views: they all stay, and of the others the last ones, KEPT in all."""
+    def _cell_set(self, cells):
+        """Lazily cache a `frozenset` for a view's `cells` array when sparse bitmask lookup runs."""
+        key = id(cells)
+        found = self._view_sets.get(key)
+        if found is None or found[0] is not cells:
+            fs = frozenset(cells)
+            self._view_sets[key] = (cells, fs)
+            return fs
+        return found[1]
+
+    def keep(self, needed, *, place=None):
+        """A picture goes by these views: they all stay, and of the others the last ones, KEPT in all.
+
+        When `place` is given (multi-seat matches), active views of concurrent seats are pinned
+        separately so alternating seats do NOT evict each other's static terrain LOS geometry
+        (while keeping observer-specific shooter lists strictly isolated in `self.aims[place]`).
+        """
         for view in needed:
-            self.views[view] = self.views.pop(view)
-        for view in list(self.views)[: max(0, len(self.views) - max(KEPT, len(needed)))]:
-            del self.views[view]
-            self.old.discard(view)
-            self.split.pop(view, None)
+            if view in self.views:
+                self.views[view] = self.views.pop(view)
+        if place is not None:
+            self._seat_views[place] = tuple(needed)
+            self._seat_views.move_to_end(place)
+            while len(self._seat_views) > SEAT_VIEWS_MAX:
+                self._seat_views.popitem(last=False)
+            pinned = {
+                v for seat_vs in self._seat_views.values() for v in seat_vs if v in self.views
+            }
+            for view in pinned:
+                self.views[view] = self.views.pop(view)
+            cap = max(KEPT * max(1, len(self._seat_views)), len(pinned))
+        else:
+            cap = max(KEPT, len(needed))
+        excess = len(self.views) - cap
+        if excess > 0:
+            for view in list(self.views)[:excess]:
+                arr = self.views.pop(view)
+                self.old.discard(view)
+                self.split.pop(view, None)
+                self._view_sets.pop(id(arr), None)
 
     def rings(self, view, ends):
         """The cells of a view by their distance from the shooter: one list for each of `ends`, those nearer than so many
@@ -472,14 +526,157 @@ class Lines:
         return True
 
 
+class _WhoSnapshot:
+    """Immutable lazy snapshot of `Aim.who` for `Plain` (zero eager 163k big-int allocation)."""
+
+    __slots__ = ("_entries", "_shot_count", "_overrides", "_lines", "_dense", "_sparse_reads")
+
+    def __init__(self, entries, shot_count, overrides, lines=None, dense=None):
+        self._entries = entries  # tuple of (bit, cells, cell_set_or_None)
+        self._shot_count = shot_count  # array('i') copy
+        self._overrides = overrides  # dict copy
+        self._lines = lines
+        self._dense = dense
+        self._sparse_reads = 0
+
+    def _materialize(self):
+        dense = [0] * CELLS
+        for bit, cells in self._entries:
+            mark = 1 << bit
+            for cell in cells:
+                dense[cell] |= mark
+        for cell, val in self._overrides.items():
+            dense[cell] = val
+        self._dense = dense
+        return dense
+
+    def __len__(self):
+        return CELLS
+
+    def __getitem__(self, cell):
+        if cell in self._overrides:
+            return self._overrides[cell]
+        if self._dense is not None:
+            return self._dense[cell]
+        if self._shot_count[cell] == 0:
+            return 0
+        self._sparse_reads += 1
+        if self._sparse_reads > 64:
+            return self._materialize()[cell]
+        mask = 0
+        lines = self._lines
+        for bit, cells in self._entries:
+            if lines is not None:
+                if cell in lines._cell_set(cells):
+                    mask |= 1 << bit
+            elif cell in cells:
+                mask |= 1 << bit
+        return mask
+
+    def __iter__(self):
+        if self._dense is not None:
+            return iter(self._dense)
+        if not self._entries and not self._overrides:
+            return iter(bytes(CELLS))
+        return iter(self._materialize())
+
+
+class _AimWho:
+    """Lazy-materialized bitmask view over `Aim.bits` backed by native `_shot_count`.
+
+    Eliminates the O(N_shooters * 9000) per-cell Python big-int `|=` / `&=` loop in `Aim.set()`
+    (which took ~184 ms for 192 archers!) while preserving 100% exact bitmask semantics,
+    object identity (`after.who is first.who`), indexing, iteration, and manual item overrides.
+    """
+
+    __slots__ = ("_aim", "_dense", "_overrides", "_sparse_reads", "_local_sets")
+
+    def __init__(self, aim):
+        self._aim = aim
+        self._dense = None
+        self._overrides = {}
+        self._sparse_reads = 0
+        self._local_sets = {}
+
+    def _invalidate(self):
+        self._dense = None
+        self._overrides.clear()
+        self._sparse_reads = 0
+        self._local_sets.clear()
+
+    def _cell_set(self, cells):
+        lines = self._aim._lines
+        if lines is not None:
+            return lines._cell_set(cells)
+        key = id(cells)
+        found = self._local_sets.get(key)
+        if found is None or found[0] is not cells:
+            fs = frozenset(cells)
+            self._local_sets[key] = (cells, fs)
+            return fs
+        return found[1]
+
+    def _materialize(self):
+        dense = [0] * CELLS
+        for entry in self._aim.bits.values():
+            mark = 1 << entry[0]
+            for cell in entry[1]:
+                dense[cell] |= mark
+        for cell, val in self._overrides.items():
+            dense[cell] = val
+        self._dense = dense
+        return dense
+
+    def snapshot(self):
+        """Return an immutable snapshot isolated from subsequent `Aim` updates or mutations."""
+        if self._dense is not None:
+            return _WhoSnapshot(
+                (), self._aim._shot_count[:], {}, self._aim._lines, list(self._dense)
+            )
+        entries = tuple((entry[0], entry[1]) for entry in self._aim.bits.values())
+        return _WhoSnapshot(
+            entries, array("i", self._aim._shot_count), dict(self._overrides), self._aim._lines
+        )
+
+    def __len__(self):
+        return CELLS
+
+    def __getitem__(self, cell):
+        if cell in self._overrides:
+            return self._overrides[cell]
+        if self._dense is not None:
+            return self._dense[cell]
+        if self._aim._shot_count[cell] == 0:
+            return 0
+        self._sparse_reads += 1
+        if self._sparse_reads > 64:
+            return self._materialize()[cell]
+        mask = 0
+        for entry in self._aim.bits.values():
+            if cell in self._cell_set(entry[1]):
+                mask |= 1 << entry[0]
+        return mask
+
+    def __setitem__(self, cell, value):
+        self._overrides[cell] = value
+        if self._dense is not None:
+            self._dense[cell] = value
+        self._aim._who_mutated = True
+
+    def __iter__(self):
+        if self._dense is not None:
+            return iter(self._dense)
+        if not self._aim.bits and not self._overrides:
+            return iter(bytes(CELLS))
+        return iter(self._materialize())
+
+
 class Aim:
     """Which shooters have a free line to which cell, for one of her places: kept from one picture to the next, for most of them
     stand where they stood."""
 
-    def __init__(self, *, reach=None, fight=None, rules=None):
-        self.who = [
-            0
-        ] * CELLS  # for each cell the shooters who have a free line to it, one bit for each
+    def __init__(self, *, reach=None, fight=None, rules=None, lines=None):
+        self._lines = lines
         self.bits = {}  # shooter -> (his bit, the cells of his view, his kind, his tenths or None)
         self.free = []  # the bits nobody has any more
         self.takes = {
@@ -488,9 +685,12 @@ class Aim:
         self.last = {}  # shooter -> (the cell he was on at the last picture, the view she went by)
         self.reach = _resolve_reach(reach=reach, fight=fight, rules=rules)
         self._takes_tenths = array("i", bytes(4 * CELLS))
+        self._shot_count = array("i", bytes(4 * CELLS))
         self._takes_exact = True
         self._takes_snap = dict(TAKES)
+        self._who_mutated = False
         self._rev = 0
+        self.who = _AimWho(self)
 
     @staticmethod
     def _tenths(kind):
@@ -507,39 +707,57 @@ class Aim:
         tt = self._takes_tenths
         use_native_tt = _native is not None and _native.enabled()
         exact = True
+        batch_t10 = {}  # id(cells) -> [cells, delta_t10]
         for nr, entry in list(self.bits.items()):
             bit, cells, kind = entry[0], entry[1], entry[2]
             old_t10 = entry[3] if len(entry) >= 4 else None
             new_t10 = self._tenths(kind)
             if old_t10 != new_t10:
                 delta = (new_t10 or 0) - (old_t10 or 0)
-                if delta and not (use_native_tt and _native.aim_add_tenths(tt, cells, delta)):
-                    for cell in cells:
-                        tt[cell] += delta
+                if delta:
+                    cid = id(cells)
+                    rec = batch_t10.get(cid)
+                    if rec is None:
+                        batch_t10[cid] = [cells, delta]
+                    else:
+                        rec[1] += delta
                 self.bits[nr] = bit, cells, kind, new_t10
             if new_t10 is None:
                 exact = False
+        for cells, delta in batch_t10.values():
+            if delta and not (use_native_tt and _native.aim_add_tenths(tt, cells, delta)):
+                for cell in cells:
+                    tt[cell] += delta
         self._takes_exact = exact
         self._rev += 1
 
     def set(self, now):
-        """These are the shooters now: {unit: (the cells he has a free line to, his kind)}."""
+        """These are the shooters now: {unit: (the cells he has a free line to, his kind)}.
+
+        Batches updates per unique view `cells` array and applies native `_native.aim_add_tenths`
+        to both `_takes_tenths` and `_shot_count`, avoiding O(N * 9000) Python big-int bitset
+        loops while preserving exact bitmask semantics via lazy `_AimWho`.
+        """
         self._sync_takes()
-        who = self.who
         tt = self._takes_tenths
+        sc = self._shot_count
         use_native_tt = _native is not None and _native.enabled()
         gone = [nr for nr, entry in self.bits.items() if now.get(nr) != (entry[1], entry[2])]
+        # Batch delta_t10 and delta_count per unique `cells` object (handles stacked shooters in 1 pass!)
+        batch = {}  # id(cells) -> [cells, delta_t10, delta_count]
         for nr in gone:
             entry = self.bits.pop(nr)
             bit, cells = entry[0], entry[1]
             t10 = entry[3] if len(entry) >= 4 else None
             self.free.append(bit)
-            keep = ~(1 << bit)
-            for cell in cells:
-                who[cell] &= keep
-            if t10 is not None and not (use_native_tt and _native.aim_add_tenths(tt, cells, -t10)):
-                for cell in cells:
-                    tt[cell] -= t10
+            cid = id(cells)
+            rec = batch.get(cid)
+            dt = -t10 if t10 is not None else 0
+            if rec is None:
+                batch[cid] = [cells, dt, -1]
+            else:
+                rec[1] += dt
+                rec[2] -= 1
         added = False
         for nr, (cells, kind) in now.items():
             if nr not in self.bits:
@@ -547,20 +765,37 @@ class Aim:
                 bit = self.free.pop() if self.free else len(self.bits)
                 t10 = self._tenths(kind)
                 self.bits[nr] = bit, cells, kind, t10
-                mark = 1 << bit
-                for cell in cells:
-                    who[cell] |= mark
-                if t10 is not None and not (
-                    use_native_tt and _native.aim_add_tenths(tt, cells, t10)
-                ):
+                cid = id(cells)
+                rec = batch.get(cid)
+                dt = t10 if t10 is not None else 0
+                if rec is None:
+                    batch[cid] = [cells, dt, 1]
+                else:
+                    rec[1] += dt
+                    rec[2] += 1
+        for cells, dt, dc in batch.values():
+            if dt:
+                if not (use_native_tt and _native.aim_add_tenths(tt, cells, dt)):
+                    if dc and not use_native_tt:
+                        for cell in cells:
+                            tt[cell] += dt
+                            sc[cell] += dc
+                        dc = 0
+                    else:
+                        for cell in cells:
+                            tt[cell] += dt
+            if dc:
+                if not (use_native_tt and _native.aim_add_tenths(sc, cells, dc)):
                     for cell in cells:
-                        tt[cell] += t10
+                        sc[cell] += dc
         self._takes_exact = all(
             len(entry) >= 4 and entry[3] is not None for entry in self.bits.values()
         )
         if gone:
             self.takes = {0: 0.0}  # their bits may stand for others now
         if gone or added:
+            self.who._invalidate()
+            self._who_mutated = False
             self._rev += 1
 
     def hits(self, who):
@@ -643,11 +878,15 @@ class Scene:
         reach=None,
         fight=None,
         rules=None,
+        new_views=None,
     ):
         """`place`: which of her places asks, so that what does not change is kept for it. `team`: the places on her side; the
         gates of all others are closed to her men (ways.gates), for they shut before anybody is through. `reach`/`fight`/`rules`:
-        optional live shooter range overrides (defaulting to Vanilla `REACH`)."""
+        optional live shooter range overrides (defaulting to Vanilla `REACH`). `new_views`: optional per-look fresh shooter
+        sweep cap (defaults to `NEW_VIEWS`)."""
         self.lines, self.map = lines, lines.map
+        self._place = place
+        self._new_views = new_views
         self.reach = _resolve_reach(reach=reach, fight=fight, rules=rules)
         self.gates = frozenset() if team is None else frozenset(self.map.gates(team))
         # how surely somebody there is seen: 0 not at all, else a place in SURELY
@@ -658,11 +897,13 @@ class Scene:
         if place is not None:
             aim = lines.aims.get(place)
             if aim is None:
-                aim = Aim()
+                aim = Aim(lines=lines)
                 lines.aims[place] = aim
+            else:
+                aim._lines = lines
             self.aim = aim
         else:
-            self.aim = Aim()
+            self.aim = Aim(lines=lines)
         self.aim.reach = self.reach
         self.who, self.hits = self.aim.who, self.aim.hits
         self.marked, self.taken = (
@@ -719,9 +960,12 @@ class Scene:
                     self.fights[cell] = self.fights.get(cell, 0) + takes
 
     def _aim(self, hostile, kinds, around):
-        """What every shooter has a free line to. Only VIEWS of those who have moved, or before whom a house came or went, are
-        looked at anew, the nearest first."""
+        """What every shooter has a free line to. Respects per-look refresh budgets (`VIEWS` for
+        moved/invalidated shooters and `NEW_VIEWS` for uncached fresh shooters, prioritized by
+        closest distance then highest threat DPS) so large archer packs converge smoothly without
+        single-tick spikes, while already-cached views are reused immediately at zero sweep cost."""
         lines, left, near, last = self.lines, VIEWS, {}, self.aim.last
+        new_left = NEW_VIEWS if self._new_views is None else self._new_views
         reach_map = self.reach
         for nr, tile in hostile.items():
             reach = reach_map.get(kinds.get(nr))
@@ -730,14 +974,20 @@ class Scene:
                 if far <= reach + NEAR:
                     near[nr] = far
         now, self.aim.last = {}, {}
-        for nr in sorted(near, key=lambda nr: (near[nr], nr)):
+        for nr in sorted(near, key=lambda nr: (near[nr], -TAKES.get(kinds[nr], 0.0), nr)):
             kind, cell = kinds[nr], ways.cell(hostile[nr])
             view, (stood, before) = (cell, reach_map[kind]), last.get(nr, (None, None))
             if before is not None and before[1] != view[1]:
                 before = None
             known = view in lines.views
             if not known and before not in lines.views:
-                lines.view(*view)
+                if new_left > 0:
+                    new_left -= 1
+                    lines.view(*view)
+                else:
+                    # Defer uncached fresh shooter to subsequent look rather than bursting all
+                    # fresh views in a single tick; deterministic ordering guarantees convergence.
+                    continue
             elif (not known or view in lines.old) and stood == cell and left > 0:
                 left -= 1
                 lines.view(*view)
@@ -746,7 +996,7 @@ class Scene:
             self.aim.last[nr] = cell, view
             self.shooters.append((nr, cell, kind))
             now[nr] = lines.views[view], kind
-        lines.keep(dict.fromkeys(view for _, view in self.aim.last.values()))
+        lines.keep(dict.fromkeys(view for _, view in self.aim.last.values()), place=self._place)
         self.aim.set(now)
 
     def harm(self, tile):
@@ -754,7 +1004,17 @@ class Scene:
         return self._harm(ways.cell(tile)) if ways.on_map(tile) else 0.0
 
     def _harm(self, cell):
-        hits = SURELY[self.level[cell]] * self.hits(self.who[cell])
+        seen = self.level[cell]
+        if seen:
+            aim = self.aim
+            if aim._takes_snap != TAKES:
+                aim._sync_takes()
+            if aim._takes_exact and not aim._who_mutated:
+                hits = SURELY[seen] * (aim._takes_tenths[cell] / 10.0)
+            else:
+                hits = SURELY[seen] * self.hits(self.who[cell])
+        else:
+            hits = 0.0
         return hits + self.fights.get(cell, 0.0) + self.heat.get(cell, 0.0)
 
     def strikes_at(self, tile):
@@ -773,11 +1033,16 @@ class Scene:
 
     def shot(self, tile):
         """Whether a shooter of theirs has a free line to it."""
-        return bool(self.who[ways.cell(tile)])
+        cell = ways.cell(tile)
+        if not self.aim._who_mutated:
+            return bool(self.aim._shot_count[cell])
+        return bool(self.who[cell])
 
     def covered(self, tile):
         """Whether an assassin can wait there: nobody sees him, and no shooter has a free line to him."""
         cell = ways.cell(tile)
+        if not self.aim._who_mutated:
+            return not self.level[cell] and not self.aim._shot_count[cell]
         return not self.level[cell] and not self.who[cell]
 
     def _far_off(self, cell):
@@ -984,16 +1249,57 @@ class Scene:
         `climbs`: over walls, too. The game leads her men so only when no way on foot leads to whom they attack."""
         level, who, fights, hits, others = self.level, self.who, self.fights, self.hits, ~drawn
         heat = self.heat
+        self.aim._sync_takes()
+        use_fast_tt = self.aim._takes_exact and not self.aim._who_mutated
+        if use_fast_tt:
+            tt = self.aim._takes_tenths
+            if drawn:
+                drawn_tt = array("i", bytes(4 * CELLS))
+                for entry in self.aim.bits.values():
+                    if drawn >> entry[0] & 1:
+                        t10 = entry[3] if len(entry) >= 4 else self.aim._tenths(entry[2])
+                        if t10 is None:
+                            use_fast_tt = False
+                            break
+                        if t10:
+                            for c in entry[1]:
+                                drawn_tt[c] += t10
+            else:
+                drawn_tt = None
 
-        def tick(cell):
-            harm, seen = fights.get(cell, 0.0), level[cell]
-            if cell in heat:
-                harm += men * heat[cell]
-            if seen:
-                shoot = who[cell]
-                take = hits(shoot & others) + share * hits(shoot & drawn)
-                harm += SURELY[seen] * take
-            return price + harm
+        if use_fast_tt and drawn_tt is None:
+
+            def tick(cell):
+                harm, seen = fights.get(cell, 0.0), level[cell]
+                if cell in heat:
+                    harm += men * heat[cell]
+                if seen:
+                    harm += SURELY[seen] * (tt[cell] / 10.0)
+                return price + harm
+
+        elif use_fast_tt:
+
+            def tick(cell):
+                harm, seen = fights.get(cell, 0.0), level[cell]
+                if cell in heat:
+                    harm += men * heat[cell]
+                if seen:
+                    dt = drawn_tt[cell]
+                    take = ((tt[cell] - dt) / 10.0) + share * (dt / 10.0)
+                    harm += SURELY[seen] * take
+                return price + harm
+
+        else:
+
+            def tick(cell):
+                harm, seen = fights.get(cell, 0.0), level[cell]
+                if cell in heat:
+                    harm += men * heat[cell]
+                if seen:
+                    shoot = who[cell]
+                    take = hits(shoot & others) + share * hits(shoot & drawn)
+                    harm += SURELY[seen] * take
+                return price + harm
 
         def step(cell):
             return PACE * tick(cell)
@@ -1005,8 +1311,12 @@ class Scene:
         start = self.map.footing(tuple(start), start, ASSASSIN)
         start_cell = ways.cell(start)
         spare = ROUND_IT * PACE * price
-        self.aim._sync_takes()
-        if _native is not None and _native.enabled() and self.aim._takes_exact:
+        if (
+            _native is not None
+            and _native.enabled()
+            and self.aim._takes_exact
+            and not self.aim._who_mutated
+        ):
             drawn_shooters = None
             native_ok = True
             if drawn:
@@ -1217,7 +1527,12 @@ class Scene:
                 break
             if not self.level[cell]:
                 is_far = self._far_off(cell)
-                if not self.who[cell] and cost <= near:
+                unshot = (
+                    not self.aim._shot_count[cell]
+                    if not self.aim._who_mutated
+                    else not self.who[cell]
+                )
+                if unshot and cost <= near:
                     if is_far:
                         return way_to(cell, before)
                     if behind is None:
@@ -1340,13 +1655,14 @@ class Scene:
             tree = grow(rev_link, {}, step, shut=shut, begun=begun)
         else:
             who, hits, fights, heat_map = self.who, self.hits, self.fights, self.heat
+            if self.aim._takes_exact and not self.aim._who_mutated:
+                tt = self.aim._takes_tenths
 
-            def step(cell):
-                return PACE * (
-                    price + hits(who[cell]) + fights.get(cell, 0.0) + heat_map.get(cell, 0.0)
-                )
+                def step(cell):
+                    return PACE * (
+                        price + (tt[cell] / 10.0) + fights.get(cell, 0.0) + heat_map.get(cell, 0.0)
+                    )
 
-            if self.aim._takes_exact:
                 free = bytearray(b"\x01") * CELLS
                 for entry in self.aim.bits.values():
                     for c in entry[1]:
@@ -1360,6 +1676,12 @@ class Scene:
                 begun = flood(rev_link, last, free, PACE * price, step, shut=shut)
                 tree = grow(rev_link, {}, step, shut=shut, begun=begun)
             else:
+
+                def step(cell):
+                    return PACE * (
+                        price + hits(who[cell]) + fights.get(cell, 0.0) + heat_map.get(cell, 0.0)
+                    )
+
                 tree = grow(rev_link, {last: 0.0}, step, shut=shut)
         return tree.costs, tree.before, tree.done
 
@@ -1517,7 +1839,14 @@ class SeenByAll:
     def at(self, cell):
         """The health he loses in a tick on this cell: every shooter counts who has a free line to it."""
         scene = self.scene
-        return scene.hits(scene.who[cell]) + scene.fights.get(cell, 0.0) + scene.heat.get(cell, 0.0)
+        aim = scene.aim
+        if aim._takes_snap != TAKES:
+            aim._sync_takes()
+        if aim._takes_exact and not aim._who_mutated:
+            shots_val = aim._takes_tenths[cell] / 10.0
+        else:
+            shots_val = scene.hits(scene.who[cell])
+        return shots_val + scene.fights.get(cell, 0.0) + scene.heat.get(cell, 0.0)
 
 
 def heat(ground):
@@ -1555,7 +1884,8 @@ class Plain:
         what stands around a tile besides, by the tiles from it: ((tiles, how many fall there in 1,000 ticks), ...)."""
         self.map, self.lines, self.gates = scene.map, scene.lines, scene.gates
         self.reach = scene.reach
-        self.who = list(scene.who)  # as it is now: at the next picture the scene's own changes
+        # Snapshot isolated from subsequent `scene.who` / `scene.aim` updates without eager 163k big-int copy.
+        self.who = scene.who.snapshot() if isinstance(scene.who, _AimWho) else list(scene.who)
         self.eyes = {}  # a shooter's bit -> (his tile, how he hits, by the square of the tiles to him)
         self._eye_reach = {}  # a shooter's bit -> active reach
         falls = self.falls = array(

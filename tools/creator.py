@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Standalone Strategy Authoring CLI (`strategy-author.v1` -> `ai-pack.v2`).
 
-Provides five offline subcommands for creating, validating, compiling, comparing,
-and testing declarative Stronghold Crusader AI personalities:
+Provides six offline subcommands for creating, validating, compiling, comparing,
+testing, and packaging declarative Stronghold Crusader AI personalities:
   - `scaffold`: generate a starter `strategy-author.v1` JSON from an archetype
   - `compile`: compile `strategy-author.v1` -> schema-validated `ai-pack.v2`
   - `validate`: strictly validate `strategy-author.v1` or `ai-pack.v2` + dead-knob audit
@@ -11,6 +11,7 @@ and testing declarative Stronghold Crusader AI personalities:
     Vanilla 1.41 vs Ascension 1.2.0 and 0k/2k/3k/10k start gold
   - `diff`: compare two packs' parameter deltas and behavioral switch differences
     across Vanilla 1.41 and Ascension 1.2.0
+  - `package`: build and validate a standalone UCP 3.0.8 personality plugin
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -25,8 +27,24 @@ from types import MappingProxyType
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+
+
+def _prioritize_repo_root() -> None:
+    """Keep `REPO_ROOT` at `sys.path[0]` so live repo modules always precede `site-packages`."""
+    repo_str = str(REPO_ROOT)
+    repo_norm = os.path.normcase(os.path.abspath(repo_str))
+    if (
+        not sys.path
+        or not sys.path[0]
+        or os.path.normcase(os.path.abspath(sys.path[0])) != repo_norm
+    ):
+        sys.path[:] = [
+            p for p in sys.path if not p or os.path.normcase(os.path.abspath(p)) != repo_norm
+        ]
+        sys.path.insert(0, repo_str)
+
+
+_prioritize_repo_root()
 
 from ai import corpus, facts  # noqa: E402
 from ai.corpus import openshc_physics as shc_physics  # noqa: E402
@@ -34,6 +52,7 @@ from ai.corpus import schema as corpus_schema  # noqa: E402
 from ai.mind.author import (  # noqa: E402
     AUTHOR_AXES,
     AUTHOR_SCHEMA_VERSION,
+    UNIMPLEMENTED_RUNTIME_KNOBS,
     AuthorSpec,
     AuthorValidationError,
     _slugify_pack_id,
@@ -43,6 +62,7 @@ from ai.mind.author import (  # noqa: E402
 from ai.mind.decision import (  # noqa: E402
     CAMPFIRE_CAPACITY,
     LORD_CRITICAL_HP_FRAC,
+    TELEMETRY_ONLY_FIELDS,
     DecisionContext,
     EngineBridgeConfig,
     MindEngine,
@@ -65,6 +85,39 @@ FREE_LOBBY_SLOTS: tuple[str, ...] = tuple(
 )
 DEFAULT_CUSTOM_LOBBY_SLOT: str = "caliph" if "caliph" in FREE_LOBBY_SLOTS else FREE_LOBBY_SLOTS[0]
 DEFAULT_FAIRNESS_PROFILE: str = "fair_human_strict"
+
+# Explicit single-source catalog of authoring/runtime knobs that are telemetry-only / unwired
+# in live `ai/run.py` execution. Exposed cleanly so both `creator validate` and Mind->Hand
+# contract tests share one honest inventory.
+TELEMETRY_ONLY_KNOBS: Mapping[str, str] = MappingProxyType(
+    {
+        "economy.relocate_stockpile": UNIMPLEMENTED_RUNTIME_KNOBS["economy.relocate_stockpile"],
+        "difficulty.lookahead_depth": UNIMPLEMENTED_RUNTIME_KNOBS["lookahead_depth"],
+        "lookahead_depth": UNIMPLEMENTED_RUNTIME_KNOBS["lookahead_depth"],
+    }
+)
+
+# MindEngine `DecisionBundle` outputs explicitly classified as telemetry/metadata-only
+# (not consumed as live Hand actuators in `ai/run.py`), unified directly with
+# `ai.mind.decision.TELEMETRY_ONLY_FIELDS` so both contract & creator audits stay in lockstep.
+_TELEMETRY_ONLY_MIND_OUTPUT_DESCRIPTIONS: dict[str, str] = {
+    f"{domain}_intent.params.{field_name}": (
+        f"Telemetry/diagnostic {domain} Mind output (audit/logging/creator only; not a Hand actuator)."
+    )
+    for domain, field_names in TELEMETRY_ONLY_FIELDS.items()
+    for field_name in field_names
+}
+_TELEMETRY_ONLY_MIND_OUTPUT_DESCRIPTIONS.update(
+    {
+        "economy_intent.params.relocate_stockpile": UNIMPLEMENTED_RUNTIME_KNOBS[
+            "economy.relocate_stockpile"
+        ],
+        "portfolio_intent.params.lookahead_depth": UNIMPLEMENTED_RUNTIME_KNOBS["lookahead_depth"],
+    }
+)
+TELEMETRY_ONLY_MIND_OUTPUTS: Mapping[str, str] = MappingProxyType(
+    _TELEMETRY_ONLY_MIND_OUTPUT_DESCRIPTIONS
+)
 
 # Exact Ascension 1.2.0 unit gold costs (`Ascension-AI-Balance-1.2.0/resources/balance/ascension_ai.json`),
 # used as offline fallback when the sibling plugin file is unavailable in standalone CI.
@@ -659,27 +712,39 @@ def detect_dead_knobs(
     *,
     rules: corpus_schema.LiveRuleset | None = None,
     raw_spec: Mapping[str, Any] | None = None,
-    engine_config: Mapping[str, Any] | None = None,
+    engine_config: EngineBridgeConfig | Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Inspect a validated `AIPackV2` for dead, shadowed, or contradictory behavioral knobs.
+    """Inspect a validated `AIPackV2` for dead, shadowed, contradictory, or telemetry-only knobs.
 
-    Returns structured findings (`knob`, `code`, `severity`, `value`, `reason`) without mutating
-    the pack. Intended as non-fatal authoring warnings in `creator validate` (fail-closed when
-    `--strict` is requested).
+    Flags telemetry-only/unwired runtime knobs (`economy.relocate_stockpile=True`,
+    `lookahead_depth`) whether inherited from a template, authored directly in `ai-pack.v2`,
+    or set as an explicit override. Returns structured findings (`knob`, `code`, `severity`,
+    `value`, `reason`) without mutating the pack.
     """
     active_rules = corpus.VANILLA if rules is None else rules
     findings: list[dict[str, Any]] = []
 
-    def _add(knob: str, code: str, value: Any, reason: str) -> None:
-        findings.append(
-            {
-                "knob": knob,
-                "code": code,
-                "severity": "warning",
-                "value": value,
-                "reason": reason,
-            }
-        )
+    def _add(
+        knob: str,
+        code: str,
+        value: Any,
+        reason: str,
+        *,
+        telemetry_only: bool = False,
+        source: str | None = None,
+    ) -> None:
+        item: dict[str, Any] = {
+            "knob": knob,
+            "code": code,
+            "severity": "warning",
+            "value": value,
+            "reason": reason,
+        }
+        if telemetry_only:
+            item["telemetry_only"] = True
+        if source is not None:
+            item["source"] = source
+        findings.append(item)
 
     # 1. Castle enclosure perimeter cap shadowed on real SHC castles
     perim_max = int(pack.castle.enclose_perimeter_max_tiles)
@@ -864,34 +929,44 @@ def detect_dead_knobs(
             "granary_ring_priority=0.0 permanently scores build_granary_ring at 0.0.",
         )
 
-    # 8. Explicitly configured unused/informational runtime knobs (Opus #4/#6)
-    if isinstance(raw_spec, Mapping):
-        overrides_map = raw_spec.get("overrides")
-        if isinstance(overrides_map, Mapping) and "economy.relocate_stockpile" in overrides_map:
-            _add(
-                "economy.relocate_stockpile",
-                "unused_runtime_knob",
-                overrides_map["economy.relocate_stockpile"],
-                (
-                    "overrides['economy.relocate_stockpile'] is currently only evaluated inside "
-                    "offline MindEngine opening gates (tick <= 400) and telemetry; live stockpile "
-                    "relocation in ai/run.py is driven by ground geometry."
-                ),
-            )
+    # 8. Telemetry-only / unwired runtime knobs — flagged whether inherited from a template,
+    #    set directly in `ai-pack.v2`, or passed as an explicit `strategy-author.v1` override.
+    if pack.economy.relocate_stockpile:
+        is_override = (
+            isinstance(raw_spec, Mapping)
+            and isinstance(raw_spec.get("overrides"), Mapping)
+            and "economy.relocate_stockpile" in raw_spec["overrides"]
+        )
+        source = "override" if is_override else "inherited"
+        _add(
+            "economy.relocate_stockpile",
+            "unimplemented_runtime_knob",
+            True,
+            (
+                f"economy.relocate_stockpile=True ({source}): "
+                f"{TELEMETRY_ONLY_KNOBS['economy.relocate_stockpile']}"
+            ),
+            telemetry_only=True,
+            source=source,
+        )
+
+    raw_ld: Any = None
     if isinstance(engine_config, Mapping):
         raw_ld = engine_config.get("lookahead_depth")
         if raw_ld is None and isinstance(engine_config.get("difficulty"), Mapping):
-            raw_ld = engine_config["difficulty"].get("lookaheadDepth")
-        if raw_ld is not None:
-            _add(
-                "difficulty.lookahead_depth",
-                "unused_runtime_knob",
-                raw_ld,
-                (
-                    f"lookahead_depth={raw_ld!r} is currently telemetry/metadata-only in MindEngine "
-                    "and does not change runtime tree-search depth."
-                ),
-            )
+            diff_map = engine_config["difficulty"]
+            raw_ld = diff_map.get("lookaheadDepth", diff_map.get("lookahead_depth"))
+    elif engine_config is not None:
+        raw_ld = getattr(engine_config, "lookahead_depth", None)
+    if raw_ld is not None:
+        _add(
+            "difficulty.lookahead_depth",
+            "unimplemented_runtime_knob",
+            raw_ld,
+            (f"lookahead_depth={raw_ld!r}: {TELEMETRY_ONLY_KNOBS['difficulty.lookahead_depth']}"),
+            telemetry_only=True,
+            source="engine_config",
+        )
 
     return findings
 
@@ -1928,7 +2003,34 @@ def _cmd_simulate_switches(args: argparse.Namespace) -> int:
     return 0
 
 
+def _ensure_live_repo_tools() -> None:
+    """Guarantee `tools.ucp_series.build_series` resolves from the live repo checkout,
+    never from a stale static copy in `site-packages`."""
+    _prioritize_repo_root()
+    live_tools_dir = str(REPO_ROOT / "tools")
+    live_tools_norm = os.path.normcase(os.path.abspath(live_tools_dir))
+    expected_bs = os.path.normcase(
+        os.path.abspath(str(REPO_ROOT / "tools" / "ucp_series" / "build_series.py"))
+    )
+    existing_bs = sys.modules.get("tools.ucp_series.build_series")
+    if existing_bs is not None:
+        bs_file = getattr(existing_bs, "__file__", None) or ""
+        if bs_file and os.path.normcase(os.path.abspath(bs_file)) != expected_bs:
+            for mod_name in list(sys.modules):
+                if mod_name == "tools.ucp_series" or mod_name.startswith("tools.ucp_series."):
+                    sys.modules.pop(mod_name, None)
+    tools_mod = sys.modules.get("tools")
+    if tools_mod is not None and hasattr(tools_mod, "__path__"):
+        paths = list(tools_mod.__path__)
+        if not paths or os.path.normcase(os.path.abspath(paths[0])) != live_tools_norm:
+            tools_mod.__path__ = [
+                live_tools_dir,
+                *(p for p in paths if os.path.normcase(os.path.abspath(p)) != live_tools_norm),
+            ]
+
+
 def _cmd_package(args: argparse.Namespace) -> int:
+    _ensure_live_repo_tools()
     from tools.ucp_series.build_series import (
         AUTHOR,
         DEFAULT_CUSTOM_OUTPUT_DIR,

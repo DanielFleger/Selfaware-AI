@@ -257,6 +257,8 @@ def _corpus():
 
 corpus = _corpus()
 _VANILLA_BALANCE_FP = corpus.balance_fingerprint(corpus.VANILLA)
+_VANILLA_PHYSICS_FP = corpus.physics_fingerprint(corpus.VANILLA)
+_VANILLA_CANONICAL_KEY = economy.canonical_prior_key(corpus.VANILLA)
 
 MATCHES = os.path.join(
     REPO, "data", "research", "matches"
@@ -432,6 +434,37 @@ _TENT_TO_ENGINE_UNIT = {
     corpus.schema.BT_CATAPULT: siege.facts.CATAPULT,
     corpus.schema.BT_TREBUCHET: siege.facts.TREBUCHET,
     corpus.schema.BT_BATTERINGRAM: siege.facts.BATTERING_RAM,
+    corpus.schema.BT_SHIELD: siege.facts.PORTABLE_SHIELD,
+}
+_SIEGE_TENT_SPECS = {
+    siege.facts.TREBUCHET: (
+        corpus.schema.BT_TREBUCHET,
+        siege.facts.M_MAPPER_TREBUCHET,
+        "BT_TREBUCHET",
+        "trebuchet_tent",
+        3,
+    ),
+    siege.facts.CATAPULT: (
+        corpus.schema.BT_CATAPULT,
+        siege.facts.M_MAPPER_CATAPULT,
+        "BT_CATAPULT",
+        "catapult_tent",
+        3,
+    ),
+    siege.facts.BATTERING_RAM: (
+        corpus.schema.BT_BATTERINGRAM,
+        siege.facts.M_MAPPER_BATTERING_RAM,
+        "BT_BATTERINGRAM",
+        "ram_tent",
+        3,
+    ),
+    siege.facts.PORTABLE_SHIELD: (
+        corpus.schema.BT_SHIELD,
+        siege.facts.M_MAPPER_PORTABLE_SHIELD,
+        "BT_SHIELD",
+        "shield_tent",
+        3,
+    ),
 }
 COMFORTS = (
     economy.INN,
@@ -931,10 +964,23 @@ class Player:
         match_uid=None,
         match_uid_file=None,
         frozen_prior=None,
+        physics_priors=None,
     ):
         self.aside = frozenset(aside)  # places that are nobody to her, whoever sits there (--aside)
         self.frozen = bool(frozen)
         self._frozen_prior = copy.deepcopy(frozen_prior) if frozen_prior is not None else None
+        self._explicit_known_arg = known is not None
+        self._use_physics_priors = (
+            bool(physics_priors)
+            if physics_priors is not None
+            else (
+                rules is not None
+                or profile is not None
+                or engine_config is not None
+                or yield_memory_path is not None
+                or frozen_prior is not None
+            )
+        )
         self.match_uid = match_uid
         self._match_uid_file = match_uid_file
         self._active_match_uid = match_uid
@@ -1034,17 +1080,8 @@ class Player:
             self._bind_mind_pack(
                 init_pack, init_policy, slot=slot, explicit=self._explicit_mind_pack
             )
-        if self.frozen and self._pinned_prior_matches(self._frozen_prior):
-            ym_data = self._frozen_prior.get("yield_memory")
-            if isinstance(ym_data, yield_memory.YieldMemory):
-                self.yield_mem = yield_memory.YieldMemory.from_dict(ym_data.to_dict())
-                self._yield_mem_base = self._snapshot_yield_mem(self.yield_mem)
-            elif hasattr(ym_data, "to_dict") and callable(ym_data.to_dict):
-                self.yield_mem = yield_memory.YieldMemory.from_dict(ym_data.to_dict())
-                self._yield_mem_base = self._snapshot_yield_mem(self.yield_mem)
-            elif isinstance(ym_data, dict):
-                self.yield_mem = yield_memory.YieldMemory.from_dict(ym_data)
-                self._yield_mem_base = self._snapshot_yield_mem(self.yield_mem)
+        if self.frozen:
+            self._apply_frozen_prior()
         self.snapshot_ticks = snapshot_ticks
         self.release = release or (lambda: None)
         self.lock = lock or (lambda tick, units, place: None)
@@ -1108,6 +1145,31 @@ class Player:
         payload = pack.to_dict() if hasattr(pack, "to_dict") else {"id": getattr(pack, "id", "")}
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         return hashlib.sha256(encoded).hexdigest()
+
+    def _apply_frozen_prior(self):
+        """Apply pinned immutable `self._frozen_prior` (`yield_memory`, `learnt`, `known`) when
+        `self.frozen` is True and fingerprints match `(balance_fingerprint, policy_fingerprint)`."""
+        if not self.frozen or not self._pinned_prior_matches(getattr(self, "_frozen_prior", None)):
+            return False
+        prior = self._frozen_prior
+        ym_data = prior.get("yield_memory")
+        if isinstance(ym_data, yield_memory.YieldMemory):
+            self.yield_mem = yield_memory.YieldMemory.from_dict(ym_data.to_dict())
+            self._yield_mem_base = self._snapshot_yield_mem(self.yield_mem)
+        elif hasattr(ym_data, "to_dict") and callable(ym_data.to_dict):
+            self.yield_mem = yield_memory.YieldMemory.from_dict(ym_data.to_dict())
+            self._yield_mem_base = self._snapshot_yield_mem(self.yield_mem)
+        elif isinstance(ym_data, dict):
+            self.yield_mem = yield_memory.YieldMemory.from_dict(ym_data)
+            self._yield_mem_base = self._snapshot_yield_mem(self.yield_mem)
+        if prior.get("learnt") is not None:
+            self.learnt = [float(x) for x in prior["learnt"]]
+            council = getattr(self, "council", None)
+            if council is not None and getattr(council, "strikes", None) is not None:
+                council.strikes.aims.learnt = self.learnt
+        if prior.get("known") is not None:
+            self.told_worth = {int(k): float(v) for k, v in (prior.get("known") or {}).items()}
+        return True
 
     def _pinned_prior_matches(self, prior):
         """True iff `prior` is an explicitly pinned immutable prior matching active
@@ -1188,16 +1250,41 @@ class Player:
         return self.game_key
 
     def _sync_types_for_rules(self):
-        """Register extended production & fear building codes present in `self.table` when rules diverge."""
+        """Register extended production, siege, & fear building codes present in `self.table` when rules diverge."""
         if not self._is_non_vanilla():
             return
-        for code in works.EXTENDED_WORKS:
+        for code in (*works.EXTENDED_WORKS, ENGINEERS_GUILD):
             if code in self.table:
                 self.types[code] = self.table[code]["laufzeit"]
         for bid in (*corpus.schema.BAD_FEAR_BUILDINGS, *corpus.schema.GOOD_FEAR_BUILDINGS):
             code = corpus.schema.BUILDING_CODE_BY_ID.get(bid)
             if code and code in self.table:
                 self.types[code] = self.table[code]["laufzeit"]
+
+    def _sync_opening_plan_buildings(self):
+        """Ensure buildings planned by `growth.opening_plan` (3k/10k Vanilla & Ascension) are
+        registered in `self.types` and have `self.price` / `self.cost` populated from live `rules`."""
+        plan = getattr(self, "opening_strategy", None)
+        if not isinstance(plan, dict):
+            return
+        if not self._is_non_vanilla() and int(getattr(self, "_opening_start_gold", 0) or 0) < 3000:
+            return
+        for step in plan.get("steps") or ():
+            code = step.get("code") if isinstance(step, dict) else None
+            if not code or code not in self.table:
+                continue
+            if code not in self.types and "laufzeit" in self.table[code]:
+                self.types[code] = self.table[code]["laufzeit"]
+            if self.price and growth.HUT in self.price and code not in self.price:
+                w, st, ir, pi, g = self.rules.building_cost(code)
+                self.price[code] = {
+                    "wood": int(w),
+                    "stone": int(st),
+                    "iron": int(ir),
+                    "pitch": int(pi),
+                    "gold": int(g),
+                }
+                self.cost[code] = int(w)
 
     def probe_balance(self, view):
         """Run one Tick-0 batched RAM probe to populate `self.rules` when `probe_rules` is enabled."""
@@ -1221,8 +1308,21 @@ class Player:
             return self.rules
         self._rules_probed = True
         if probed.capabilities.building_costs or probed.capabilities.trampoline_hooks:
+            was_non_vanilla = self._is_non_vanilla()
             self._set_rules(probed)
             self._sync_types_for_rules()
+            if self._is_non_vanilla() and not was_non_vanilla:
+                # Re-isolate priors & storm lessons when tick-0 probe discovers a modded balance
+                # (e.g. Ascension 1.2.0 running on Steam's 8,376,320-byte exe).
+                if not self.frozen:
+                    self.told_worth = told(PRIOR, self.game_key, rules=self.rules)
+                    if self.experience is not None:
+                        mod_learnt = lessons(
+                            self.experience, self.effective_game_key(), rules=self.rules
+                        )
+                        self.learnt[:] = mod_learnt
+                        if getattr(self, "council", None) is not None:
+                            self.council.strikes.aims.learnt = self.learnt
         return self.rules
 
     def watched(self, send):
@@ -1574,6 +1674,12 @@ class Player:
         # first one gone), the pieces of food and of every ware sold in the month that runs, and the wares she has
         # said she sells
         self.sold, self.sold_food, self.sales, self.selling = {}, 0, {}, set()
+        self.market_pending = {}
+        self._market_expired_ops = []
+        self._observed_enemy_deaths = {}
+        self._prev_raider_unit_targets = {}
+        self._enemy_walls_cache = None
+        self._last_emplacement_choice = None
         # the wood her builds of the month that runs took, and of the month before (None: no month behind her)
         self.wood_built, self.wood_most = 0, None
         self.ended = None  # the month that ended with this view (books)
@@ -2831,8 +2937,18 @@ class Player:
             for code in unknown:
                 price = prices.get(self.types[code])
                 if price is None:
-                    self.once("Das Spiel nennt keine Baukosten für %s." % self.name(code))
-                    return False
+                    if code not in PLAN:
+                        w, st, ir, pi, g = self.rules.building_cost(code)
+                        price = {
+                            "wood": int(w),
+                            "stone": int(st),
+                            "iron": int(ir),
+                            "pitch": int(pi),
+                            "gold": int(g),
+                        }
+                    else:
+                        self.once("Das Spiel nennt keine Baukosten für %s." % self.name(code))
+                        return False
                 self.price[code], self.cost[code] = price, price["wood"]
         if self.prices is None:
             if cache is not None and cache.prices is not None:
@@ -2883,11 +2999,15 @@ class Player:
                 prior_known = copy.deepcopy(self._frozen_prior.get("known") or {})
                 counted = {int(k): float(v) for k, v in prior_known.items()}
                 months = int(self._frozen_prior.get("months", 0) or 0)
+                self.known = dict(counted)
             else:
                 counted, months = {}, 0
+                self.known = {} if self._frozen_prior is not None else dict(self.told_worth)
         else:
-            counted, months = experience(self.experience, self.effective_game_key())
-        self.known = {**self.told_worth, **counted}
+            counted, months = experience(
+                self.experience, self.effective_game_key(), rules=self.rules
+            )
+            self.known = {**self.told_worth, **counted}
         active_names = self.active_names()
         told = {
             active_names[ware]: round(gold, 1)
@@ -2911,13 +3031,43 @@ class Player:
         self.say("Aus %s weiß sie, was ein Arbeiter im Monat bringt: %s." % (where, numbers))
 
     def _estimate_chain_distance(self, ware):
-        """Approximate worker distance to depot for Empirical-Bayes YieldMemory queries."""
-        if ware == works.STONE and self.deposits and self.deposits.get("stone") and self.home:
-            nearest = hands.nearest(self.deposits["stone"], self.depot())
-            return max(5.0, float(hands.distance(nearest, self.depot())))
-        if ware == works.IRON and self.deposits and self.deposits.get("iron") and self.home:
-            nearest = hands.nearest(self.deposits["iron"], self.depot())
-            return max(5.0, float(hands.distance(nearest, self.depot())))
+        """Estimate candidate placement distance `way` (tiles) for the next workplace of `ware`."""
+        depot = self.depot() if self.home else None
+        granary = self.stores[0] if getattr(self, "stores", None) else depot
+        if ware == works.STONE and depot is not None:
+            tiles = self.open_deposits("stone") or ((self.deposits or {}).get("stone") or ())
+            if tiles:
+                nearest = hands.nearest(tiles, depot)
+                return max(4.0, float(hands.distance(nearest, depot)))
+        if ware == works.IRON and depot is not None:
+            tiles = self.open_deposits("iron") or ((self.deposits or {}).get("iron") or ())
+            if tiles:
+                nearest = hands.nearest(tiles, depot)
+                return max(4.0, float(hands.distance(nearest, depot)))
+        if ware == works.PITCH and depot is not None:
+            tiles = self.open_deposits("pitch") or ((self.deposits or {}).get("pitch") or ())
+            if tiles:
+                nearest = hands.nearest(tiles, depot)
+                return max(4.0, float(hands.distance(nearest, depot)))
+        if ware == works.WOOD and depot is not None:
+            tree = None
+            if getattr(self, "tree_logs", None):
+                tree = self.hut_place()
+            elif getattr(self, "trees", None):
+                tree = self.tree_with_room()
+            if tree is not None:
+                return max(4.0, float(hands.distance(tree, depot)))
+            return 10.0 + 2.0 * float(len(getattr(self, "huts", None) or ()))
+        if ware in (works.FRUIT, works.CHEESE, works.BREAD, works.ALE):
+            anchor = granary if ware in (works.FRUIT, works.CHEESE) else depot
+            if anchor is not None and getattr(self, "fields", None):
+                taken = set(getattr(self, "farms", None) or ())
+                free_fields = [t for t in self.fields if t not in taken]
+                if free_fields:
+                    nearest = hands.nearest(free_fields, anchor)
+                    return max(6.0, float(hands.distance(nearest, anchor)))
+            farm_cnt = len(getattr(self, "farms", None) or ())
+            return 10.0 + 2.5 * float(farm_cnt)
         if ware in (
             works.BOWS,
             works.CROSSBOWS,
@@ -2928,15 +3078,73 @@ class Player:
             works.LEATHER,
             works.IRON_ARMOR,
         ):
+            if self.shop_plan is not None and ware in WORKSHOPS.values():
+                place = self.next_shop(ware)
+                if place is not None and place in getattr(self.shop_plan, "ways", {}):
+                    w_pair = self.shop_plan.ways[place]
+                    return max(4.0, float(sum(w_pair)) / max(1, len(w_pair)))
             return 8.0
         return 14.0
 
-    def value(self, ware):
+    def _effective_payback_months(self):
+        """Resolve active payback horizon in game months from Mind directive or `DURABLE_MONTHS`."""
+        directives = self._mind_directives()
+        if directives and directives.get("effective_payback_months") is not None:
+            try:
+                val = float(directives["effective_payback_months"])
+                if math.isfinite(val) and val > 0.5:
+                    return val
+            except (TypeError, ValueError):
+                pass
+        return float(DURABLE_MONTHS)
+
+    def _value_by_way_live(self, ware, dist, *, fear_level=0):
+        """Evaluate balance-agnostic marginal gold/worker/month at distance `dist` via
+        `YieldMemory` (when empirical cells exist) + `economy.value_by_way` with live prices."""
+        d = max(1.0, float(dist))
+        sell_p = (self.prices or {}).get(ware)
+        payback_m = self._effective_payback_months()
+        cell = (
+            self.yield_mem.cell(self.rules, ware, d) if getattr(self, "yield_mem", None) else None
+        )
+        if cell is not None and cell.weight_sum > 0.0:
+            est = float(self.yield_mem.estimate(self.rules, ware, d, fear_level=fear_level))
+            if d > 50.0:
+                v_at_50 = economy.value_by_way(
+                    ware,
+                    50.0,
+                    rules=self.rules,
+                    sell_price=sell_p,
+                    fear_level=fear_level,
+                    payback_months=payback_m,
+                )
+                v_at_d = economy.value_by_way(
+                    ware,
+                    d,
+                    rules=self.rules,
+                    sell_price=sell_p,
+                    fear_level=fear_level,
+                    payback_months=payback_m,
+                )
+                if v_at_50 > 0.0:
+                    est *= min(1.0, v_at_d / v_at_50)
+            return est
+        return economy.value_by_way(
+            ware,
+            d,
+            rules=self.rules,
+            sell_price=sell_p,
+            fear_level=fear_level,
+            payback_months=payback_m,
+        )
+
+    def value(self, ware, way=None):
         """The gold a worker of the chain that ends in this ware brings in a month: the mean of her last months
         counted in this match - RECENT of them, because a chain's first workplaces say little about its next one: a
         forest thins, and the farms near her granary are taken first. Before her first month, what her earlier
-        matches say; None when she has no number."""
-        if ware in WORKSHOPS.values() and self.shop_plan is not None:
+        matches say; on cold-start or when candidate distance `way` is supplied, uses distance-aware
+        `economy.value_by_way` and `YieldMemory` on BOTH Vanilla 1.41 and Ascension 1.2.0."""
+        if ware in WORKSHOPS.values() and self.shop_plan is not None and way is None:
             # her workshops stand where the ground was laid out for them: what the next one brings its place says, not
             # the ones of earlier matches, whose men walked two thirds of their time (belege/2026-12-26_werkstaetten/
             # warum_so_wenig.txt), nor the months in which half of hers had not finished a round yet
@@ -2945,6 +3153,8 @@ class Player:
                 self.place_worth[ware] = self.shop_gold(ware, place)
             if ware in self.place_worth:
                 return self.place_worth[ware]
+        if way is not None:
+            return self._value_by_way_live(ware, way)
         months = self.sums.get(ware)
         if months:
             recent = months[-RECENT:]
@@ -2952,8 +3162,16 @@ class Player:
         known = self.known.get(ware)
         if known is not None:
             return known
-        if self._is_non_vanilla():
-            return self.yield_mem.estimate(self.rules, ware, self._estimate_chain_distance(ware))
+        ym = getattr(self, "yield_mem", None)
+        has_ym = ym is not None and ym.cell_count() > 0
+        if self._is_non_vanilla() or getattr(self, "_use_physics_priors", False) or has_ym:
+            dist = self._estimate_chain_distance(ware)
+            if has_ym:
+                cell = ym.cell(self.rules, ware, dist)
+                if cell is not None and cell.weight_sum > 0.0:
+                    return self._value_by_way_live(ware, dist)
+            if self._is_non_vanilla() or getattr(self, "_use_physics_priors", False):
+                return self._value_by_way_live(ware, dist)
         return None
 
     def decided(self, tick, code, numbers, around, place, answer, chosen=None):
@@ -3293,6 +3511,10 @@ class Player:
         ):
             picture["catapult_range"] = int(self.rules.unit_range[siege.facts.CATAPULT])
         self.survey(view, picture, seen)
+        if getattr(self.roads, "map", None) is not None and not any(
+            (picture.get("enemy_wall_tiles") or {}).values()
+        ):
+            self._extract_enemy_walls(picture)
         self._evaluate_mind(view, picture, living_visible)
         self._refresh_resource_ledger(picture, tick)
         return picture
@@ -3336,23 +3558,42 @@ class Player:
             self._takings_tracked_units = {}
             self._takings_credited_dead = set()
             self._takings_slot_gen = {}
-        # Advance committed raider/harasser unit-ticks per enemy and map active raider unit IDs -> target enemy
-        committed = {}
+        # Advance committed raider/harasser unit-ticks per enemy and map active raider unit IDs -> target enemy.
+        # Reads real `Raids.marches` + `Raids.goals` (not nonexistent `raids.squads`), `Strikes.squads`,
+        # active `harass` campaign, `Riders`, and tracked worker-hunt squads (deduplicated per enemy).
+        committed_units_by_enemy = {}
         raider_unit_targets = {}
-        for sq in getattr(getattr(self.council, "raids", None), "squads", ()) or ():
-            e = getattr(sq, "enemy", None)
-            u_ids = getattr(sq, "units", ()) or ()
-            if e is not None:
-                committed[e] = committed.get(e, 0) + len(u_ids)
-                for uid_nr in u_ids:
-                    raider_unit_targets[int(uid_nr)] = int(e)
+        houses_map = picture.get("houses") or {}
+        keeps = picture.get("keeps") or {}
+
+        def _add_committed(enemy_slot, unit_ids):
+            if enemy_slot is None:
+                return
+            e_i = int(enemy_slot)
+            bucket = committed_units_by_enemy.setdefault(e_i, set())
+            for uid_nr in unit_ids or ():
+                u_i = int(uid_nr)
+                bucket.add(u_i)
+                raider_unit_targets[u_i] = e_i
+
+        raids_ctrl = getattr(self.council, "raids", None)
+        if raids_ctrl is not None:
+            for sq in getattr(raids_ctrl, "marches", ()) or ():
+                _add_committed(getattr(sq, "enemy", None), getattr(sq, "units", ()))
+            for sq in getattr(raids_ctrl, "squads", ()) or ():
+                _add_committed(getattr(sq, "enemy", None), getattr(sq, "units", ()))
+            for r_nr, house_id in (getattr(raids_ctrl, "goals", None) or {}).items():
+                r_i = int(r_nr)
+                if r_i in raider_unit_targets:
+                    continue
+                h_obj = houses_map.get(house_id)
+                owner_e = (
+                    h_obj.get("owner") if isinstance(h_obj, dict) else getattr(h_obj, "owner", None)
+                )
+                if owner_e is not None:
+                    _add_committed(owner_e, (r_i,))
         for sq in getattr(getattr(self.council, "strikes", None), "squads", ()) or ():
-            e = getattr(sq, "enemy", None)
-            u_ids = getattr(sq, "units", ()) or ()
-            if e is not None:
-                committed[e] = committed.get(e, 0) + len(u_ids)
-                for uid_nr in u_ids:
-                    raider_unit_targets[int(uid_nr)] = int(e)
+            _add_committed(getattr(sq, "enemy", None), getattr(sq, "units", ()))
         camp_st = getattr(self.council, "_campaign_state", None)
         if (
             camp_st is not None
@@ -3360,15 +3601,17 @@ class Player:
             and camp_st.target is not None
             and camp_st.unit_ids
         ):
-            committed[camp_st.target] = committed.get(camp_st.target, 0) + len(camp_st.unit_ids)
-            for uid_nr in camp_st.unit_ids:
-                raider_unit_targets[int(uid_nr)] = int(camp_st.target)
+            _add_committed(camp_st.target, camp_st.unit_ids)
         riders_ctrl = getattr(self, "riders", None)
         if riders_ctrl is not None and riders_ctrl.plan is not None and riders_ctrl.assigned:
-            r_enemy = int(riders_ctrl.plan.enemy)
-            committed[r_enemy] = committed.get(r_enemy, 0) + len(riders_ctrl.assigned)
-            for uid_nr in riders_ctrl.assigned:
-                raider_unit_targets[int(uid_nr)] = r_enemy
+            _add_committed(riders_ctrl.plan.enemy, riders_ctrl.assigned)
+        for wh_nr, wh_slot in (getattr(self, "_worker_hunt_slots", None) or {}).items():
+            if wh_slot is not None and int(wh_nr) not in raider_unit_targets:
+                _add_committed(wh_slot, (wh_nr,))
+
+        committed = {e: len(u_set) for e, u_set in committed_units_by_enemy.items() if u_set}
+        prev_raider_targets = dict(getattr(self, "_prev_raider_unit_targets", None) or {})
+        self._prev_raider_unit_targets = dict(raider_unit_targets)
         tb.advance(tick, committed_by_enemy=committed)
         if picture.get("blind"):
             return
@@ -3383,20 +3626,90 @@ class Player:
         slot_gen = getattr(self, "_takings_slot_gen", None)
         if slot_gen is None:
             slot_gen = self._takings_slot_gen = {}
+        obs_deaths = getattr(self, "_observed_enemy_deaths", None)
+        if obs_deaths is None:
+            obs_deaths = self._observed_enemy_deaths = {}
 
         home = picture.get("home") or self.home
-        keeps = picture.get("keeps") or {}
+        positions_pic = picture.get("positions") or {}
+        kinds_pic = picture.get("kinds") or {}
+        fights_pic = picture.get("fights") or {}
+        live_reach = (self._live_fight() or {}).get("reach") or {}
+        wh_targets_map = getattr(self, "_worker_hunt_targets", None) or {}
+
+        # Build committed raider positions & active engagements per target enemy so we ONLY
+        # credit an enemy death to a raid when engaged by or within combat proximity of our raiders!
+        raider_info_by_enemy: dict[int, list[tuple[int, tuple[int, int], int]]] = {}
+        raider_engaged_targets: dict[int, set[int]] = {}
+        visible_own_pos: dict[int, tuple[tuple[int, int], int]] = {}
+        for u in visible:
+            if u.get("owner") == self.slot and u.get("nr") is not None:
+                ux, uy = u.get("x"), u.get("y")
+                if ux is not None and uy is not None:
+                    visible_own_pos[int(u["nr"])] = (
+                        (int(ux), int(uy)),
+                        int(u.get("type", 0) or 0),
+                    )
+        for e_slot, u_set in committed_units_by_enemy.items():
+            r_list = []
+            e_targets = set()
+            for r_nr in u_set:
+                if r_nr in visible_own_pos:
+                    r_pos, r_kind = visible_own_pos[r_nr]
+                elif r_nr in positions_pic:
+                    p_xy = positions_pic[r_nr]
+                    r_pos = (int(p_xy[0]), int(p_xy[1]))
+                    r_kind = int(kinds_pic.get(r_nr, 0) or 0)
+                elif r_nr in tracked and tracked[r_nr][3] is not None:
+                    r_pos = tracked[r_nr][3]
+                    r_kind = int(tracked[r_nr][1])
+                else:
+                    r_pos = None
+                    r_kind = int(kinds_pic.get(r_nr, 0) or 0)
+                if r_pos is not None:
+                    r_list.append((r_nr, r_pos, r_kind))
+                f_tgt = fights_pic.get(r_nr)
+                if f_tgt is not None:
+                    e_targets.add(int(f_tgt))
+                w_tgt = wh_targets_map.get(r_nr)
+                if w_tgt is not None:
+                    e_targets.add(int(w_tgt))
+            if r_list:
+                raider_info_by_enemy[e_slot] = r_list
+            if e_targets:
+                raider_engaged_targets[e_slot] = e_targets
+
+        def _is_attributable_raid_kill(enemy_slot, victim_nr, victim_pos):
+            """True ONLY when `victim_nr` was directly engaged by or within combat proximity of
+            committed raiders targeting `enemy_slot` (separating observed enemy deaths from raid kills)."""
+            if enemy_slot not in committed_units_by_enemy:
+                return False
+            if victim_nr in raider_engaged_targets.get(enemy_slot, ()):
+                return True
+            if victim_pos is None:
+                return False
+            for _r_nr, r_pos, r_kind in raider_info_by_enemy.get(enemy_slot, ()):
+                if r_kind in siege.facts.RANGED_UNITS:
+                    prox = float(live_reach.get(r_kind, 25) or 25) + 4.0
+                    if math.hypot(r_pos[0] - victim_pos[0], r_pos[1] - victim_pos[1]) <= prox:
+                        return True
+                else:
+                    if army.distance(r_pos, victim_pos) <= 12:
+                        return True
+            return False
 
         def _own_raider_loss_target(nr_val, utype_val, pos):
             """Only book own losses for genuine combat/raider units engaged in an active raid/harass
             (NEVER civilians/peasants or own defenders dying at home)."""
-            if not committed:
-                return None
             if utype_val in takings.WORKERS or utype_val == army.LORD:
                 return None
             direct = raider_unit_targets.get(nr_val)
+            if direct is None:
+                direct = prev_raider_targets.get(nr_val)
             if direct is not None:
                 return direct
+            if not committed:
+                return None
             if pos is not None and home is not None:
                 d_home = army.distance(pos, home)
                 if d_home <= army.HOME_RADIUS:
@@ -3439,14 +3752,16 @@ class Player:
                     credited_dead.add(dead_key)
                     event_id = ("obs_death", *dead_key)
                     if own_i in enemies:
-                        tb.record_verified_kill(
-                            own_i,
-                            unit_kind=typ_i,
-                            tick=tick,
-                            event_id=event_id,
-                            verified_death=True,
-                            cause="observed_death",
-                        )
+                        obs_deaths[own_i] = obs_deaths.get(own_i, 0) + 1
+                        if _is_attributable_raid_kill(own_i, nr_i, pos):
+                            tb.record_verified_kill(
+                                own_i,
+                                unit_kind=typ_i,
+                                tick=tick,
+                                event_id=event_id,
+                                verified_death=True,
+                                cause="observed_death",
+                            )
                     elif own_i == self.slot:
                         raider_target = _own_raider_loss_target(nr_i, typ_i, pos)
                         if raider_target is not None:
@@ -3486,14 +3801,16 @@ class Player:
             credited_dead.add(dead_key)
             event_id = ("dead_unit", *dead_key)
             if own_i in enemies:
-                tb.record_verified_kill(
-                    own_i,
-                    unit_kind=typ_i,
-                    tick=tick,
-                    event_id=event_id,
-                    verified_death=True,
-                    cause="observed_death",
-                )
+                obs_deaths[own_i] = obs_deaths.get(own_i, 0) + 1
+                if _is_attributable_raid_kill(own_i, dnr_i, pos):
+                    tb.record_verified_kill(
+                        own_i,
+                        unit_kind=typ_i,
+                        tick=tick,
+                        event_id=event_id,
+                        verified_death=True,
+                        cause="observed_death",
+                    )
             elif own_i == self.slot:
                 raider_target = _own_raider_loss_target(dnr_i, typ_i, pos)
                 if raider_target is not None:
@@ -3578,6 +3895,8 @@ class Player:
         council = getattr(self, "council", None)
         if council is not None and getattr(council, "strikes", None) is not None:
             council.strikes.sync_storm = self._wants_sync_storm()
+        if self.frozen:
+            self._apply_frozen_prior()
 
     def _ensure_mind_for_view(self, view):
         """Bind a UCP3 character-keyed personality from `engine_config.personalities` on match view."""
@@ -4060,12 +4379,9 @@ class Player:
                     (works.ARMOURER, works.IRON_ARMOR),
                 ]
             )
-        if self.open_deposits("stone") and len(self.quarries) < 6:
+        if self.open_deposits("stone"):
             expand_cands.append((works.QUARRY, works.STONE))
-        if (
-            self.open_deposits("iron")
-            and int(buildings_map.get(self.types.get(works.IRON_MINE, -1), 0)) < 6
-        ):
+        if self.open_deposits("iron"):
             expand_cands.append((works.IRON_MINE, works.IRON))
         if not wood_saturated:
             expand_cands.append((growth.HUT, works.WOOD))
@@ -4111,25 +4427,130 @@ class Player:
         n_b = sum(int(v or 0) for v in buildings_map.values())
         return max(48, min(360, 48 + n_b * 6))
 
+    def _mind_directives(self, bundle=None):
+        """Return `DecisionBundle.hand_directives()` when available, or `{}` for packless/stub runs."""
+        dec = self.mind_decision if bundle is None else bundle
+        if dec is None:
+            return {}
+        fn = getattr(dec, "hand_directives", None)
+        if callable(fn):
+            try:
+                return dict(fn())
+            except Exception:
+                return {}
+        out = {}
+        if getattr(dec, "active_strategy", None) is not None:
+            out["active_strategy"] = dec.active_strategy
+        if getattr(dec, "active_ace", None) is not None:
+            out["active_ace"] = dec.active_ace
+        for attr in (
+            "portfolio_intent",
+            "economy_intent",
+            "military_intent",
+            "castle_intent",
+            "team_intent",
+        ):
+            intent = getattr(dec, attr, None)
+            params = getattr(intent, "params", None)
+            if isinstance(params, dict) or hasattr(params, "items"):
+                for k, v in params.items():
+                    out[k] = v
+        return out
+
     def _build_mind_context(self, picture, view=None):
         """Build a live own-seat / public-signal `DecisionContext` without foreign private fields.
 
         Computes balance-aware `tower_base_value`, `wall_base_value`, and `moat_base_roi` matching
-        `tools/creator.py` and normalizes runtime castle phases (`"HARASS_AND_BREACH"` -> `"ENCLOSE"`).
+        `tools/creator.py`, normalizes runtime castle phases (`"HARASS_AND_BREACH"` -> `"ENCLOSE"`),
+        and passes live campaign/Lord-finish status plus L0-fair enemy Lord HP ratio!
         """
         from ai.mind.decision import DecisionContext, normalize_castle_phase
 
         allies = picture.get("allies") or ()
+        enemies = picture.get("enemies") or ()
         threats = picture.get("threats") or {}
         lords_hp = picture.get("lords_health") or {}
+        lords_full = picture.get("lords_full") or {}
         full_lord = int(self._live_fight()["health"].get(army.LORD, LORD_HEALTH))
         ally_under_attack = any(
             bool(threats.get(a)) or (a in lords_hp and lords_hp[a] < full_lord * 0.75)
             for a in allies
         )
-        home_threat = bool(threats.get(self.slot)) and army.battle.outmatched_at_home(
-            picture, (), self._live_fight()
+
+        council = getattr(self, "council", None)
+        camp_st = getattr(council, "_campaign_state", None)
+        campaign_active = bool(
+            camp_st is not None
+            and camp_st.mode == "assault"
+            and camp_st.target is not None
+            and camp_st.unit_ids
         )
+        assault_units_count = len(camp_st.unit_ids) if campaign_active else 0
+
+        # L0-fair enemy Lord HP ratio (strictly gated by fairness profile `allow_enemy_lord_health`)
+        fg = getattr(self, "fairness_gate", None)
+        allow_enemy_lord_hp = (
+            bool(getattr(getattr(fg, "profile", None), "allow_enemy_lord_health", True))
+            if fg is not None
+            else True
+        )
+        enemy_lord_hp_ratio = None
+        if allow_enemy_lord_hp:
+            hp_sources = lords_hp or (picture.get("enemy_lord_hp") or {})
+            cand_slots = []
+            if campaign_active and camp_st.target is not None:
+                cand_slots.append(camp_st.target)
+            for e_slot in enemies:
+                if e_slot not in cand_slots:
+                    cand_slots.append(e_slot)
+            for e_slot in cand_slots:
+                raw_hp = hp_sources.get(e_slot)
+                if raw_hp is not None and float(raw_hp) > 0.0:
+                    denom = float(max(1, int(lords_full.get(e_slot, full_lord) or full_lord)))
+                    ratio = max(0.0, min(1.0, float(raw_hp) / denom))
+                    if campaign_active and e_slot == camp_st.target:
+                        enemy_lord_hp_ratio = ratio
+                        break
+                    if enemy_lord_hp_ratio is None or ratio < enemy_lord_hp_ratio:
+                        enemy_lord_hp_ratio = ratio
+
+        lord_finish_active = bool(
+            council is not None
+            and hasattr(council, "_is_lord_finish_locked")
+            and council._is_lord_finish_locked(picture)
+        )
+        if (
+            not lord_finish_active
+            and campaign_active
+            and enemy_lord_hp_ratio is not None
+            and enemy_lord_hp_ratio <= 0.35
+            and assault_units_count >= 2
+        ):
+            keeps_map = picture.get("keeps") or {}
+            pos_map = picture.get("positions") or {}
+            e_keep = keeps_map.get(camp_st.target)
+            if e_keep is not None:
+                engaged_cnt = sum(
+                    1
+                    for nr in camp_st.unit_ids
+                    if nr in pos_map and army.distance(pos_map[nr], e_keep) <= army.HOME_RADIUS
+                )
+                if engaged_cnt >= 2:
+                    lord_finish_active = True
+
+        # Calibrated home_crisis_override: NEVER override small raids (<=3 units) or moderate
+        # threats during an active assault (let MindEngine choose proportional partial recall!).
+        threats_me = threats.get(self.slot) or ()
+        if (campaign_active or lord_finish_active) and council is not None:
+            collapsing, _lc, _at, _ed = council._home_genuinely_collapsing(
+                picture, camp_st.unit_ids if camp_st is not None else ()
+            )
+            home_threat = bool(collapsing)
+        else:
+            home_threat = bool(
+                len(threats_me) > 3
+                and army.battle.outmatched_at_home(picture, (), self._live_fight())
+            )
         fort_towers = picture.get("fortress_towers") or ()
         has_attached_tower = any(t.get("attached") is True for t in fort_towers)
         raw_phase = (
@@ -4180,13 +4601,17 @@ class Player:
             "moat_base_roi": moat_base_roi,
             "tower_base_value": tower_base_value,
             "wall_base_value": wall_base_value,
-            "open_front_targets": max(1, len(picture.get("enemies") or ())),
+            "open_front_targets": max(1, len(enemies)),
             "lord_max_hp": full_lord,
             "ally_tribute_requested": bool(picture.get("tribute_requests")),
             "ally_under_attack": ally_under_attack,
             "critical_job_vacancies": max(0, crit_vac),
             "promised_recruits": sum(self.coming.values()) + sum(self.euro_pending.values()),
             "home_crisis_override": home_threat,
+            "campaign_active": campaign_active,
+            "lord_finish_active": lord_finish_active,
+            "enemy_lord_hp_ratio": enemy_lord_hp_ratio,
+            "assault_units_count": assault_units_count,
         }
         if self.prices:
             ctx_kwargs["crossbow_net_margin"] = float(self.round_gold(works.CROSSBOWS))
@@ -4852,14 +5277,21 @@ class Player:
         if chest and self.chest_seen > 0:
             chest_floor = max(chest_floor, float(self.chest_seen))
         if chest and self.mind_decision is not None and self.mind_pack is not None:
+            directives = self._mind_directives()
             mil_action = self.mind_decision.military_intent.action
-            eco_intent = self.mind_decision.economy_intent
-            eco_approved = bool(eco_intent.params.get("payback_approved", False))
+            eco_intent = getattr(self.mind_decision, "economy_intent", None)
+            eco_approved = bool(
+                directives.get("payback_approved", eco_intent.params.get("payback_approved", False))
+            )
+            req_chest = float(directives.get("required_chest", 0.0) or 0.0)
             if mil_action in ("defend_home", "emergency_home_defense") or not eco_approved:
                 mind_chest = int(
                     round(
-                        self.mind_pack.military.defence_chest_coverage
-                        * max(150.0, float(self.chest_seen))
+                        max(
+                            req_chest,
+                            self.mind_pack.military.defence_chest_coverage
+                            * max(150.0, float(self.chest_seen)),
+                        )
                     )
                 )
                 if mind_chest > 0:
@@ -4959,7 +5391,7 @@ class Player:
             )
         if chest and self.mind_decision is not None and self.mind_pack is not None:
             mil_action = self.mind_decision.military_intent.action
-            eco_intent = self.mind_decision.economy_intent
+            eco_intent = getattr(self.mind_decision, "economy_intent", None)
             if mind_chest > 0:
                 _add_refresh_res(
                     purpose="defense",
@@ -5422,8 +5854,141 @@ class Player:
                 if uid_val is not None:
                     eng["uid"] = int(uid_val)
 
+    def _extract_enemy_walls(self, picture, listed=None):
+        """Extract L0-fair observed enemy walls (`enemy_walls` & `enemy_wall_tiles`) from
+        visible enemy wall buildings and/or the terrain wall layer around enemy keeps (never traps 67/68)."""
+        enemy_slots = set(picture.get("enemies") or ())
+        if not enemy_slots:
+            picture["enemy_walls"] = {}
+            picture["enemy_wall_tiles"] = {}
+            return
+        enemy_walls = {slot: [] for slot in enemy_slots}
+        enemy_wall_tiles = {slot: [] for slot in enemy_slots}
+        seen_tiles = {slot: set() for slot in enemy_slots}
+        # 1. Visible wall rows from buildings table (wood/stone wall types 72/73; never traps 67/68)
+        if isinstance(listed, dict):
+            cols = listed.get("columns") or ()
+            if all(name in cols for name in ("number", "owner", "type", "x", "y")):
+                i_nr, i_own, i_typ, i_x, i_y = (
+                    cols.index("number"),
+                    cols.index("owner"),
+                    cols.index("type"),
+                    cols.index("x"),
+                    cols.index("y"),
+                )
+                i_hp = cols.index("health") if "health" in cols else None
+                i_st = cols.index("state") if "state" in cols else None
+                wall_btypes = frozenset({72, 73})
+                for row in listed.get("rows") or ():
+                    if i_st is not None and row[i_st] == 3:
+                        continue
+                    hp = int(row[i_hp]) if i_hp is not None else 1
+                    if i_hp is not None and hp <= 0:
+                        continue
+                    owner = row[i_own]
+                    btype = row[i_typ]
+                    if owner in enemy_slots and btype in wall_btypes:
+                        wx, wy = int(row[i_x]), int(row[i_y])
+                        enemy_walls[owner].append(
+                            {
+                                "nr": int(row[i_nr]),
+                                "type": int(btype),
+                                "x": wx,
+                                "y": wy,
+                                "hp": hp,
+                            }
+                        )
+                        if (wx, wy) not in seen_tiles[owner]:
+                            seen_tiles[owner].add((wx, wy))
+                            enemy_wall_tiles[owner].append((wx, wy))
+        elif isinstance(listed, (list, tuple)):
+            wall_btypes = frozenset({72, 73})
+            for row in listed:
+                if not isinstance(row, dict):
+                    continue
+                if row.get("state") == 3:
+                    continue
+                hp = int(row.get("health", row.get("hp", 1)) or 0)
+                if "health" in row and hp <= 0:
+                    continue
+                owner = row.get("owner")
+                btype = int(row.get("type", 0) or 0)
+                rx, ry = row.get("x"), row.get("y")
+                if (
+                    owner in enemy_slots
+                    and btype in wall_btypes
+                    and rx is not None
+                    and ry is not None
+                ):
+                    wx, wy = int(rx), int(ry)
+                    enemy_walls[owner].append(
+                        {
+                            "nr": int(row.get("nr", row.get("id", 0)) or 0),
+                            "type": btype,
+                            "x": wx,
+                            "y": wy,
+                            "hp": hp,
+                        }
+                    )
+                    if (wx, wy) not in seen_tiles[owner]:
+                        seen_tiles[owner].add((wx, wy))
+                        enemy_wall_tiles[owner].append((wx, wy))
+        # 2. Visible terrain wall layer (`roads.ways.WALL`) around each standing enemy keep (cached)
+        road_map = getattr(self.roads, "map", None)
+        keeps = picture.get("keeps") or {}
+        enemy_keeps = {
+            int(s): tuple(keeps[s]) for s in enemy_slots if s in keeps and keeps[s] is not None
+        }
+        if road_map is not None and enemy_keeps:
+            map_rev = getattr(road_map, "_rev", None)
+            all_keeps = {int(s): tuple(pt) for s, pt in keeps.items() if pt is not None}
+            cache_key = (id(road_map), map_rev, tuple(sorted(all_keeps.items())))
+            cached = getattr(self, "_enemy_walls_cache", None)
+            if cached is not None and map_rev is not None and cached[0] == cache_key:
+                terrain_tiles = cached[1]
+            else:
+                terrain_tiles = {s: [] for s in enemy_keeps}
+                logic = road_map.logic
+                wall_bit = roads.ways.WALL
+                cell_fn = roads.ways.cell
+                on_map_fn = fortress.on_map
+                span = 30
+                for e_slot, (ekx, eky) in enemy_keeps.items():
+                    x0, x1 = max(0, ekx - span), min(hands.MAP_TILES - 1, ekx + span)
+                    y0, y1 = max(0, eky - span), min(hands.MAP_TILES - 1, eky + span)
+                    found_e = []
+                    for y in range(y0, y1 + 1):
+                        for x in range(x0, x1 + 1):
+                            if not on_map_fn((x, y)):
+                                continue
+                            if not (logic[cell_fn((x, y))] & wall_bit):
+                                continue
+                            d_own = max(abs(x - ekx), abs(y - eky))
+                            if any(
+                                other_s != e_slot and max(abs(x - okx), abs(y - oky)) < d_own
+                                for other_s, (okx, oky) in all_keeps.items()
+                            ):
+                                continue
+                            found_e.append((x, y))
+                    terrain_tiles[e_slot] = found_e
+                if map_rev is not None:
+                    self._enemy_walls_cache = (cache_key, terrain_tiles)
+            for e_slot, tiles in terrain_tiles.items():
+                if e_slot not in seen_tiles:
+                    continue
+                for wx, wy in tiles:
+                    if (wx, wy) not in seen_tiles[e_slot]:
+                        seen_tiles[e_slot].add((wx, wy))
+                        enemy_wall_tiles[e_slot].append((wx, wy))
+                        enemy_walls[e_slot].append(
+                            {"nr": None, "type": 73, "x": wx, "y": wy, "hp": 1}
+                        )
+        picture["enemy_walls"] = enemy_walls
+        picture["enemy_wall_tiles"] = enemy_wall_tiles
+
     def _extract_fortifications(self, picture, listed):
-        """Derive own gatehouses/towers AND visible enemy gatehouses/towers from live tables."""
+        """Derive own gatehouses/towers AND visible enemy gatehouses/towers/walls from live tables."""
+        self._extract_enemy_walls(picture, listed)
         cols = listed.get("columns") or ()
         if not all(name in cols for name in ("number", "owner", "type", "x", "y")):
             return
@@ -5555,12 +6120,26 @@ class Player:
         allies = picture.get("allies") or ()
         if not allies or picture.get("blind") or self.hands is None or self.slot is None:
             return
+        # Strictly respect `tribute_surplus_share <= 0` — NEVER gift gold when policy forbids it!
+        if (
+            self.mind_pack is not None
+            and getattr(self.mind_pack, "team", None) is not None
+            and float(self.mind_pack.team.tribute_surplus_share) <= 0.0
+        ):
+            return
         pic_with_prices = dict(picture, unit_prices=self._live_unit_prices())
         ally_prio = (
             float(self.mind_pack.team.ally_defense_priority)
             if self.mind_pack is not None and getattr(self.mind_pack, "team", None) is not None
             else 1.0
         )
+        tribute_share = (
+            float(self.mind_pack.team.tribute_surplus_share)
+            if self.mind_pack is not None and getattr(self.mind_pack, "team", None) is not None
+            else 0.35
+        )
+        directives = self._mind_directives()
+        mind_tribute_val = int(directives.get("tribute_gold", 0) or 0)
         if ally_prio >= 1.2:
             reserve = max(300, self._watch_chest(pic_with_prices) + 150)
         else:
@@ -5583,13 +6162,21 @@ class Player:
             foes = len(threats.get(ally, ()))
             defenders = int(guards.get(ally, 0))
             wounded = lords_hp.get(ally, full_lord) < full_lord * 0.70
-            mind_tribute = 0
-            if self.mind_decision is not None:
+            mind_tribute = mind_tribute_val
+            if self.mind_decision is not None and mind_tribute <= 0:
                 t_intent = self.mind_decision.team_intent
                 if t_intent.action == "send_tribute":
                     mind_tribute = int(t_intent.params.get("tribute_gold", 0) or 0)
             if (foes > 0 and foes > defenders) or wounded or mind_tribute >= 100:
-                amount = min(max(250, mind_tribute), remaining_surplus)
+                share_cap = (
+                    int(round(remaining_surplus * tribute_share))
+                    if self.mind_pack is not None
+                    else remaining_surplus
+                )
+                base_amt = (
+                    max(250, mind_tribute) if mind_tribute > 0 else min(250, max(100, share_cap))
+                )
+                amount = min(max(base_amt, mind_tribute), remaining_surplus)
                 if amount < 100:
                     continue
                 remaining_surplus -= amount
@@ -6133,6 +6720,121 @@ class Player:
             "whole": not before.get("first"),
         }
 
+    def _market_settle_ticks(self, direction="sell", issued_tick=0, ware=None):
+        """Expiry window (ticks) for pending market sales/purchases before retrying on unchanged stock."""
+        if self.order_ticks is not None:
+            return max(1, int(self.order_ticks))
+        if direction == "buy":
+            if ware == works.WOOD:
+                # Without an explicit order timeout, wood purchases wait until the end of the current month.
+                next_month = ((int(issued_tick) // economy.MONTH_TICKS) + 1) * economy.MONTH_TICKS
+                return max(1, next_month - int(issued_tick))
+            return None
+        return 120
+
+    def _record_pending_market(self, ware, direction, lot_size, baseline_stock, tick):
+        """Record a queued market operation to be settled against observed goods deltas on later looks."""
+        pending = getattr(self, "market_pending", None)
+        if pending is None:
+            pending = self.market_pending = {}
+        issued = int(tick)
+        ttl = self._market_settle_ticks(direction=direction, issued_tick=issued, ware=int(ware))
+        entry = {
+            "ware": int(ware),
+            "direction": str(direction),
+            "lot_size": int(lot_size),
+            "baseline_stock": int(baseline_stock),
+            "issued_tick": issued,
+            "expiry_tick": None if ttl is None else (issued + ttl),
+        }
+        pending[(int(ware), str(direction))] = entry
+        if direction == "sell":
+            self.sold[int(ware)] = int(baseline_stock)
+        return entry
+
+    def _settle_pending_market(self, tick, goods, *, wood_stock=None, expire_buys=True):
+        """Settle queued market sales/purchases against observed goods deltas; expire unchanged
+        entries cleanly past `expiry_tick` without phantom sales/purchases so the AI retries."""
+        pending = getattr(self, "market_pending", None)
+        if not pending:
+            return
+        cur_tick = int(tick)
+        expired_log = getattr(self, "_market_expired_ops", None)
+        if expired_log is None:
+            expired_log = self._market_expired_ops = []
+        for key in list(pending.keys()):
+            entry = pending.get(key)
+            if entry is None:
+                continue
+            ware = entry["ware"]
+            direction = entry["direction"]
+            lot_size = entry["lot_size"]
+            baseline = entry["baseline_stock"]
+            issued = entry["issued_tick"]
+            expiry = entry["expiry_tick"]
+            if direction == "sell":
+                cur_stock = (
+                    int(wood_stock)
+                    if (ware == works.WOOD and wood_stock is not None)
+                    else int(corpus.schema.goods_get(goods, ware, 0))
+                )
+                if cur_stock < baseline:
+                    # Observed stock actually dropped -> sale settled!
+                    self.sales[ware] = self.sales.get(ware, 0) + lot_size
+                    if ware in works.FOOD:
+                        self.sold_food += lot_size
+                    pending.pop(key, None)
+                    self.sold.pop(ware, None)
+                elif cur_tick < issued or (expiry is not None and cur_tick > expiry):
+                    # Expired unchanged (or rewound) -> drop without crediting phantom sale, allow retry!
+                    pending.pop(key, None)
+                    self.sold.pop(ware, None)
+                    expired_log.append(dict(entry, settled_tick=cur_tick, status="expired"))
+                    if len(expired_log) > 64:
+                        del expired_log[:-64]
+                elif cur_stock > baseline:
+                    # Stock increased (new delivery) before expiry -> unlock without phantom sale
+                    pending.pop(key, None)
+                    self.sold.pop(ware, None)
+            elif direction == "buy":
+                cur_stock = (
+                    int(self.stock(goods, ware))
+                    if ware == works.WOOD
+                    else int(corpus.schema.goods_get(goods, ware, 0))
+                )
+                if cur_stock > baseline:
+                    pending.pop(key, None)
+                    self.awaited.pop(ware, None)
+                    self.missed.pop(ware, None)
+                    if ware == works.WOOD and self.bought_at is not None:
+                        self.bought_at = None
+                elif expire_buys and (
+                    cur_tick < issued or (expiry is not None and cur_tick > expiry)
+                ):
+                    pending.pop(key, None)
+                    expired_log.append(dict(entry, settled_tick=cur_tick, status="expired"))
+                    if len(expired_log) > 64:
+                        del expired_log[:-64]
+                    if ware in self.awaited:
+                        self.awaited.pop(ware, None)
+                    if ware == works.WOOD and self.bought_at is not None:
+                        self.bought_at = None
+                    if ware not in works.FOOD:
+                        self.bought[ware] = max(0, self.bought.get(ware, 0) - lot_size)
+                        self.note(
+                            "outcome", cur_tick, order_tick=issued, ware=ware, result="not_arrived"
+                        )
+                        if ware == works.ALE:
+                            self.missed[ware] = self.missed.get(ware, 0) + 1
+                            if self.missed[ware] >= PURCHASE_TRIES:
+                                self.missed[ware] = 0
+                                self.shut[ware] = cur_tick // economy.MONTH_TICKS
+                                self.say(
+                                    "Takt %d: Zum %d. Mal in Folge ist gekauftes Bier nicht in ihrem Lager angekommen. Sie "
+                                    "fragt im nächsten Monat wieder danach."
+                                    % (cur_tick, PURCHASE_TRIES)
+                                )
+
     def books(self, view, picture):
         """Her books by the game's month, closed at her first view of a new month and before anything else is done
         in it: whether her castle grew, what she sold, the wood she built with, what a worker of each chain brought
@@ -6142,6 +6844,12 @@ class Player:
         Between two views she counts what came into her store: every piece by which her stock of a ware is higher
         than at her view before. A sale and what her people eat make a stock smaller and take nothing from that count."""
         goods = picture["goods"]
+        self._settle_pending_market(
+            view["tick"],
+            goods,
+            wood_stock=self.stock(goods, works.WOOD),
+            expire_buys=False,
+        )
         again = self.month is None or view["tick"] // economy.MONTH_TICKS < self.month["index"]
         ended = self.month_ended(view, picture)
         if (
@@ -6424,7 +7132,12 @@ class Player:
         if worth:
             index = tick // economy.MONTH_TICKS
             self.note("month", tick, index=index, made=made, people=people, worth=worth)
-            row = {"game": self.effective_game_key(), "map": view.get("map"), "tick": tick}
+            row = {
+                "game": self.effective_game_key(),
+                "balance_fingerprint": corpus.balance_fingerprint(self.rules),
+                "map": view.get("map"),
+                "tick": tick,
+            }
             if not self.frozen:
                 remember(self.experience, dict(row, worth=worth, people=people, books=BOOKS))
             best = sorted((ware for ware in chains if active_names[ware] in worth), key=self.value)
@@ -6875,7 +7588,21 @@ class Player:
             return True, bootstrap_ok
 
         if primary_strat == "mil.raid_race":
-            return seen_threat, (seen_threat and (bootstrap_ok or self.settled))
+            # Start planning the small protective ring early before an enemy enters the
+            # 15-tile moat-lock radius (`mason.NEAR`), while keeping opening raiders/strikes first!
+            early_ring_due = (
+                seen_threat
+                or castle_action in ("build_granary_ring", "dig_moat", "enclose_castle")
+                or (
+                    (bootstrap_ok or self.settled)
+                    and (
+                        int(picture.get("tick", 0) or 0) >= 2400
+                        or len(picture.get("enemies") or ()) >= 2
+                        or bool(picture.get("posts"))
+                    )
+                )
+            )
+            return early_ring_due, (early_ring_due and (bootstrap_ok or self.settled))
 
         return seen_threat, (seen_threat and (bootstrap_ok or self.settled))
 
@@ -6887,17 +7614,23 @@ class Player:
         personality & Ascension 0k bootstrap gate while preserving classic settled full-ring planning when packless."""
         tick, builder = view["tick"], self.mason
         castle_cfg = getattr(self.mind_pack, "castle", None) if self.mind_pack is not None else None
+        directives = self._mind_directives()
         castle_intent = (
             self.mind_decision.castle_intent
             if self.mind_decision is not None and self.mind_decision.castle_intent is not None
             else None
         )
         castle_action = castle_intent.action if castle_intent is not None else None
-        enclose_allowed = (
-            bool(castle_intent.params.get("enclose_allowed", True))
-            if castle_intent is not None
-            else True
+        enclose_allowed = bool(
+            directives.get(
+                "enclose_allowed",
+                castle_intent.params.get("enclose_allowed", True)
+                if castle_intent is not None
+                else True,
+            )
         )
+        norm_castle_phase = directives.get("normalized_castle_phase")
+        phase_advance_wanted = directives.get("phase_advance_wanted")
         builder_small = bool(getattr(builder, "small", False))
         want_small, allow_small_dig = self._small_ring_policy(picture, castle_action=castle_action)
         can_plan_early = want_small and not builder.begun and not builder.ring
@@ -6923,7 +7656,7 @@ class Player:
             if builder.none:
                 self.no_ring(tick)
                 return
-            target_phase = (
+            target_phase = directives.get("target_phase") or (
                 getattr(castle_cfg, "target_phase", None) if castle_cfg is not None else None
             )
             use_small = want_small and (
@@ -6931,6 +7664,7 @@ class Player:
                 or not self.settled
                 or not enclose_allowed
                 or target_phase == "PROTECT_VITALS"
+                or (norm_castle_phase == "PROTECT_VITALS" and phase_advance_wanted is False)
             )
             if (
                 not builder.begun
@@ -6948,8 +7682,16 @@ class Player:
             plan_allowed_by_intent = (
                 builder.begun
                 or castle_action == "enclose_castle"
-                or (use_small and (not self.settled or mason.saves(threat) > gate))
+                or (
+                    use_small
+                    and (
+                        not self.settled
+                        or castle_action != "build_front_wall"
+                        or mason.saves(threat) > gate
+                    )
+                )
                 or (castle_action == "dig_moat" and enclose_allowed)
+                or (bool(phase_advance_wanted) and enclose_allowed)
                 or mason.saves(threat) > gate
             )
             if plan_allowed_by_intent:
@@ -7015,8 +7757,73 @@ class Player:
         tower_stone = int(tower_cost[1]) if tower_cost and tower_cost[1] > 0 else 35
         return gate_stone, tower_stone
 
+    def _bastion_tower_target(self, picture):
+        """Target number of high attached bastion towers (1..3) by doctrine, threat, and surplus."""
+        directives = self._mind_directives()
+        castle_intent = (
+            self.mind_decision.castle_intent.action
+            if self.mind_decision is not None and self.mind_decision.castle_intent is not None
+            else None
+        )
+        tower_bias = (
+            float(self.mind_pack.castle.tower_investment_bias)
+            if self.mind_pack is not None and getattr(self.mind_pack, "castle", None) is not None
+            else 0.8
+        )
+        primary_strat = (
+            str(
+                directives.get("active_strategy")
+                or getattr(getattr(self.mind_pack, "portfolio", None), "primary_strategy", "")
+                or ""
+            )
+            if self.mind_pack is not None or directives
+            else ""
+        )
+        if castle_intent == "hold_fortifications" or (
+            tower_bias < 0.25 and castle_intent != "build_and_man_tower"
+        ):
+            return 0
+        gate_stone, tower_stone = self._bastion_stone_costs()
+        stone_now = int(picture.get("stone", 0) or 0)
+        gold_now = int(picture.get("gold", 0) or 0)
+        n_enemies = len(picture.get("enemies") or ())
+        threatened = bool(
+            (picture.get("threats") or {}).get(self.slot)
+            or any((picture.get("approaching") or {}).values())
+            or n_enemies >= 2
+        )
+        surplus = (
+            stone_now >= tower_stone
+            or (len(self.quarries) >= 1 and gold_now >= 400)
+            or gold_now >= 1200
+        )
+        is_turtle = primary_strat == "mil.turtle_then_strike" or tower_bias >= 1.15
+        target = 1
+        if is_turtle and (surplus or threatened):
+            target = 2
+            if (
+                stone_now >= 2 * tower_stone
+                or gold_now >= 2500
+                or (n_enemies >= 2 and surplus)
+                or (
+                    tower_bias >= 1.5 and stone_now >= gate_stone + tower_stone and gold_now >= 1200
+                )
+            ):
+                target = 3
+        elif (
+            (threatened or castle_intent == "build_and_man_tower")
+            and tower_bias >= 0.8
+            and (stone_now >= 2 * tower_stone or gold_now >= 2000)
+        ):
+            target = 2
+        return target
+
     def _wants_bastion(self, picture, *, require_settled=True):
-        """True when this seat should invest stone in a Gatehouse + attached Height-192 Square Tower."""
+        """True when this seat should invest stone in Gatehouse(s) + attached Height-192 Square Towers.
+
+        Allows rich/threatened castles and turtle doctrines (`siege_fortress`) to scale to 2-3
+        high attached towers (unlocking multiple tower ballistae) instead of capping at 1!
+        """
         if (
             self.stopped
             or picture.get("blind")
@@ -7027,8 +7834,14 @@ class Player:
             return False
         fort_towers = picture.get("fortress_towers") or ()
         high_types = (fortress.facts.TOWER_SQUARE_TYPE, fortress.facts.TOWER_ROUND_TYPE)
-        if any(t.get("attached") is True and t.get("type") in high_types for t in fort_towers):
+        attached_high = sum(
+            1 for t in fort_towers if t.get("attached") is True and t.get("type") in high_types
+        )
+        target_towers = self._bastion_tower_target(picture)
+        if target_towers <= 0 or attached_high >= target_towers:
             return False
+        if attached_high >= 1:
+            return True
         castle_intent = (
             self.mind_decision.castle_intent.action
             if self.mind_decision is not None and self.mind_decision.castle_intent is not None
@@ -7199,11 +8012,9 @@ class Player:
                         self._sync_ledger_observed_deduction(gold=spent_buy)
                         self.pays(tick, spent_buy, deducted=True, purpose="fortification")
                         obs_goods_b = picture.get("_observed_goods") or picture.get("goods") or {}
-                        self.awaited[works.STONE] = (
-                            obs_goods_b.get(works.STONE, 0),
-                            tick,
-                            pieces,
-                        )
+                        base_st_b = obs_goods_b.get(works.STONE, 0)
+                        self.awaited[works.STONE] = (base_st_b, tick, pieces)
+                        self._record_pending_market(works.STONE, "buy", pieces, base_st_b, tick)
                         self.bought[works.STONE] = self.bought.get(works.STONE, 0) + pieces
                         self._deduct_materials(picture, gold=spent_buy)
                         self.say(
@@ -7245,6 +8056,7 @@ class Player:
                 for nb in fortress.orthogonal_neighbors(wt):
                     if fortress.on_map(nb) and (logic[cell_fn(nb)] & stairs_bit):
                         stair_anchors.add(wt)
+        tower_target = max(1, self._bastion_tower_target(picture))
         step = fortress.plan_bastion_site(
             home=home,
             threat_origin=threat_origin,
@@ -7258,6 +8070,7 @@ class Player:
             can_place=lambda corner, size: self._bastion_can_place(
                 road_map, corner, size, blocked_tiles, enemy_keeps
             ),
+            max_towers=tower_target,
         )
         if step is None:
             return
@@ -7448,6 +8261,24 @@ class Player:
             and int(picture.get("wood", 0)) >= 20
         ):
             return True
+        breach_req = (
+            self.council.siege_breach_request(picture)
+            if hasattr(getattr(self, "council", None), "siege_breach_request")
+            else None
+        )
+        if breach_req and breach_req.get("needed"):
+            return True
+        enemy_walls = picture.get("enemy_walls") or {}
+        has_enemy_walls = any(
+            (len(v) if isinstance(v, (list, tuple, set)) else int(v or 0)) > 0
+            for v in enemy_walls.values()
+        )
+        if (
+            has_enemy_walls
+            and int(picture.get("gold", 0)) >= 400
+            and int(picture.get("wood", 0)) >= 20
+        ):
+            return True
         return False
 
     def _tower_has_mounted_engine(self, tower, seen, picture=None):
@@ -7628,104 +8459,88 @@ class Player:
                     return cand
         return None
 
-    def _pick_siege_emplacement(
-        self, picture, engine_type, home, threat_origin, blocked_tiles, enemy_keeps
-    ):
-        """Select a firing/emplacement anchor via `ai/brain/emplacement.py` (`emplacement.stands`)
-        that maximizes enemy fortification value in live reach while minimizing visible enemy
-        shooter coverage, falling back cleanly to a safe forward rally tile."""
-        live_fight = self._live_fight()
-        reach_tbl = live_fight.get("reach") or {}
-        rules_range = getattr(self.rules, "unit_range", None) or {}
-        raw_reach = rules_range.get(
-            engine_type,
-            reach_tbl.get(
-                engine_type,
-                (siege.facts.ENGINES.get(engine_type) or {}).get("reach", 75),
-            ),
+    def _active_siege_target(self, picture, *, target_slot=None, campaign_target=None):
+        """Resolve active siege target slot from explicit target, breach demand, campaign, or joint strike."""
+        keeps = picture.get("keeps") or {}
+        enemies = [e for e in (picture.get("enemies") or ()) if e in keeps]
+        if target_slot is not None and target_slot in keeps:
+            return int(target_slot)
+        if campaign_target is not None and campaign_target in keeps:
+            return int(campaign_target)
+        breach_req = (
+            self.council.siege_breach_request(picture)
+            if hasattr(getattr(self, "council", None), "siege_breach_request")
+            else None
         )
-        engine_reach = max(12.0, float(raw_reach) - 3.0)
+        if breach_req and breach_req.get("needed") and breach_req.get("target") in keeps:
+            return int(breach_req["target"])
+        camp_t = getattr(getattr(self, "council", None), "_campaign_target", None)
+        if camp_t is not None and camp_t in keeps:
+            return int(camp_t)
+        for key in ("campaign_target", "joint_target"):
+            val = picture.get(key)
+            if val is not None and val in keeps:
+                return int(val)
+        directives = self._mind_directives()
+        jt = directives.get("joint_target")
+        if jt is not None and jt in keeps:
+            return int(jt)
+        home = picture.get("home") or self.home
+        if enemies and home is not None:
+            return int(min(enemies, key=lambda e: (army.distance(home, keeps[e]), e)))
+        return int(enemies[0]) if enemies else None
 
+    def _pick_siege_emplacement(
+        self,
+        picture,
+        engine_type,
+        home,
+        threat_origin,
+        blocked_tiles,
+        enemy_keeps,
+        *,
+        target_slot=None,
+        campaign_target=None,
+    ):
+        """Select a target-aware, live-rules siege firing tile via `emplacement.select_emplacement`
+        (scoping strictly to the active campaign / ally joint target so Enemy 3 vs Enemy 4 get
+        distinct valid in-range emplacements on both Vanilla 1.41 and Ascension 1.2.0)."""
+        keeps = picture.get("keeps") or {}
+        enemies = [e for e in (picture.get("enemies") or ()) if e in keeps]
+        enemy_keeps_map = {int(e): tuple(keeps[e]) for e in enemies}
+        active_target = self._active_siege_target(
+            picture, target_slot=target_slot, campaign_target=campaign_target
+        )
+        target_keep = enemy_keeps_map.get(active_target) if active_target is not None else None
+        if target_keep is None and enemy_keeps:
+            target_keep = tuple(enemy_keeps[0])
+        choice = emplacement.select_emplacement(
+            int(engine_type),
+            tuple(home),
+            target_slot=active_target,
+            campaign_target=campaign_target,
+            target_keep=target_keep,
+            enemy_keeps=enemy_keeps_map or None,
+            enemy_fortifications=picture.get("enemy_fortifications"),
+            enemy_walls=picture.get("enemy_walls"),
+            hostile=picture.get("hostile"),
+            hostile_kinds=picture.get("hostile_kinds"),
+            blocked=blocked_tiles,
+            rules=self.rules,
+            fight=self._live_fight(),
+            map_size=hands.MAP_TILES,
+        )
+        self._last_emplacement_choice = choice
+        if choice is not None:
+            return tuple(choice.place)
         dx = threat_origin[0] - home[0]
         dy = threat_origin[1] - home[1]
         dist = math.hypot(dx, dy) or 1.0
         step_d = min(18.0, max(10.0, dist * 0.25))
-        fallback_rally = (
+        return (
             max(4, min(hands.MAP_TILES - 5, round(home[0] + dx / dist * step_d))),
             max(4, min(hands.MAP_TILES - 5, round(home[1] + dy / dist * step_d))),
         )
-
-        targets = []
-        forts_by_enemy = picture.get("enemy_fortifications") or {}
-        for f_list in forts_by_enemy.values():
-            if not isinstance(f_list, (list, tuple)):
-                continue
-            for item in f_list:
-                if not isinstance(item, dict):
-                    continue
-                btype = int(item.get("type", 0))
-                if btype in (67, 68):
-                    continue
-                fx, fy = item.get("x"), item.get("y")
-                if fx is None or fy is None:
-                    continue
-                w = float(situation.FORTIFICATION_WEIGHTS.get(btype, 6.0))
-                targets.append((int(fx), int(fy), w))
-        if not targets:
-            for ek in enemy_keeps:
-                targets.append((int(ek[0]), int(ek[1]), 10.0))
-        if not targets:
-            return fallback_rally
-
-        hostile = picture.get("hostile") or {}
-        hostile_kinds = picture.get("hostile_kinds") or {}
-        shooters = []
-        for hnr, hpos in hostile.items():
-            hkind = int(hostile_kinds.get(hnr, 0))
-            s_reach = rules_range.get(hkind, reach_tbl.get(hkind, 0))
-            if s_reach and float(s_reach) > 0.0:
-                shooters.append((int(hpos[0]), int(hpos[1]), float(s_reach)))
-
-        anchor_tgt = min(
-            targets,
-            key=lambda t: (army.distance((t[0], t[1]), home), -t[2], t[0], t[1]),
-        )
-        tx, ty = anchor_tgt[0], anchor_tgt[1]
-        vx = home[0] - tx
-        vy = home[1] - ty
-        vnorm = math.hypot(vx, vy) or 1.0
-        base_ang = math.atan2(vy / vnorm, vx / vnorm)
-
-        candidates = []
-        seen_cands = set()
-        for r_frac in (0.95, 0.85, 0.72):
-            rad = max(12.0, engine_reach * r_frac)
-            for deg in (0, 15, -15, 30, -30, 45, -45, 65, -65, 90, -90):
-                ang = base_ang + math.radians(deg)
-                cx = round(tx + rad * math.cos(ang))
-                cy = round(ty + rad * math.sin(ang))
-                pt = (cx, cy)
-                if (
-                    pt not in seen_cands
-                    and 4 <= cx <= hands.MAP_TILES - 5
-                    and 4 <= cy <= hands.MAP_TILES - 5
-                    and pt not in blocked_tiles
-                    and all(army.distance(pt, ek) >= 22 for ek in enemy_keeps)
-                ):
-                    seen_cands.add(pt)
-                    candidates.append(pt)
-        if fallback_rally not in seen_cands and fallback_rally not in blocked_tiles:
-            seen_cands.add(fallback_rally)
-            candidates.append(fallback_rally)
-        if not candidates:
-            return fallback_rally
-
-        stands = emplacement.stands(candidates, targets, shooters, engine_reach, home=home)
-        if not stands:
-            return fallback_rally
-        safe_stands = [st for st in stands if st.shooters == 0]
-        chosen = safe_stands[-1] if safe_stands else stands[0]
-        return tuple(chosen.place)
 
     def manage_siege_production(self, tick, view, picture, mind_bundle=None, *, seen=None):
         """Fail-closed live siege production pipeline (OpenSHC verified IDs & commands):
@@ -7985,12 +8800,14 @@ class Player:
             corpus.schema.BT_CATAPULT,
             corpus.schema.BT_TREBUCHET,
             corpus.schema.BT_BATTERINGRAM,
+            corpus.schema.BT_SHIELD,
         )
         tower_engine_types = (siege.facts.BALLISTA, siege.facts.MANGONEL)
         field_engine_types = (
             siege.facts.CATAPULT,
             siege.facts.TREBUCHET,
             siege.facts.BATTERING_RAM,
+            siege.facts.PORTABLE_SHIELD,
         )
         live_engineers = []
         live_tower_engines = []
@@ -8046,6 +8863,8 @@ class Player:
                 * int(siege.ENGINE_CREW_REQUIRED[siege.facts.TREBUCHET])
                 + int(buildings.get(corpus.schema.BT_BATTERINGRAM, 0))
                 * int(siege.ENGINE_CREW_REQUIRED[siege.facts.BATTERING_RAM])
+                + int(buildings.get(corpus.schema.BT_SHIELD, 0))
+                * int(siege.ENGINE_CREW_REQUIRED[siege.facts.PORTABLE_SHIELD])
             )
         unmanned_ballista_crew = sum(
             int(siege.ENGINE_CREW_REQUIRED.get(eng_u["type"], 2))
@@ -8053,14 +8872,47 @@ class Player:
             if self._is_tower_engine_unmanned(eng_u, live_engineers, busy_eng_states)
         )
 
-        target_field_engines = 3 if siege_aff >= 1.0 else 2
+        # Target-aware multi-engine siege production plan via live `rules` (trebuchets, rams,
+        # portable shields, and catapults — not catapult-only!).
+        active_siege_target = self._active_siege_target(picture)
+        existing_by_engine = {
+            siege.facts.TREBUCHET: int(units.get(siege.facts.TREBUCHET, 0))
+            + int(buildings.get(corpus.schema.BT_TREBUCHET, 0)),
+            siege.facts.CATAPULT: int(units.get(siege.facts.CATAPULT, 0))
+            + int(buildings.get(corpus.schema.BT_CATAPULT, 0)),
+            siege.facts.BATTERING_RAM: int(units.get(siege.facts.BATTERING_RAM, 0))
+            + int(buildings.get(corpus.schema.BT_BATTERINGRAM, 0)),
+            siege.facts.PORTABLE_SHIELD: int(units.get(siege.facts.PORTABLE_SHIELD, 0))
+            + int(buildings.get(corpus.schema.BT_SHIELD, 0)),
+        }
+        live_siege_plan = siege.plan_live_siege_production(
+            picture,
+            rules=self.rules,
+            fight=self._live_fight(),
+            target_slot=active_siege_target,
+            existing_engines=existing_by_engine,
+            blocked=blocked_tiles,
+        )
+        self._last_siege_plan = live_siege_plan
+        fp_siege = live_siege_plan.force_plan
+        planned_force_total = sum(
+            max(existing_by_engine.get(eng_u, 0), int(want_n))
+            for eng_u, want_n in (
+                (siege.facts.TREBUCHET, fp_siege.trebuchets),
+                (siege.facts.CATAPULT, fp_siege.catapults),
+                (siege.facts.BATTERING_RAM, fp_siege.battering_rams),
+                (siege.facts.PORTABLE_SHIELD, fp_siege.portable_shields),
+            )
+        )
+        target_field_engines = max(3 if siege_aff >= 1.0 else 2, planned_force_total)
         ballista_crew_req = int(siege.ENGINE_CREW_REQUIRED[siege.facts.BALLISTA])
         cat_crew_req = int(siege.ENGINE_CREW_REQUIRED[siege.facts.CATAPULT])
         needed_now = 2 + tent_crew_needed + unmanned_ballista_crew
-        planned_crew = ballista_crew_req * len(free_towers) + cat_crew_req * min(
-            2, target_field_engines
+        planned_crew = max(
+            ballista_crew_req * len(free_towers) + cat_crew_req * min(2, target_field_engines),
+            ballista_crew_req * len(free_towers) + int(fp_siege.engineers_needed),
         )
-        max_eng_cap = 12 if tent_crew_needed >= 4 else 8
+        max_eng_cap = 14 if (tent_crew_needed >= 4 or fp_siege.engineers_needed >= 8) else 10
         target_engineers = min(max_eng_cap, max(4, busy_engineers + max(needed_now, planned_crew)))
 
         free_peasants = max(0, int(picture.get("idle_peasants", 0)) - getattr(self, "mustered", 0))
@@ -8275,14 +9127,24 @@ class Player:
         if self.stopped:
             return actions
 
-        # --- Step D: Field Catapult Siege Tent (`M_MAPPER_CATAPULT = 190`, `BT_CATAPULT = 80`, 3x3) ---
-        cat_crew = int(siege.ENGINE_CREW_REQUIRED[siege.facts.CATAPULT])
+        # --- Step D: Target-Aware Multi-Engine Field Siege Tents (Trebuchet/Catapult/Ram/Shield) ---
+        breach_req = (
+            self.council.siege_breach_request(picture)
+            if hasattr(getattr(self, "council", None), "siege_breach_request")
+            else None
+        )
         want_field = (
             siege_aff >= 0.45
             or primary_role == "siege_breach"
+            or bool(breach_req and breach_req.get("needed"))
+            or live_siege_plan.next_engine is not None
             or any(
                 self._fortification_score(v) >= 6.0
                 for v in (picture.get("enemy_fortifications") or {}).values()
+            )
+            or any(
+                (len(v) if isinstance(v, (list, tuple, set)) else int(v or 0)) > 0
+                for v in (picture.get("enemy_walls") or {}).values()
             )
         )
         # Prune finished/expired in-flight field siege tent placements (~320-600 ticks to finish)
@@ -8296,30 +9158,63 @@ class Player:
             int(units.get(siege.facts.CATAPULT, 0))
             + int(units.get(siege.facts.TREBUCHET, 0))
             + int(units.get(siege.facts.BATTERING_RAM, 0))
+            + int(units.get(siege.facts.PORTABLE_SHIELD, 0))
         )
         standing_tents = (
             int(buildings.get(corpus.schema.BT_CATAPULT, 0))
             + int(buildings.get(corpus.schema.BT_TREBUCHET, 0))
             + int(buildings.get(corpus.schema.BT_BATTERINGRAM, 0))
+            + int(buildings.get(corpus.schema.BT_SHIELD, 0))
         )
         inflight_field = max(standing_tents, len(self._siege_tents_asked))
+
+        # Select the next engine to build from `live_siege_plan` respecting live engineer crew & resources
+        ordered_candidates = []
+        if live_siege_plan.next_engine is not None:
+            ordered_candidates.append(live_siege_plan.next_engine)
+        for eng_u, wanted_n in (
+            (siege.facts.TREBUCHET, fp_siege.trebuchets),
+            (siege.facts.CATAPULT, fp_siege.catapults),
+            (siege.facts.BATTERING_RAM, fp_siege.battering_rams),
+            (siege.facts.PORTABLE_SHIELD, fp_siege.portable_shields),
+        ):
+            if existing_by_engine.get(eng_u, 0) < wanted_n and eng_u not in ordered_candidates:
+                ordered_candidates.append(eng_u)
+        if not ordered_candidates and want_field:
+            ordered_candidates.append(siege.facts.CATAPULT)
+
+        chosen_engine = None
+        for cand_eng in ordered_candidates:
+            if cand_eng in _SIEGE_TENT_SPECS and own_engineers >= int(
+                siege.ENGINE_CREW_REQUIRED.get(cand_eng, 2)
+            ):
+                chosen_engine = cand_eng
+                break
+
         if (
             want_field
-            and own_engineers >= cat_crew
+            and chosen_engine is not None
             and (existing_field + inflight_field) < target_field_engines
         ):
+            eng_bt, eng_mapper, eng_wanted_code, eng_action_tag, eng_size = _SIEGE_TENT_SPECS[
+                chosen_engine
+            ]
             try:
-                cat_cost = self._siege_building_cost(corpus.schema.BT_CATAPULT)
+                eng_cost = self._siege_building_cost(eng_bt)
             except hands.NotStamped:
-                self.halt(tick, "Die Kostenabfrage für das Katapult")
+                self.halt(tick, "Die Kostenabfrage für das Belagerungsgerät")
                 return actions
             have_gold = int(picture.get("gold", 0))
             have_stone = int(picture.get("stone", 0))
             have_wood = int(picture.get("wood", 0))
+            have_iron = int(
+                (picture.get("goods") or {}).get(works.IRON, picture.get("iron", 0)) or 0
+            )
             stone_price = (self.buying or {}).get(works.STONE)
             if (
-                cat_cost["stone"] > have_stone
-                and have_wood >= cat_cost["wood"]
+                eng_cost["stone"] > have_stone
+                and have_wood >= eng_cost["wood"]
+                and have_iron >= eng_cost.get("iron", 0)
                 and stone_price
                 and stone_price > 0
                 and buildings.get(economy.MARKET_TYPE)
@@ -8327,18 +9222,18 @@ class Player:
                 and works.STONE not in self.awaited
                 and hasattr(self.hands, "buy")
             ):
-                lacks_stone = cat_cost["stone"] - have_stone
+                lacks_stone = eng_cost["stone"] - have_stone
                 lots = math.ceil(lacks_stone / economy.LOT)
                 buy_gold = lots * economy.LOT * stone_price
                 room = layout.room(self.slots, works.STONE, STONE_IN_A_PART)
                 if room is not None:
                     lots = min(lots, room // economy.LOT)
-                if lots > 0 and self.ledger.available("gold") >= (cat_cost["gold"] + buy_gold):
+                if lots > 0 and self.ledger.available("gold") >= (eng_cost["gold"] + buy_gold):
                     tok_st = self.ledger.reserve(
                         "siege",
                         gold=float(buy_gold),
                         allow_below_defense_chest=False,
-                        label="catapult_stone",
+                        label="siege_engine_stone",
                     )
                     if tok_st is not None:
                         buy_order = {
@@ -8355,7 +9250,7 @@ class Player:
                             bought = self.hands.buy(works.STONE, lots)
                         except hands.NotStamped:
                             self.ledger.release(tok_st)
-                            self.halt(tick, "Ein Steinkauf am Markt für ein Katapult")
+                            self.halt(tick, "Ein Steinkauf am Markt für ein Belagerungsgerät")
                             self.note("order", tick, answer="not_stamped", number=0, **buy_order)
                             return actions
                         except hands.NoAnswer:
@@ -8382,15 +9277,15 @@ class Player:
                                 obs_goods_c = (
                                     picture.get("_observed_goods") or picture.get("goods") or {}
                                 )
-                                self.awaited[works.STONE] = (
-                                    obs_goods_c.get(works.STONE, have_stone),
-                                    tick,
-                                    pieces,
+                                base_st_c = obs_goods_c.get(works.STONE, have_stone)
+                                self.awaited[works.STONE] = (base_st_c, tick, pieces)
+                                self._record_pending_market(
+                                    works.STONE, "buy", pieces, base_st_c, tick
                                 )
                                 self.bought[works.STONE] = self.bought.get(works.STONE, 0) + pieces
                                 self._deduct_materials(picture, gold=spent_buy)
                                 self.say(
-                                    "Takt %d: kauft %d Stein am Markt (%g Gold das Stück) für ein Katapult."
+                                    "Takt %d: kauft %d Stein am Markt (%g Gold das Stück) für ein Belagerungsgerät."
                                     % (tick, pieces, stone_price)
                                 )
                                 actions.append("buy_catapult_stone")
@@ -8398,29 +9293,37 @@ class Player:
                             else:
                                 self.ledger.release(tok_st)
                                 self.shut[works.STONE] = tick // economy.MONTH_TICKS
-            if self.ledger.can_afford(
-                gold=float(cat_cost["gold"]),
-                stone=float(cat_cost["stone"]),
-                wood=float(cat_cost["wood"]),
+            if have_iron >= eng_cost.get("iron", 0) and self.ledger.can_afford(
+                gold=float(eng_cost["gold"]),
+                stone=float(eng_cost["stone"]),
+                wood=float(eng_cost["wood"]),
                 allow_below_defense_chest=False,
             ):
                 for tx, ty in (pt for pt, _ in self._siege_tents_asked):
                     for ox in range(3):
                         for oy in range(3):
                             blocked_tiles.add((tx + ox, ty + oy))
-                rally_tile = self._pick_siege_emplacement(
-                    picture,
-                    siege.facts.CATAPULT,
-                    home,
-                    threat_origin,
-                    blocked_tiles,
-                    enemy_keeps,
-                )
-                cat_spec = {"mapper": siege.facts.M_MAPPER_CATAPULT, "b": 3, "richtung": 0}
+                if (
+                    live_siege_plan.emplacement_choice is not None
+                    and live_siege_plan.next_engine == chosen_engine
+                ):
+                    rally_tile = tuple(live_siege_plan.emplacement_choice.place)
+                    self._last_emplacement_choice = live_siege_plan.emplacement_choice
+                else:
+                    rally_tile = self._pick_siege_emplacement(
+                        picture,
+                        chosen_engine,
+                        home,
+                        threat_origin,
+                        blocked_tiles,
+                        enemy_keeps,
+                        target_slot=active_siege_target,
+                    )
+                tent_spec = {"mapper": eng_mapper, "b": eng_size, "richtung": 0}
                 place = self._find_siege_site(
-                    cat_spec,
+                    tent_spec,
                     rally_tile,
-                    3,
+                    eng_size,
                     blocked_tiles,
                     enemy_keeps,
                     hostile=picture.get("hostile"),
@@ -8438,9 +9341,9 @@ class Player:
                     if fallback_tile != rally_tile:
                         rally_tile = fallback_tile
                         place = self._find_siege_site(
-                            cat_spec,
+                            tent_spec,
                             rally_tile,
-                            3,
+                            eng_size,
                             blocked_tiles,
                             enemy_keeps,
                             hostile=picture.get("hostile"),
@@ -8449,25 +9352,29 @@ class Player:
                 if place is not None:
                     tok_cat = self.ledger.reserve(
                         "siege",
-                        gold=float(cat_cost["gold"]),
-                        wood=float(cat_cost["wood"]),
-                        stone=float(cat_cost["stone"]),
+                        gold=float(eng_cost["gold"]),
+                        wood=float(eng_cost["wood"]),
+                        stone=float(eng_cost["stone"]),
                         allow_below_defense_chest=False,
-                        label="catapult_tent",
+                        label=eng_action_tag,
                     )
                     if tok_cat is not None:
                         decision = {
-                            "wanted": "BT_CATAPULT",
+                            "wanted": eng_wanted_code,
                             "purpose": "siege",
                             "around": list(rally_tile),
                             "place": list(place),
-                            "because": {"gold": have_gold, "stone": have_stone},
+                            "because": {
+                                "gold": have_gold,
+                                "stone": have_stone,
+                                "target": active_siege_target,
+                            },
                         }
                         try:
-                            taken = self.hands.build(cat_spec, place)
+                            taken = self.hands.build(tent_spec, place)
                         except hands.NotStamped:
                             self.ledger.release(tok_cat)
-                            self.halt(tick, "Der Bauauftrag für ein Katapult-Belagerungszelt")
+                            self.halt(tick, "Der Bauauftrag für ein Belagerungszelt")
                             self.note("decision", tick, answer="not_stamped", **decision)
                             return actions
                         except hands.NoAnswer:
@@ -8480,30 +9387,38 @@ class Player:
                         if taken:
                             self.ledger.commit(
                                 tok_cat,
-                                actual_gold=float(cat_cost["gold"]),
-                                actual_wood=float(cat_cost["wood"]),
-                                actual_stone=float(cat_cost["stone"]),
+                                actual_gold=float(eng_cost["gold"]),
+                                actual_wood=float(eng_cost["wood"]),
+                                actual_stone=float(eng_cost["stone"]),
                                 balance_already_deducted=True,
                             )
                             self._siege_tents_asked.append((place, self.given(tick)))
                             self._deduct_materials(
                                 picture,
-                                wood=cat_cost["wood"],
-                                stone=cat_cost["stone"],
-                                gold=cat_cost["gold"],
+                                wood=eng_cost["wood"],
+                                stone=eng_cost["stone"],
+                                iron=eng_cost.get("iron", 0),
+                                gold=eng_cost["gold"],
                             )
                             self._sync_ledger_observed_deduction(
-                                gold=cat_cost["gold"],
-                                wood=cat_cost["wood"],
-                                stone=cat_cost["stone"],
+                                gold=eng_cost["gold"],
+                                wood=eng_cost["wood"],
+                                stone=eng_cost["stone"],
                             )
-                            self.pays(tick, cat_cost["gold"], deducted=True, purpose="siege")
+                            self.pays(tick, eng_cost["gold"], deducted=True, purpose="siege")
                             self.say(
-                                "Takt %d: stellt ein Katapult-Belagerungszelt bei (%d,%d) auf "
+                                "Takt %d: stellt ein Belagerungszelt (%s) bei (%d,%d) auf "
                                 "(%d Gold, %d Stein)."
-                                % (tick, place[0], place[1], cat_cost["gold"], cat_cost["stone"])
+                                % (
+                                    tick,
+                                    eng_wanted_code,
+                                    place[0],
+                                    place[1],
+                                    eng_cost["gold"],
+                                    eng_cost["stone"],
+                                )
                             )
-                            actions.append("catapult_tent")
+                            actions.append(eng_action_tag)
                         else:
                             self.ledger.release(tok_cat)
                             self._siege_bad.add(place)
@@ -8606,11 +9521,12 @@ class Player:
             and not self._engineer_is_busy_siege(e, busy_eng_states)
         ]
 
-        # Priority E1: Build Catapult / Trebuchet / Battering Ram Siege Tents (`BT=80, 81, 82`)
+        # Priority E1: Build Catapult / Trebuchet / Battering Ram / Shield Siege Tents (`BT=80..84`)
         tent_labels = {
             corpus.schema.BT_CATAPULT: "Katapult-Belagerungszelt",
             corpus.schema.BT_TREBUCHET: "Tribock-Belagerungszelt",
             corpus.schema.BT_BATTERINGRAM: "Rammbock-Belagerungszelt",
+            corpus.schema.BT_SHIELD: "Schild-Belagerungszelt",
         }
         for tent in sorted(live_tents, key=lambda b: b["nr"]):
             tent_nr = tent["nr"]
@@ -9122,20 +10038,34 @@ class Player:
             op_pop = float(self.opening_strategy.get("target_popularity", 0) or 0)
             if op_pop > self.rules.top_arrivals_popularity():
                 pop_floor = max(pop_floor, op_pop)
-        if self.mind_pack is not None:
-            pop_buf = float(self.mind_pack.economy.pop_buffer)
+        if self.mind_pack is not None or self.mind_decision is not None:
+            from ai.mind.decision import TAX_MODE_CONTRACTS
+
+            pop_buf = (
+                float(self.mind_pack.economy.pop_buffer) if self.mind_pack is not None else 55.0
+            )
             pop_floor = max(pop_floor, pop_buf)
+            directives = self._mind_directives()
             eco_int = self.mind_decision.economy_intent if self.mind_decision is not None else None
-            tax_mode = eco_int.params.get("tax_mode") if eco_int is not None else None
+            tax_mode = directives.get("tax_mode") or (
+                eco_int.params.get("tax_mode") if eco_int is not None else None
+            )
+            tax_contract = TAX_MODE_CONTRACTS.get(tax_mode) if tax_mode else None
             eco_act = eco_int.action if eco_int is not None else None
             if (
-                picture["popularity"] < pop_buf
+                (self.mind_pack is not None and picture["popularity"] < pop_buf)
                 or tax_mode == "cut_tax_boost_pop"
                 or eco_act == "stabilize_popularity"
             ):
                 target_tax = min(target_tax, neutral_tax)
+                ration_boost_ok = (
+                    bool(tax_contract.get("ration_boost_allowed"))
+                    if tax_contract is not None
+                    else True
+                )
                 if (
-                    picture["popularity"] < pop_buf - 2.0
+                    ration_boost_ok
+                    and picture["popularity"] < pop_buf - 2.0
                     and target_rations is not None
                     and target_rations < economy.DOUBLE
                 ):
@@ -9147,6 +10077,30 @@ class Player:
                     )
                     if picture["food"] >= max(5, week_need):
                         target_rations = next_r
+            elif tax_contract is not None and tax_contract.get("harvest_allowed"):
+                # Honor Mind `raise_tax_harvest`: step tax UP when popularity headroom allows
+                # while protecting arrival speed during growth and staying above `pop_buffer`.
+                tax_change = self.rules.tax.pop_weekly
+                min_keep_pop = max(
+                    pop_buf,
+                    float(self.rules.top_arrivals_popularity()) if growing else pop_buf,
+                    pop_floor if growing else pop_buf,
+                )
+                harvest_floor = max(target_tax, neutral_tax)
+                harvest_cap = min(
+                    len(tax_change) - 1,
+                    max(int(picture.get("tax_level", neutral_tax)), harvest_floor) + 2,
+                )
+                best_harvest = target_tax
+                for cand_lvl in range(harvest_floor + 1, harvest_cap + 1):
+                    after_week = (
+                        picture["popularity"]
+                        + picture["weekly_change_without_tax"]
+                        + tax_change[cand_lvl] / hundredths
+                    )
+                    if after_week >= min_keep_pop:
+                        best_harvest = cand_lvl
+                target_tax = best_harvest
             elif not growing and target_tax > neutral_tax:
                 tax_change = self.rules.tax.pop_weekly
                 after_week = (
@@ -9251,6 +10205,8 @@ class Player:
         # the wood of what she has ordered is not for sale (build has taken it off the picture's)
         goods = dict(picture["goods"])
         goods[works.WOOD] = picture["wood"]
+        # Settle pending market sales/purchases against observed goods deltas and expire stale ops
+        self._settle_pending_market(tick, goods, wood_stock=picture["wood"])
         # the stock she remembers of a ware holds a second sale back only while the eye still shows that very stock
         # (the second checker's P14: a store that came back to the same number stopped her sales for good)
         self.sold = {ware: stock for ware, stock in self.sold.items() if goods.get(ware) == stock}
@@ -9369,6 +10325,7 @@ class Player:
             ):
                 kept_wares[w_res] = max(kept_wares.get(w_res, 0), qty)
         kept_wares, built_with = ({}, 0) if short else (kept_wares, self.wood_most)
+        trade_directives = self._mind_directives() if not short else {}
         if not short and self.mind_pack is not None:
             food_reserve = int(self.mind_pack.economy.food_reserve_units)
             cur_food_keep = sum(kept_wares.get(fw, 0) for fw in works.FOOD)
@@ -9384,6 +10341,12 @@ class Player:
                     )
                 )
                 built_with = max(built_with, wood_reserve)
+        if not short and trade_directives:
+            if trade_directives.get("food_reserve_met") is False:
+                for fw in works.FOOD:
+                    kept_wares[fw] = max(kept_wares.get(fw, 0), int(goods.get(fw, 0)))
+            if trade_directives.get("wood_reserve_met") is False and built_with is not None:
+                built_with = max(built_with, int(picture["wood"]))
         if built_with is not None and not short:
             built_with += self.shop_wood(economy.MONTH_TICKS)
         if short and self.once_for("emergency_sale", tick // economy.MONTH_TICKS):
@@ -9418,10 +10381,7 @@ class Player:
                     % WARES[ware][1]
                 )
                 continue
-            self.sold[ware] = stock
-            self.sales[ware] = self.sales.get(ware, 0) + pieces
-            if ware in works.FOOD:
-                self.sold_food += pieces
+            self._record_pending_market(ware, "sell", pieces, stock, tick)
             if ware not in self.selling:
                 self.selling.add(ware)
                 self.say(
@@ -9982,6 +10942,9 @@ class Player:
             return False
         tick = int(view.get("tick", picture.get("tick", 0)))
         month = tick // economy.MONTH_TICKS
+        self._settle_pending_market(
+            tick, picture.get("goods") or {}, wood_stock=picture.get("wood")
+        )
         acted = False
 
         # Step 1: Liquidate non-essential stockpile surplus in safe priority order ONLY until we
@@ -10054,8 +11017,7 @@ class Player:
                 if not taken:
                     continue
                 acted = True
-                self.sold[ware] = stock
-                self.sales[ware] = self.sales.get(ware, 0) + pieces
+                self._record_pending_market(ware, "sell", pieces, stock, tick)
                 sell_unit = (self.prices or {}).get(ware) or self.rules.sell_unit_price(ware) or 1
                 est_raised += pieces * float(sell_unit)
                 if self.once_for("wood_collapse_sell", (ware, month)):
@@ -10100,8 +11062,9 @@ class Player:
                         )
                         if taken:
                             acted = True
-                            self.sold[works.STONE] = stone_stock
-                            self.sales[works.STONE] = self.sales.get(works.STONE, 0) + pieces
+                            self._record_pending_market(
+                                works.STONE, "sell", pieces, stone_stock, tick
+                            )
                             sell_unit = (
                                 (self.prices or {}).get(works.STONE)
                                 or self.rules.sell_unit_price(works.STONE)
@@ -10168,6 +11131,9 @@ class Player:
                     self.awaited[works.WOOD] = (stock_before, tick, pieces)
                     self.bought_at = (stock_before + self.held_back, self.given(tick), pieces)
                     self.bought[works.WOOD] = self.bought.get(works.WOOD, 0) + pieces
+                    self._record_pending_market(
+                        works.WOOD, "buy", pieces, stock_before + self.held_back, tick
+                    )
                     self.pays(tick, pieces * wood_price, deducted=True)
                     self._deduct_materials(picture, gold=pieces * wood_price)
                     self._sync_ledger_observed_deduction(gold=pieces * wood_price)
@@ -10811,23 +11777,71 @@ class Player:
             nr for g_order in (self.garrison_orders or ()) for nr in g_order.unit_ids
         ) | frozenset(self._garrison_targets.keys())
         mind_extras = {}
+        camp_st_pre = getattr(self.council, "_campaign_state", None)
+        council_lord_finish_locked = bool(
+            hasattr(self.council, "_is_lord_finish_locked")
+            and self.council._is_lord_finish_locked(picture)
+        )
         if mind_dec is not None:
+            directives = self._mind_directives(mind_dec)
             mil = mind_dec.military_intent
             mil_params = getattr(mil, "params", None) or {}
-            active_strategy = str(getattr(mind_dec, "active_strategy", "") or "")
-            emergency = mil.action in ("defend_home", "emergency_home_defense") or bool(
-                mil_params.get("home_crisis_active", False)
+            active_strategy = str(
+                directives.get("active_strategy") or getattr(mind_dec, "active_strategy", "") or ""
             )
+            active_ace = directives.get("active_ace", getattr(mind_dec, "active_ace", None))
+            home_crisis_preempted = bool(directives.get("home_crisis_preempted", False))
+            assault_active = bool(
+                directives.get("assault_active", False)
+                or (
+                    camp_st_pre is not None
+                    and camp_st_pre.mode == "assault"
+                    and bool(camp_st_pre.unit_ids)
+                )
+            )
+            lord_finish_active = bool(
+                directives.get("lord_finish_active", False) or council_lord_finish_locked
+            )
+            recall_mode = str(directives.get("recall_mode") or "none")
+            recall_units_needed = int(directives.get("recall_units_needed", 0) or 0)
+            deployment_ready = directives.get("deployment_ready")
+            home_collapse = bool(mil_params.get("home_collapse", False) or recall_mode == "full")
+            raw_emergency = (
+                mil.action in ("defend_home", "emergency_home_defense")
+                or bool(mil_params.get("home_crisis_active", False))
+                or home_crisis_preempted
+            )
+            # Partial recall during an active assault or an active Lord-finish lock NEVER
+            # aborts the entire campaign unless home keep faces genuine collapse (`recall_mode == "full"`).
+            if lord_finish_active and not home_collapse:
+                emergency = False
+            elif recall_mode == "partial" and assault_active and not home_collapse:
+                emergency = False
+            else:
+                emergency = raw_emergency
             mind_extras["mind_decision"] = mind_dec
             mind_extras["mind_emergency_defense"] = emergency
             mind_extras["home_crisis"] = emergency
+            mind_extras["home_crisis_preempted"] = home_crisis_preempted
             mind_extras["active_strategy"] = active_strategy
+            if active_ace is not None:
+                mind_extras["active_ace"] = active_ace
+            mind_extras["assault_active"] = assault_active
+            mind_extras["lord_finish_active"] = lord_finish_active
+            mind_extras["recall_mode"] = recall_mode
+            mind_extras["recall_units_needed"] = recall_units_needed
+            if deployment_ready is not None:
+                mind_extras["deployment_ready"] = bool(deployment_ready)
+            if home_collapse:
+                mind_extras["home_collapse"] = True
             mind_extras["military_action"] = str(mil.action or "")
-            squad_fronts = int(mil_params.get("squad_fronts", 1) or 1)
+            squad_fronts = int(
+                directives.get("squad_fronts", mil_params.get("squad_fronts", 1)) or 1
+            )
             if str(mil.action or "").startswith("multi_front_strike:"):
                 squad_fronts = max(2, squad_fronts)
             mind_extras["squad_fronts"] = squad_fronts
-            lord_order = str(mil_params.get("lord_order", "") or "")
+            lord_order = str(directives.get("lord_order", mil_params.get("lord_order", "")) or "")
             if lord_order:
                 mind_extras["lord_order"] = lord_order
             if self.mind_pack is not None:
@@ -10839,23 +11853,28 @@ class Player:
                 mind_extras["campaign_harass_enabled"] = False
                 mind_extras["commit_attack"] = False
             elif self.mind_pack is not None:
-                explicit_commit = mil_params.get("commit_attack")
+                explicit_commit = directives.get("commit_attack", mil_params.get("commit_attack"))
                 is_explicit_harass = str(mil.action or "").startswith(
                     ("harass", "raid", "skirmish")
                 ) or bool(mil_params.get("harass_authorized"))
-                is_defensive_hold = _is_mind_hold(mil.action) or (
-                    explicit_commit is False and not is_explicit_harass
+                is_defensive_hold = not lord_finish_active and (
+                    _is_mind_hold(mil.action)
+                    or (explicit_commit is False and not is_explicit_harass)
                 )
                 is_commit_action = mil.action == "launch_strike" or str(
                     mil.action or ""
                 ).startswith(("focused_strike:", "multi_front_strike:"))
-                if explicit_commit is False:
+                if lord_finish_active:
+                    effective_commit = True
+                elif explicit_commit is False:
                     effective_commit = False
                 elif explicit_commit is True:
                     effective_commit = not _is_mind_hold(mil.action)
                 else:
                     effective_commit = is_commit_action
                 mind_extras["commit_attack"] = effective_commit
+                if lord_finish_active:
+                    mind_extras["campaign_assault_enabled"] = True
                 # AIPackV2.military.risk_quantile is downside conservatism (0.25 aggressive ..
                 # 0.90 cautious). Convert to strike.py risk appetite (0.0 cautious .. 1.0
                 # aggressive) and nudge by active_strategy.
@@ -10917,17 +11936,21 @@ class Player:
                     if standing_ranged < 12 and mob_share < 0.25:
                         mind_extras["campaign_harass_enabled"] = False
             else:
-                explicit_commit = mil_params.get("commit_attack")
+                explicit_commit = directives.get("commit_attack", mil_params.get("commit_attack"))
                 is_explicit_harass = str(mil.action or "").startswith(
                     ("harass", "raid", "skirmish")
                 ) or bool(mil_params.get("harass_authorized"))
-                is_defensive_hold = _is_mind_hold(mil.action) or (
-                    explicit_commit is False and not is_explicit_harass
+                is_defensive_hold = not lord_finish_active and (
+                    _is_mind_hold(mil.action)
+                    or (explicit_commit is False and not is_explicit_harass)
                 )
                 is_commit_action = mil.action == "launch_strike" or str(
                     mil.action or ""
                 ).startswith(("focused_strike:", "multi_front_strike:"))
-                if explicit_commit is False:
+                if lord_finish_active:
+                    mind_extras["commit_attack"] = True
+                    mind_extras["campaign_assault_enabled"] = True
+                elif explicit_commit is False:
                     mind_extras["commit_attack"] = False
                 elif explicit_commit is True:
                     mind_extras["commit_attack"] = not _is_mind_hold(mil.action)
@@ -10939,10 +11962,14 @@ class Player:
             if team_int is not None:
                 team_act = str(team_int.action or "")
                 mind_extras["team_action"] = team_act
-                jt = team_int.params.get("joint_target")
+                jt = directives.get("joint_target", team_int.params.get("joint_target"))
                 if jt is not None:
                     mind_extras["joint_target"] = int(jt)
-                if team_act == "defend_ally" and not self.council.campaign_out:
+                if (
+                    team_act == "defend_ally"
+                    and not self.council.campaign_out
+                    and not lord_finish_active
+                ):
                     ally_threats = any(
                         bool((picture.get("threats") or {}).get(a))
                         for a in (picture.get("allies") or ())
@@ -10954,6 +11981,11 @@ class Player:
                 mind_extras["ally_defense_priority"] = float(
                     self.mind_pack.team.ally_defense_priority
                 )
+        elif council_lord_finish_locked:
+            mind_extras["lord_finish_active"] = True
+            mind_extras["assault_active"] = True
+            mind_extras["campaign_assault_enabled"] = True
+            mind_extras["commit_attack"] = True
         # 2v2 shared campaign targets: read active allied campaigns on our team bucket cleanly
         # (mirroring how `self.fronts` shares assassin plans) and feed `joint_target`!
         allies_list = picture.get("allies") or ()
@@ -10996,9 +12028,33 @@ class Player:
         if sync_storm_on:
             mind_extras["sync_storm"] = True
         live_fight = self._live_fight()
+        if "enemy_walls" not in picture and getattr(self, "_enemy_walls_cache", None):
+            raw_ew_cache = self._enemy_walls_cache
+            cached_walls = (
+                dict(raw_ew_cache[1])
+                if (
+                    isinstance(raw_ew_cache, tuple)
+                    and len(raw_ew_cache) == 2
+                    and isinstance(raw_ew_cache[1], dict)
+                )
+                else (dict(raw_ew_cache) if isinstance(raw_ew_cache, dict) else {})
+            )
+            if cached_walls:
+                mind_extras["enemy_walls"] = {
+                    slot: [{"nr": None, "type": 73, "x": wx, "y": wy, "hp": 1} for wx, wy in tiles]
+                    for slot, tiles in cached_walls.items()
+                }
+                mind_extras["enemy_wall_tiles"] = {
+                    slot: list(tiles) for slot, tiles in cached_walls.items()
+                }
+        # Routine hold/defensive_hold NEVER disables campaign_enabled while lord_finish_active
+        # unless home_collapse / recall_mode == "full".
+        eff_campaign_enabled = picture.get("campaign_enabled", True)
+        if mind_extras.get("lord_finish_active") and not mind_extras.get("home_collapse"):
+            eff_campaign_enabled = True
         picture = dict(
             picture,
-            campaign_enabled=picture.get("campaign_enabled", True),
+            campaign_enabled=eff_campaign_enabled,
             fight=live_fight,
             rules=self.rules,
             garrisoned_units=garrisoned_ids,
@@ -11770,6 +12826,46 @@ class Player:
                             )
                             if camp_st_rt is not None and (set(issue_move_u) & camp_st_rt.unit_ids):
                                 camp_st_rt.last_progress_tick = int(tick)
+        # Wire Portable Shield screen orders (`siege.plan_live_shield_orders`) to position own
+        # shields between advancing siege/ranged units and enemy ranged fire!
+        if not picture.get("blind"):
+            shield_target = self._active_siege_target(picture)
+            blocked_sh = frozenset((int(t[0]), int(t[1])) for t in (picture.get("blocked") or ()))
+            shield_plans = siege.plan_live_shield_orders(
+                picture,
+                rules=self.rules,
+                fight=live_fight,
+                target_slot=shield_target,
+                blocked=blocked_sh,
+            )
+            if shield_plans:
+                pos_sh = picture.get("positions") or {}
+                already_sh = {int(u) for o in orders for u in (o.get("units") or ())}
+                shields_by_dest: dict[tuple[int, int], list[int]] = {}
+                for sh_ord in shield_plans:
+                    sid = int(sh_ord.shield_id)
+                    if sid in already_sh:
+                        continue
+                    cur_p = pos_sh.get(sid)
+                    if cur_p is not None and army.distance(cur_p, sh_ord.destination) <= 1.0:
+                        continue
+                    shields_by_dest.setdefault(tuple(sh_ord.destination), []).append(sid)
+                for dest_sh, s_ids in sorted(shields_by_dest.items()):
+                    orders.append(
+                        {
+                            "mode": "strike",
+                            "verb": "move",
+                            "units": sorted(s_ids),
+                            "to": dest_sh,
+                            "because": {
+                                "reason": "campaign_assault",
+                                "place": int(shield_target)
+                                if shield_target is not None
+                                else int(self.slot or 0),
+                                "role": "shield_screen",
+                            },
+                        }
+                    )
         for part, what in self.council.trouble:
             if self.failed.get(part) != what:  # once, not at every view
                 self.failed[part] = what
@@ -13066,7 +14162,7 @@ class Player:
                 or order["mode"] not in ("help", "strike", "raid")
                 or order.get("runs")
                 or order.get("first")
-                or (order.get("because") or {}).get("role") == "riders"
+                or (order.get("because") or {}).get("role") in ("riders", "shield_screen")
             ):
                 remaining.append(order)
                 continue
@@ -13998,7 +15094,12 @@ class Player:
                         ("%.1f" % press.luck).replace(".", ","),
                     )
                 )
-                lesson = {"game": self.game_key, "tick": tick, "storm": press.luck}
+                lesson = {
+                    "game": self.effective_game_key(),
+                    "balance_fingerprint": corpus.balance_fingerprint(self.rules),
+                    "tick": tick,
+                    "storm": press.luck,
+                }
                 lesson["reckoning"] = army.strike.aims.RECKONING
                 if not self.frozen:
                     remember(self.experience, lesson)
@@ -14828,11 +15929,15 @@ class Player:
     def has_site(self, code):
         """Whether the map has what this workplace needs: a tree with room, stone, iron ore, a quarry of hers."""
         if code == growth.HUT:
-            return (self.hut_place() if self.tree_logs else self.tree_with_room()) is not None
+            return (
+                self.hut_place() if getattr(self, "tree_logs", None) else self.tree_with_room()
+            ) is not None
         if code == works.QUARRY:
             return bool(self.open_deposits("stone"))
         if code == works.IRON_MINE:
             return bool(self.open_deposits("iron"))
+        if code == works.PITCH_RIG and "pitch" in (self.deposits or {}):
+            return bool(self.open_deposits("pitch"))
         if code == works.OX_TETHER:
             # it goes to the stone pile of a quarry (site): not before the eye shows that one
             return bool(self.quarries) and not self.ordered_at(works.QUARRY)
@@ -14898,36 +16003,11 @@ class Player:
         # - Cap emergency food-survival bypass so raids/noise never spam 50+ redundant farms
         # - Cap total hungry-forced farms at population/5 + 4 (enough for Double Rations + margin)
         # - Cap Hunter Huts at 4 (finite map deer herds yield 0 marginal meat beyond ~4 huts)
-        food_survival_cap = max(4, min(14, picture["population"] // 8 + 2))
-        food_hungry_cap = max(8, picture["population"] // 5 + 4)
+        pop_now = int(picture.get("population", s.get("population", 0)) or 0)
+        food_survival_cap = max(4, min(14, pop_now // 8 + 2))
+        food_hungry_cap = max(8, pop_now // 5 + 4)
         hungry = self.hungry(picture) and total_food_farms < food_hungry_cap
-        # OpenSHC diminishing-returns caps on raw gatherers (prevent 76-103 woodcutter / 33 iron mine spam
-        # eating all peasant manpower while treasury sits unspent for troops).
-        woodcutter_cap = max(12, min(20, picture["population"] // 8 + 6))
-        raw_gatherer_caps = {
-            growth.HUT: woodcutter_cap,
-            works.QUARRY: 6,
-            works.IRON_MINE: 6,
-            works.PITCH_RIG: 6,
-            works.HOP_FARM: 4,
-        }
-        # Reserve the last <=8 campfire peasants for army mobilization when treasury is flush (>=500g)
-        # and combat army is still under target, so raw gatherers never starve recruitment.
         live_fight = self._live_fight()
-        n_enemies = len(picture.get("enemies") or ())
-        standing_combat = sum(
-            cnt
-            for uk, cnt in (picture.get("units") or {}).items()
-            if uk != army.LORD and uk != army.SLAVE and uk in live_fight["health"]
-        )
-        hold_raw_for_army = (
-            n_enemies >= 1
-            and picture["gold"] >= 500
-            and growth.free(s) <= 8
-            and have.get(growth.HUT, 0) >= 8
-            and not hungry
-            and standing_combat < min(150, 35 * n_enemies)
-        )
         # OpenSHC UpdateKeep halts peasant arrivals at 24 idle campfire peasants.
         # When peasants pile up (>=16 free) while weapon workshops are scarce (<4) and we are not
         # under active attack, allow high-ROI workshops to build from real treasury cash so eco
@@ -14939,21 +16019,24 @@ class Player:
             and not any((picture.get("approaching") or {}).values())
             and not army.battle.outmatched_at_home(picture, (), live_fight)
         )
-        offers, trying, bare, clear = {}, [], {}, {}
+        offers, trying, bare, clear, candidate_dists = {}, [], {}, {}, {}
         for ware, stages in chains.items():
             if self.value(ware) is None and any(have.get(code) for code in stages):
                 trying.append(ware)  # begun, and no number yet
             if ware in without or ware not in self.prices:
                 continue
-            dist = self._estimate_chain_distance(ware) if eco_rules is not None else None
-            code = works.stage(ware, have, goods, self.piled, rules=eco_rules, dist=dist)
+            dist = self._estimate_chain_distance(ware)
+            code = works.stage(
+                ware,
+                have,
+                goods,
+                self.piled,
+                rules=eco_rules,
+                dist=dist if eco_rules is not None else None,
+            )
             if code not in self.price:
                 continue
             if code == works.HUNTER and have.get(works.HUNTER, 0) >= 4:
-                continue
-            if code in raw_gatherer_caps and have.get(code, 0) >= raw_gatherer_caps[code]:
-                continue
-            if hold_raw_for_army and code in raw_gatherer_caps:
                 continue
             price = self.price[code]
             if code in self.no_place or not self.has_site(code):
@@ -15000,23 +16083,52 @@ class Player:
                 if best is not None:
                     bare[ware], clear[ware] = place, best
             offers[ware] = {"code": code, "wood": self.price[code]["wood"], "new": new}
-        worths = {ware: self.value(ware) for ware in chains}
+            if dist is not None:
+                candidate_dists[ware] = dist
+        distance_sensitive = (
+            works.WOOD,
+            works.FRUIT,
+            works.CHEESE,
+            works.MEAT,
+            works.STONE,
+            works.IRON,
+            works.PITCH,
+            works.BREAD,
+            works.ALE,
+        )
+        use_dist_val = self.home is not None and (
+            getattr(self, "_use_physics_priors", False) or self._is_non_vanilla()
+        )
+        worths = {}
+        for ware in chains:
+            if use_dist_val and ware in distance_sensitive and ware in candidate_dists:
+                months_hist = self.sums.get(ware)
+                if months_hist and sum(months_hist[-RECENT:]) <= 0.0:
+                    worths[ware] = 0.0
+                else:
+                    worths[ware] = self.value(ware, way=candidate_dists[ware])
+            else:
+                worths[ware] = self.value(ware)
         # the price of a workshop is gold and has to come back: what is left of its worth beside that counts against
         # the others
+        payback_m = self._effective_payback_months()
         share = {
-            ware: self.price_of(code) / DURABLE_MONTHS
+            ware: self.price_of(code) / payback_m
             for code, ware in WORKSHOPS.items()
             if code in self.price
         }
         # Wire Mind `economy_intent.action` & `supply_mode` into live workplace selection priorities
+        choice_directives = self._mind_directives()
         mind_econ = (
             self.mind_decision.economy_intent
             if self.mind_decision is not None and self.mind_decision.economy_intent is not None
             else None
         )
         mind_econ_action = mind_econ.action if mind_econ is not None else None
-        mind_supply_mode = (
-            str(mind_econ.params.get("supply_mode", "") or "") if mind_econ is not None else ""
+        mind_supply_mode = str(
+            choice_directives.get("supply_mode")
+            or (mind_econ.params.get("supply_mode", "") if mind_econ is not None else "")
+            or ""
         )
         if mind_econ_action == "expand_food_production" and total_food_farms < food_hungry_cap:
             hungry = True
@@ -15053,7 +16165,7 @@ class Player:
             for ware in list(offers):
                 code = offers[ware]["code"]
                 if (
-                    ware not in works.FOOD
+                    (ware not in works.FOOD or not hungry)
                     and ware != works.WOOD
                     and (self.price.get(code) or {}).get("gold", 0) > 0
                 ):
@@ -15088,7 +16200,9 @@ class Player:
         value = self.value(ware)
         if value is None:
             return True
-        return value * works.ALL_WORKS[code]["crew"] * DURABLE_MONTHS >= self.price_of(code)
+        return value * works.ALL_WORKS[code][
+            "crew"
+        ] * self._effective_payback_months() >= self.price_of(code)
 
     def wood_price(self):
         """What a piece of wood costs her at the market."""
@@ -15243,6 +16357,7 @@ class Player:
             purchased_any = True
             self.awaited[ware] = (stock_now, self.given(tick), pieces)
             self.bought[ware] = self.bought.get(ware, 0) + pieces
+            self._record_pending_market(ware, "buy", pieces, stock_now, tick)
             self.pays(tick, pieces * unit_price, deducted=True)
             self._deduct_materials(picture, gold=pieces * unit_price)
             self._sync_ledger_observed_deduction(gold=pieces * unit_price)
@@ -15276,10 +16391,12 @@ class Player:
 
     def crossbows_pay(self):
         """Whether her fletchers are to make crossbows: her selection allows it, the game has not refused the command in
-        this match, and a round with crossbows leaves more gold than one with bows. The one rule for what she orders
-        (tools) and for what she reckons with (made_of)."""
+        this match, and either Mind's `retool_crossbows` directive or live margin says crossbows beat bows."""
         if not self.retool or self.retool_off or not self.prices:
             return False
+        directives = self._mind_directives()
+        if "retool_crossbows" in directives and directives["retool_crossbows"] is not None:
+            return bool(directives["retool_crossbows"])
         return self.round_gold(works.CROSSBOWS) > self.round_gold(works.BOWS)
 
     def round_gold(self, ware):
@@ -15454,7 +16571,20 @@ class Player:
         since = self.shop_since
         self.shop_since = {at: since.get(at, tick) for at in self.shop_sites}
         built = picture["buildings"]
-        ready = built.get(economy.MARKET_TYPE) and built.get(economy.POST_TYPE) and not self.opening
+        opening_now = (
+            self.next_of_opening(
+                economy.counted(picture, view, self.slot, self.types), tick, picture=picture
+            )
+            is not None
+            if ("units" in view and "buildings" in view)
+            else False
+        )
+        ready = (
+            built.get(economy.MARKET_TYPE)
+            and built.get(economy.POST_TYPE)
+            and not opening_now
+            and (self.settled or not self.opening)
+        )
         if not (ready and self.piles and self.wood_at and self.prices and self.deposits):
             return
         if self.shop_month == month:
@@ -15740,6 +16870,7 @@ class Player:
             and code not in self.no_place
             and (not self.price or code in self.price)
         }
+        payback_m = self._effective_payback_months()
         plan = fear.target_fear_level(
             population=picture["population"],
             base_production_gold=base_prod,
@@ -15750,18 +16881,40 @@ class Player:
             current_level=current_level,
             rules=self.rules,
             resource_prices=self.buying,
-            payback_months=DURABLE_MONTHS,
+            payback_months=payback_m,
             available=available or None,
         )
-        if self.mind_pack is not None:
-            econ = self.mind_pack.economy
-            if not self.mind_pack.has_ability("eco.fear_factor_dial"):
-                desired = 0
+        directives = self._mind_directives()
+        mind_fear_target = directives.get("fear_target")
+        if mind_fear_target is not None or self.mind_pack is not None:
+            if mind_fear_target is not None:
+                # Mind's `fear_target` is the single source of truth when Mind is active!
+                if self.mind_pack is not None and not self.mind_pack.has_ability(
+                    "eco.fear_factor_dial"
+                ):
+                    desired = 0
+                else:
+                    desired = int(mind_fear_target)
+                eco_int = getattr(self.mind_decision, "economy_intent", None)
+                in_war_flag = bool(
+                    (getattr(eco_int, "params", None) or {}).get(
+                        "in_combat_fear_phase", hostiles >= 3 or assault_active
+                    )
+                )
             else:
-                peace_target = int(getattr(econ, "peace_fear_target", econ.fear_factor_eco_target))
-                war_target = int(getattr(econ, "war_fear_target", econ.fear_factor_combat_target))
-                in_war = bool(hostiles >= 3 or assault_active)
-                desired = war_target if in_war else peace_target
+                econ = self.mind_pack.economy
+                if not self.mind_pack.has_ability("eco.fear_factor_dial"):
+                    desired = 0
+                else:
+                    peace_target = int(
+                        getattr(econ, "peace_fear_target", econ.fear_factor_eco_target)
+                    )
+                    war_target = int(
+                        getattr(econ, "war_fear_target", econ.fear_factor_combat_target)
+                    )
+                    in_war = bool(hostiles >= 3 or assault_active)
+                    desired = war_target if in_war else peace_target
+                in_war_flag = bool(hostiles >= 3 or assault_active)
             desired = max(-5, min(5, desired))
             eval_kw = {
                 "population": picture["population"],
@@ -15773,7 +16926,7 @@ class Player:
                 "current_level": current_level,
                 "rules": self.rules,
                 "resource_prices": self.buying,
-                "payback_months": DURABLE_MONTHS,
+                "payback_months": payback_m,
                 "available": available or None,
             }
             chosen_ev = fear.evaluate_level(desired, **eval_kw)
@@ -15784,9 +16937,7 @@ class Player:
                     if not cand_ev.get("blocks_arrivals"):
                         chosen_ev = cand_ev
                         break
-            plan = dict(
-                chosen_ev, mind_target=desired, in_war=bool(hostiles >= 3 or assault_active)
-            )
+            plan = dict(chosen_ev, mind_target=desired, in_war=in_war_flag)
         self.fear_plan = plan
         return plan
 
@@ -15969,23 +17120,24 @@ class Player:
             and picture.get("buildings", {}).get(
                 self.types.get(growth.GRANARY, siege.facts.GRANARY_TYPE), 0
             )
-            and picture["food"] < int(self.mind_pack.economy.food_reserve_units)
+            and picture.get("food", 0) < int(self.mind_pack.economy.food_reserve_units)
         ):
             return True
-        level = max(picture["rations"], economy.NORMAL)
+        level = max(picture.get("rations", economy.NORMAL), economy.NORMAL)
+        pop = picture.get("population", 0)
+        food_qty = picture.get("food", 0)
         if self.food_brought is None:
-            lasting = (
-                economy.eaten_a_month(picture["population"], level, rules=self.rules)
-                * economy.HARVEST_MONTHS
-            )
-            return picture["food"] < lasting
+            lasting = economy.eaten_a_month(pop, level, rules=self.rules) * economy.HARVEST_MONTHS
+            return food_qty < lasting
         every = float("inf")
         wanted = economy.household(
             picture, self.growing, self.food_price(picture), made=every, rules=self.rules
         )[0]
         eaten = economy.eaten_a_month(
-            picture["population"], max(wanted, level), economy.HELD_FOOD_PERCENT, rules=self.rules
+            pop, max(wanted, level), economy.HELD_FOOD_PERCENT, rules=self.rules
         )
+        if food_qty >= max(200, eaten * 4):
+            return False
         return self.food_brought < eaten
 
     def food_cost(self, picture):
@@ -16027,6 +17179,7 @@ class Player:
         in her store at any view of that time did not arrive - it leaves her books of the month, and after
         PURCHASE_TRIES of them in a row she leaves ale for this game month. Food her people eat between two of her
         views: of a lot of food that does not show she cannot tell, and it stays in her books."""
+        self._settle_pending_market(tick, goods)
         waiting = {}
         for ware, (before, since, pieces) in self.awaited.items():
             if corpus.schema.goods_get(goods, ware, 0) > before:
@@ -16299,6 +17452,7 @@ class Player:
                             self.paid.append((tick, spent_part))
                         self.awaited[ware] = (obs_stock, tick, pieces_part)
                         self.bought[ware] = self.bought.get(ware, 0) + pieces_part
+                        self._record_pending_market(ware, "buy", pieces_part, obs_stock, tick)
                     elif tok is not None:
                         self.ledger.release(tok)
                     if is_not_stamped:
@@ -16357,6 +17511,7 @@ class Player:
                 self.paid.append((tick, spent_gold))
             self.awaited[ware] = (obs_stock, tick, pieces)
             self.bought[ware] = self.bought.get(ware, 0) + pieces
+            self._record_pending_market(ware, "buy", pieces, obs_stock, tick)
             spare = self.ledger.raw_available("gold")
             if ware == works.LEATHER:
                 self.say(
@@ -16589,8 +17744,9 @@ class Player:
                 )
             )
             if need_replan:
-                if cur_strat is None and tick_now >= 400:
-                    # Mid-game join / restart: never treat accumulated mid-match treasury as start gold.
+                pop_now = int(picture.get("population", 0) or 0)
+                if (cur_strat is None and tick_now >= 400) or pop_now >= growth.OPENING_PEOPLE:
+                    # Mid-game join / restart / pre-populated castle: never treat accumulated mid-match treasury as start gold.
                     self._opening_midgame_join = True
                 elif tick_now < 400:
                     self._opening_midgame_join = False
@@ -16604,6 +17760,7 @@ class Player:
                     start_goods=raw_goods,
                     no_rush_ticks=self.rules.skirmish_no_rush_ticks,
                 )
+                self._sync_opening_plan_buildings()
         elif getattr(self, "opening_strategy", None) is None:
             self._opening_start_sig = (2000, 100, 50)
             self._opening_start_gold = 2000
@@ -16613,6 +17770,7 @@ class Player:
                 start_goods=None,
                 no_rush_ticks=self.rules.skirmish_no_rush_ticks,
             )
+            self._sync_opening_plan_buildings()
         return getattr(self, "opening_strategy", None)
 
     def _uses_opening_plan(self, s, picture=None):
@@ -16957,6 +18115,9 @@ class Player:
         tick 20000). And building by building the gold she started with lay there: 1700 to 2000 pieces up to tick
         1200 in Daniel's three matches of that noon, with 6 to 9 wood in her store from tick 700 to 2500."""
         tick = view["tick"]
+        self._settle_pending_market(
+            tick, picture.get("goods") or {}, wood_stock=picture.get("wood")
+        )
         if self.bought_at is not None:
             since = self.bought_at[1]
             if self.order_ticks is None or tick - since <= self.order_ticks:
@@ -16996,6 +18157,9 @@ class Player:
         self.bought_at = (picture["wood"] + self.held_back, self.given(tick), bought * economy.LOT)
         self._keep_known = True
         self.bought[works.WOOD] = self.bought.get(works.WOOD, 0) + bought * economy.LOT
+        self._record_pending_market(
+            works.WOOD, "buy", bought * economy.LOT, picture["wood"] + self.held_back, tick
+        )
         self.pays(tick, bought * economy.LOT * price, deducted=True)
         self._deduct_materials(picture, gold=bought * economy.LOT * price)
         self._sync_ledger_observed_deduction(gold=bought * economy.LOT * price)
@@ -18540,9 +19704,71 @@ def drop_seat(held, bridge, others):
     os.ftruncate(held[0], len(data))
 
 
-def experience(path, game):
+def _normalize_prior_key(game, rules=None):
+    """Resolve a balance-qualified prior key via `economy.canonical_prior_key` while preserving
+    exact custom test keys (e.g. 'vanilla:0', 'vanilla:1', 'liga:2') on Vanilla."""
+    if rules is not None:
+        bal_fp = corpus.balance_fingerprint(rules)
+        if bal_fp != _VANILLA_BALANCE_FP:
+            return economy.canonical_prior_key(rules, instance_name=game)
+        if game is None:
+            return _VANILLA_CANONICAL_KEY
+    if game is None:
+        return _VANILLA_CANONICAL_KEY
+    raw = str(game).strip()
+    if raw in (
+        "vanilla",
+        _VANILLA_CANONICAL_KEY,
+        f"{_VANILLA_PHYSICS_FP}:{_VANILLA_BALANCE_FP}",
+    ):
+        return _VANILLA_CANONICAL_KEY
+    if ":" in raw:
+        left, right = raw.split(":", 1)
+        left_l = left.strip().lower()
+        right_s = right.strip()
+        if right_s.isdigit() and int(right_s) in economy.VANILLA_EXE_BYTES:
+            if "ascension" in left_l:
+                return "ascension:unprobed"
+            return _VANILLA_CANONICAL_KEY
+        if right_s == _VANILLA_BALANCE_FP and "ascension" not in left_l:
+            return _VANILLA_CANONICAL_KEY
+    return raw
+
+
+def _row_matches_prior(row, game, rules=None):
+    """True when a `worths.jsonl` experience/lesson row belongs to `(game, rules)` without mixing
+    Vanilla and modded/Ascension balances even on the same Steam executable."""
+    row_game = row.get("game")
+    row_fp = row.get("balance_fingerprint")
+    target_key = _normalize_prior_key(game, rules=rules)
+    target_fp = corpus.balance_fingerprint(rules) if rules is not None else None
+
+    if target_fp is not None and target_fp != _VANILLA_BALANCE_FP:
+        # Non-vanilla/modded query: require exact balance fingerprint (never mix with Vanilla!).
+        if row_fp is not None:
+            return str(row_fp) == target_fp
+        return isinstance(row_game, str) and (
+            row_game == game or row_game == target_key or row_game.endswith(f":{target_fp}")
+        )
+
+    # Reject rows explicitly tagged with a non-vanilla balance fingerprint
+    if row_fp is not None and str(row_fp) != _VANILLA_BALANCE_FP:
+        return False
+
+    if target_key == _VANILLA_CANONICAL_KEY:
+        row_key = _normalize_prior_key(row_game)
+        return row_key == _VANILLA_CANONICAL_KEY
+
+    if target_key.startswith(("ascension:", "mod:")):
+        row_key = _normalize_prior_key(row_game)
+        return row_key == target_key
+
+    return row_game == game
+
+
+def experience(path, game, *, rules=None):
     """({ware: the gold a worker of its chain brought in a month - the mean of every month end she has written
-    down for this game}, how many month ends), from the file of her month ends. Nothing without the file."""
+    down for this game/balance}, how many month ends), from the file of her month ends. Nothing without the file."""
     try:
         with io.open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
@@ -18555,8 +19781,8 @@ def experience(path, game):
             row = json.loads(line)
         except ValueError:
             continue  # a line a closed program left half written
-        if row.get("game") != game or row.get("books") != BOOKS:
-            continue  # another game - or other books: a month end from before her stockpile grew (BOOKS)
+        if not _row_matches_prior(row, game, rules=rules) or row.get("books") != BOOKS:
+            continue  # another game/balance - or other books: a month end from before her stockpile grew (BOOKS)
         months += 1
         for name, gold in row.get("worth", {}).items():
             if name in wares:
@@ -18565,9 +19791,10 @@ def experience(path, game):
     return {ware: total / counted for ware, (total, counted) in sums.items()}, months
 
 
-def lessons(path, game):
-    """What the storms on lords of her earlier matches of this game cost: so many times the losses she had reckoned, each of
-    them (Player.storms_out, aims.Aims.learn). Only as she reckons today (aims.RECKONING). Nothing without the file."""
+def lessons(path, game, *, rules=None):
+    """What the storms on lords of her earlier matches of this game/balance cost: so many times the losses she had
+    reckoned, each of them (Player.storms_out, aims.Aims.learn). Only as she reckons today (aims.RECKONING) and
+    strictly isolated by balance fingerprint. Nothing without the file."""
     try:
         with io.open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
@@ -18580,7 +19807,7 @@ def lessons(path, game):
         except ValueError:
             continue  # a line a closed program left half written
         as_today = row.get("reckoning") == army.strike.aims.RECKONING
-        if row.get("game") == game and row.get("storm") is not None and as_today:
+        if _row_matches_prior(row, game, rules=rules) and row.get("storm") is not None and as_today:
             found.append(row["storm"])
     return found
 
@@ -18635,15 +19862,23 @@ def load_bridge_engine_config(bridge_dir, *, prev_mtime_ns=None):
     return load_engine_config(cfg_path)
 
 
-def told(path, game):
-    """{ware: the gold a worker of its chain brings in a month} as measured for this game before (ai/catalog/
-    worths.json: every entry names the probe matches it was counted in, and other files of the game with the same code).
-    Nothing for a game that has no entry."""
+def told(path, game, *, rules=None):
+    """{ware: the gold a worker of its chain brings in a month} as measured for this game/balance before
+    (ai/catalog/worths.json). Unifies all Vanilla 1.41 aliases (`hillclimb-vanilla:8376320`, `steam:8376320`,
+    `vanilla:8383664`) via `economy.resolve_prior_entry` while isolating Ascension/modded balances."""
     try:
         with io.open(path, encoding="utf-8") as f:
-            entries = json.load(f)["measured"]
+            data = json.load(f)
+            entries = data["measured"]
     except (OSError, ValueError, KeyError):
         return {}
+    norm = _normalize_prior_key(game, rules=rules)
+    if (
+        rules is not None
+        or norm == _VANILLA_CANONICAL_KEY
+        or norm.startswith(("ascension:", "mod:"))
+    ):
+        return economy.resolve_prior_entry(entries, rules=rules, instance_name=game)
     wares = {name: ware for ware, name in works.ALL_NAMES.items()}
     for entry in entries:
         if game == entry.get("game") or game in entry.get("same_code", ()):
@@ -18705,6 +19940,34 @@ def parse_stop_file(argv):
     return None
 
 
+def parse_frozen_prior_path(argv):
+    """Parse optional `--frozen-prior PATH` (or `--frozen-prior=PATH`) immutable prior file."""
+    for at, word in enumerate(argv or ()):
+        if word == "--frozen-prior":
+            if at + 1 >= len(argv) or not argv[at + 1]:
+                raise ValueError("--frozen-prior expects a file path")
+            return argv[at + 1]
+        if word.startswith("--frozen-prior="):
+            path = word.split("=", 1)[1]
+            if not path:
+                raise ValueError("--frozen-prior expects a file path")
+            return path
+    return None
+
+
+def load_frozen_prior(spec):
+    """Load an immutable `frozen_prior` dict (from a dict or JSON file path), or return None."""
+    if spec is None:
+        return None
+    if isinstance(spec, dict):
+        return copy.deepcopy(spec)
+    with io.open(str(spec), encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, dict):
+        raise ValueError(f"Frozen prior at {spec} must be a JSON object")
+    return data
+
+
 def main(argv):
     since = int(
         time.time()
@@ -18725,6 +19988,7 @@ def main(argv):
         for option in ("--also", "--aside")
     )
     frozen = "--frozen" in argv
+    frozen_prior_path = parse_frozen_prior_path(argv)
     match_uid = argv[argv.index("--match-id") + 1] if "--match-id" in argv else None
     stop_on_gameover = "--stop-on-gameover" in argv
     stop_file = parse_stop_file(argv)
@@ -18733,6 +19997,13 @@ def main(argv):
         load_seat_acquisition_manifest(seat_manifest_path) if seat_manifest_path else None
     )
     if seat_manifest is not None and seat_manifest.get("freeze_learning"):
+        frozen = True
+    base_frozen_prior = None
+    if frozen_prior_path:
+        base_frozen_prior = load_frozen_prior(frozen_prior_path)
+        frozen = True
+    elif seat_manifest is not None and seat_manifest.get("frozen_prior") is not None:
+        base_frozen_prior = load_frozen_prior(seat_manifest["frozen_prior"])
         frozen = True
     seat_profiles = parse_seat_profiles(argv)
     if seat_manifest is not None and seat_manifest.get("pack_paths"):
@@ -18886,7 +20157,7 @@ def main(argv):
             known = {u["nr"]: {"typ": u["type"], "besitzer": u["owner"]} for u in units}
             lordschutz.aktualisieren(tick, known, place)
 
-        def make(place, how, speak):
+        def make(place, how, speak, *, frozen_prior=None):
             """A Player for one place of the match, with the record of that place."""
             from pathlib import Path
 
@@ -18896,6 +20167,12 @@ def main(argv):
                 resolved_pack = engine_config.resolve_personality_pack(place, repo_root=Path(REPO))
                 if resolved_pack is not None:
                     explicit_profile = str(resolved_pack)
+            eff_frozen_prior = (
+                load_frozen_prior(frozen_prior)
+                if frozen_prior is not None
+                else (copy.deepcopy(base_frozen_prior) if base_frozen_prior is not None else None)
+            )
+            eff_frozen = bool(frozen or eff_frozen_prior is not None)
             return Player(
                 asks.ask,
                 table,
@@ -18913,7 +20190,7 @@ def main(argv):
                     head,
                     seat=place,
                     match_uid=match_uid,
-                    frozen_runtime=frozen,
+                    frozen_runtime=eff_frozen,
                 ),
                 since=since,
                 snapshot_ticks=snapshot_ticks,
@@ -18923,15 +20200,19 @@ def main(argv):
                 how=how,
                 lock=lord_lock,
                 seat_kept=seat_kept,
-                experience=None if frozen else exp_path,
+                experience=None if eff_frozen else exp_path,
                 game_key=game_key,
-                known=told(PRIOR, game_key),
-                learnt=list(base_learnt),
+                known=None
+                if (eff_frozen and eff_frozen_prior is not None)
+                else told(PRIOR, game_key),
+                learnt=[] if eff_frozen else list(base_learnt),
                 retool=retools(profile_path),
                 aside=aside,
                 fills=fills,
                 ring_plans=mason.aside,
-                frozen=frozen,
+                frozen=eff_frozen,
+                frozen_prior=eff_frozen_prior,
+                physics_priors=True,
                 match_uid=match_uid,
                 match_uid_file=os.path.join(bridge, "match_uid.txt"),
                 profile=explicit_profile,
@@ -18940,7 +20221,9 @@ def main(argv):
                     if (engine_config is not None and getattr(engine_config, "enabled", False))
                     else True
                 ),
-                yield_memory_path=None if frozen else os.path.join(match_dir, "yield_memory.json"),
+                yield_memory_path=(
+                    None if eff_frozen else os.path.join(match_dir, "yield_memory.json")
+                ),
                 engine_config=engine_config,
             )
 
