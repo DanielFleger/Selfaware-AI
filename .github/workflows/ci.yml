@@ -1,11 +1,10 @@
 name: Offline framework
 
 on:
-  push:
-    # B-192/B-196 (15.11.2026): jeder gepushte Zweig wird geprueft - funktionswissen lief nie durch die CI,
-    # darum fiel ein roter Test dort nicht auf
-    branches: ['**']
-  pull_request:
+  # Run cloud CI strictly on demand so feature branches and pull requests never
+  # waste cloud runner minutes or spam notification emails. Run tools/run_ci_local.ps1
+  # locally before pushing, and trigger this workflow manually when needed.
+  workflow_dispatch:
 
 permissions:
   contents: read
