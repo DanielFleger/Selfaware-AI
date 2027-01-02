@@ -386,7 +386,7 @@ def _is_gzip(path: str) -> bool:
         return False
 
 
-def _iter_jsonl(path: str) -> Iterator[dict[str, Any]]:
+def iter_jsonl(path: str) -> Iterator[dict[str, Any]]:
     """Stream JSONL or multi-member gzip JSONL, tolerating a truncated tail line."""
     if _is_gzip(path):
         # Reuse foretold.lines multi-member zlib stream reader when small/standard,
@@ -421,6 +421,9 @@ def _iter_jsonl(path: str) -> Iterator[dict[str, Any]]:
                 return
             if isinstance(obj, dict):
                 yield obj
+
+
+_iter_jsonl = iter_jsonl
 
 
 def _extract_ground_runs(trace: MatchTrace, runs: list[int]) -> None:
@@ -926,5 +929,6 @@ __all__ = [
     "WALL_CODES",
     "build_foretold_seen",
     "harm",
+    "iter_jsonl",
     "load_recording",
 ]

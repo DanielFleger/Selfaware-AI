@@ -1,8 +1,10 @@
-"""CLI entry point for `ai.proof` (#441 post-match fault detector & #426 A/B branch-point replayer).
+"""CLI entry point for `ai.proof` (#441 faults, #426 A/B compare, #368 builds, #367 tasks).
 
 Usage:
     python -m ai.proof faults <recording_or_match_path> [--seat N] [--top 10] [--json]
     python -m ai.proof compare <recording_path> --tick T --old <spec> --new <spec> [--seat N] [--json]
+    python -m ai.proof builds <path> [--seat N] [--top 20] [--json]
+    python -m ai.proof tasks <recording_path> [--seat N] [--json]
 """
 
 from __future__ import annotations
@@ -11,8 +13,14 @@ import argparse
 import sys
 from typing import Sequence
 
+from ai.proof.build_counter import (
+    analyze_build_attempts,
+    format_builds_json,
+    format_builds_markdown,
+)
 from ai.proof.faults import detect_faults, format_json, format_markdown
 from ai.proof.recording import load_recording
+from ai.proof.tasks import format_tasks_json, format_tasks_markdown, score_tasks
 from ai.proof.variant import (
     compare_at_tick,
     format_comparison_json,
@@ -23,7 +31,10 @@ from ai.proof.variant import (
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m ai.proof",
-        description="Post-match fault detector (#441) and branch-point A/B replayer (#426).",
+        description=(
+            "Post-match fault detector (#441), A/B branch-point replayer (#426), "
+            "Bau-Zähler build-refusal counter (#368), and Task-Score evaluator (#367)."
+        ),
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -63,6 +74,41 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", dest="as_json", action="store_true", help="Emit JSON instead of Markdown."
     )
 
+    p_builds = sub.add_parser(
+        "builds", help="Decompose build attempts and refusal branches per seat/kind/tile (#368)."
+    )
+    p_builds.add_argument(
+        "path", help="Path to ucp3.log, match .jsonl[.gz], lives .jsonl[.gz], or build journal."
+    )
+    p_builds.add_argument(
+        "--seat", type=int, default=None, help="Filter report to one player seat."
+    )
+    p_builds.add_argument(
+        "--top", type=int, default=20, help="Maximum hotspot rows in Markdown (default: 20)."
+    )
+    p_builds.add_argument(
+        "--record", default=None, help="Optional companion match record .jsonl[.gz]."
+    )
+    p_builds.add_argument("--log", default=None, help="Optional companion ucp3.log file.")
+    p_builds.add_argument(
+        "--json", dest="as_json", action="store_true", help="Emit JSON instead of Markdown."
+    )
+
+    p_tasks = sub.add_parser(
+        "tasks", help="Score a match recording or eye.json across 5 skill benchmark tasks (#367)."
+    )
+    p_tasks.add_argument("path", help="Path to lives .jsonl[.gz], match .jsonl[.gz], or eye.json.")
+    p_tasks.add_argument(
+        "--seat", type=int, default=None, help="Player seat to score (auto-detected if omitted)."
+    )
+    p_tasks.add_argument(
+        "--record", default=None, help="Optional companion match record .jsonl[.gz]."
+    )
+    p_tasks.add_argument("--log", default=None, help="Optional companion ucp3.log file.")
+    p_tasks.add_argument(
+        "--json", dest="as_json", action="store_true", help="Emit JSON instead of Markdown."
+    )
+
     return parser
 
 
@@ -90,6 +136,32 @@ def main(argv: Sequence[str] | None = None) -> int:
             seat=args.seat,
         )
         out = format_comparison_json(comp) if args.as_json else format_comparison_markdown(comp)
+        sys.stdout.write(out)
+        return 0
+
+    if args.command == "builds":
+        report = analyze_build_attempts(
+            args.path,
+            seat=args.seat,
+            record_path=args.record,
+            log_path=args.log,
+        )
+        out = (
+            format_builds_json(report)
+            if args.as_json
+            else format_builds_markdown(report, top=args.top)
+        )
+        sys.stdout.write(out)
+        return 0
+
+    if args.command == "tasks":
+        report = score_tasks(
+            args.path,
+            seat=args.seat,
+            record_path=args.record,
+            log_path=args.log,
+        )
+        out = format_tasks_json(report) if args.as_json else format_tasks_markdown(report)
         sys.stdout.write(out)
         return 0
 
