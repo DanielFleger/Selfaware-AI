@@ -232,7 +232,7 @@ def page_land(land):
 def page_pick(scene, pick):
     """The status of what is chosen on the page, with every field of its record; None when it is not there (any more)."""
     found = PICK.fullmatch(pick or "")
-    if not found or scene.view != scenes.MATCH:
+    if not found or scene.view not in scenes.MATCHES:
         return None
     nr = int(found[2])
     if found[1] == "t":
@@ -273,7 +273,7 @@ def page_look(scene, data, lords, pick="", ways=False):
     names of the players."""
     about = lives.about(scene.tick, data or {}, lambda p: player_name(p, lords))
     players = {p["place"]: p["name"] for p in about.get("players", ())}
-    match = scene.view == scenes.MATCH
+    match = scene.view in scenes.MATCHES
     return {
         "number": scene.number, "tick": scene.tick, "match": match, "land": scene.land.number if scene.land else None,
         "map": (data or {}).get("map"), "about": about | {"began": scene.seed}, "cost": (data or {}).get("whole"), "players": players,

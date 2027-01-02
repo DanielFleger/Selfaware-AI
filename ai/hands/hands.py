@@ -186,7 +186,7 @@ LONGEST_STEP = 32
 # So many questions at most she asks whether they stand: while the match is held nobody ends his step. source: own choice SAI
 # 27.12.2026 - three times as many as a stop took at the slowest speed she plays at, one question a picture of the game
 QUESTIONS = 150
-MATCH_VIEW = 14  # source: ai/run.py MATCH_VIEW - the screen of a running match
+MATCH_VIEWS = 14, 16  # source: ai/eye/eye.lua MATCHES - the screens of a running match
 EVERY = 8  # source: measured 27.12.2026 (belege/2026-12-27_klicken) - ticks after which a man who is held up hears his order again
 # So near to his aim a man who runs to it hears the order to strike it. From that order on he walks, 16 ticks for a tile instead of
 # 12. source: measured 27.12.2026 (belege/2026-12-27_klicken, series 8): fourteen who ran up to three tiles before the lord brought
@@ -1569,7 +1569,7 @@ class Press:
     @staticmethod
     def _time(view, wanted, last, every):
         """The tick of this view of a match when something she wants comes round again: `every` so many ticks, `last` at that one."""
-        if not wanted or view is None or view.get("view") != MATCH_VIEW:
+        if not wanted or view is None or view.get("view") not in MATCH_VIEWS:
             return None
         since = None if last is None else view["tick"] - last
         # a tick before the last one is another match, or a saved game that was loaded
@@ -1578,7 +1578,7 @@ class Press:
     def due(self, view):
         """The tick of this view when it is time for a question, else None: in a match, at once when somebody is held up, else
         when it has gone on far enough since the last look."""
-        if view is None or view.get("view") != MATCH_VIEW:
+        if view is None or view.get("view") not in MATCH_VIEWS:
             return None
         tick = view["tick"]
         since = None if self.looked is None else tick - self.looked

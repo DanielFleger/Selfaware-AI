@@ -38,7 +38,10 @@ local RING      = 32            -- how many files eye.all has (everything), eye.
 local ROOM        = 1 << 16     -- # source: bytes, more than any view: the last one of the match of 30.12.2026 (392 unit places, 259 building places) has 3,644
 local MAP_NAME    = 0x01A22F9C  -- # source: symbols.json DAT_MapName (GameSynchronyState.mapName, char[1000]); read "The Valley" 21.12.2026
 local VIEW        = 0x01FE7D1C  -- # source: logik.lua "GameCore liegt bei 0x01FE7D10 ... +0x0C currentMenuViewType"; the bridge's state answer reads the same address
-local MATCH       = 14          -- # source: selfaware.game.ucp.shc IN_PARTIE, the screen of a running match
+-- the screens of a running match: the build menu, and the menu of a building or of the reports, which is there as long as somebody has
+-- clicked on one; the game goes on behind it.  # source: OpenSHC GameCore::getAreWeInAInGameMenu 0x0046BB60 (without 12, the map editor)
+local MATCH       = 14          -- # source: MenuViewType.hpp MVT_BUILD_MENU
+local MATCHES     = { [MATCH] = true, [16] = true }  -- # source: MenuViewType.hpp MVT_BUILDING_AND_STATUS_MENU
 local FULL_ID     = 0x0191DE10  -- # source: symbols.json DAT_CurrentPlayerFullIDArray (types.json GameSynchronyState +1704, int[9]); ai/hands/hands.py HUMAN_ENTRY
 local CURRENT_AI  = 0x0191DE7C  -- # source: types.json GameSynchronyState currentAIArray +1812, int[9]
 local SEATS       = "ucp/villagestudio/seats.txt"
@@ -308,7 +311,7 @@ local function order()
 end
 
 local function keep_seats()
-  if int(VIEW) ~= MATCH then return end
+  if not MATCHES[int(VIEW)] then return end
   -- is there a computer place at all that may need a write - its entry gone, or held by her? Else the file is not
   -- even looked at
   local look = false
@@ -487,7 +490,7 @@ local function go(nr, x, y, why)
 end
 
 local function sidestep()
-  if int(VIEW) ~= MATCH or not ALONE[int(GAME_MODE)] or next(hers) == nil then
+  if not MATCHES[int(VIEW)] or not ALONE[int(GAME_MODE)] or next(hers) == nil then
     flying, aside, burning, ablaze = {}, {}, {}, {}
     return
   end
@@ -942,7 +945,7 @@ local function skirmish(mine, fighters, tick)
 end
 
 local function keep_clear()
-  if int(VIEW) ~= MATCH or not ALONE[int(GAME_MODE)] or next(hers) == nil then
+  if not MATCHES[int(VIEW)] or not ALONE[int(GAME_MODE)] or next(hers) == nil then
     away, seat, led, trail = {}, {}, {}, {}
     return
   end
@@ -1238,7 +1241,7 @@ local function ground()
 end
 
 function track(tick)
-  if int(VIEW) ~= MATCH or next(hers) == nil then
+  if not MATCHES[int(VIEW)] or next(hers) == nil then
     if on then
       hand_in()
       on = false
@@ -1367,7 +1370,7 @@ end
 
 local function everything(tick, view, number)
   local units, buildings, trees, things, pictures = 0, 0, 0, 0, 0
-  if view == MATCH then
+  if MATCHES[view] then
     units = math.max(0, math.min(int(UNITS_STATE), 2499))  -- source: UnitsState.hpp units[2500], place 0 is never used
     buildings = math.max(0, math.min(int(BUILDING_COUNT), 1999))  -- source: BuildingsState.hpp buildings[2000]
     trees = math.max(0, math.min(int(TREE_COUNT) - 1, 1999))
@@ -1458,7 +1461,7 @@ function M.tick()
     began = type(os) == "table" and os.clock and os.clock()
     if not pcall(track, t) then track_failed, on = track_failed + 1, false end
     if began then cost.track = (cost.track or 0) + math.floor((os.clock() - began) * 1000000) end
-  elseif v ~= MATCH and on then
+  elseif not MATCHES[v] and on then
     pcall(track, t)  -- the match is over: what is left of it goes into the file
   end
   -- every game tick, and whenever the screen changes while the tick stands: after a saved game was loaded, the one view

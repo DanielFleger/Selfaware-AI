@@ -215,7 +215,8 @@ BACK_OFF = 2  # source: own choice SAI 24.12.2026, not measured - after each lis
 GENERIC_WRITE = 0x40000000  # source: WinNT.h GENERIC_WRITE
 SHARE_READ = 0x1  # source: WinNT.h FILE_SHARE_READ
 CREATE_ALWAYS = 2  # source: fileapi.h CREATE_ALWAYS
-MATCH_VIEW = 14  # source: selfaware.game.ucp.shc IN_PARTIE; the bridge's state showed view 14 in every probe match
+# Until 02.01.2027 only the first of them counted: with the menu of a building or of the reports open she took the match for left and did nothing
+MATCH_VIEWS = 14, 16  # source: ai/eye/eye.lua MATCHES
 KEEPS = (
     40,
     41,
@@ -973,7 +974,7 @@ class Player:
                 "Spiel mit dem neuen Auge neu gestartet ist."
             )
             return None
-        if view["view"] != MATCH_VIEW:
+        if view["view"] not in MATCH_VIEWS:
             self.leave()
             return None
         if self.came_in(view):
@@ -1653,7 +1654,7 @@ class Player:
         return bool(
             self.led is not None
             and view["tick"] - self.led >= GLANCE
-            and view.get("view") == MATCH_VIEW
+            and view.get("view") in MATCH_VIEWS
             and (view.get("seed"), view.get("map")) == (last.get("seed"), last.get("map"))
             and not (self.outside or self.load_seen(view))
             and self.keep_types(view, self.slot)
@@ -7278,7 +7279,7 @@ class Seats:
     def step(self, view):
         self.hear_press(view)
         if (
-            view.get("view") != MATCH_VIEW
+            view.get("view") not in MATCH_VIEWS
         ):  # a menu, the lobby, or an eye that does not name the screen
             for player in self.players.values():
                 player.step(view)
@@ -7389,7 +7390,13 @@ def only_one(name):
     k32.CreateMutexW.restype = wintypes.HANDLE
     k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
     handle = k32.CreateMutexW(None, False, name)
-    return None if ctypes.get_last_error() == ALREADY_EXISTS else handle
+    if ctypes.get_last_error() != ALREADY_EXISTS:
+        return handle
+    # Windows keeps the name for as long as anybody holds a handle to it: a window that only said "she plays already" and waited for a
+    # key kept every later start out on 02.01.2027, long after the first one had ended
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle(handle)
+    return None
 
 
 def whole_view(text):

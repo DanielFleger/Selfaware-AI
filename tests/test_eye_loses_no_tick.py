@@ -372,3 +372,19 @@ def test_bad_views_at_the_end_do_not_take_the_others_with_them(game, page, tmp_p
     newest.follow(None, lambda _: True)
     lines = [line for line in map(json.loads, newest.scribe.lines) if "t" in line]
     assert [line["t"] for line in lines] == [100, 102, 104, 106]
+
+
+def test_who_has_clicked_on_a_building_is_still_in_the_match(game, tmp_path):
+    """The game shows another screen then, and goes on behind it: in match 20270102T191539Z 261 ticks were missing because of that."""
+    scribe = lives.Scribe(str(tmp_path / "lives"))
+    game.unit(1, 73, 1, (200, 200))
+    for tick, screen in enumerate((14, 16, 16, 14), 500):
+        game.put(world.VIEW, "<i", screen)
+        game.tick = tick
+        scene = game.look()
+        assert scene.units.there == (1,)
+        assert scribe.take(scene)
+    assert scribe.lives.last == 503 and scribe.lives.missed == 0
+    game.put(world.VIEW, "<i", 41)  # the main menu is none of it
+    game.tick = 504
+    assert not scribe.take(game.look())

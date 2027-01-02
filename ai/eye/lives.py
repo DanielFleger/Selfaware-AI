@@ -481,7 +481,7 @@ class Scribe:
 
     def take(self, scene, view=None):
         """True when there is a new line."""
-        if scene.view != scenes.MATCH:
+        if scene.view not in scenes.MATCHES:
             return False
         # another match, or the same one from an earlier moment on (a saved game was loaded)
         if self.begins(scene):

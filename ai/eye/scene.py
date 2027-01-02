@@ -34,7 +34,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CATALOG = os.path.join(os.path.dirname(HERE), "catalog")
 HEAD = struct.Struct("<4s15I")  # source: ai/eye/eye.lua HEAD
 END = struct.Struct("<i")
-MATCH = 14  # source: ai/eye/eye.lua MATCH
+MATCH = 14  # source: ai/eye/eye.lua MATCHES, the build menu
+MATCHES = MATCH, 16  # source: the same: every screen of a running match
 SIZE = 400  # source: ai/brain/ways.py SIZE, the map is a diamond inside 400 x 400 tiles
 TILES = 80400  # source: TileMapState.hpp, every layer has as many tiles
 KINDS = 80  # source: UnitPropertiesDefinedData.hpp, every table of the kinds has 80 rows
@@ -1097,7 +1098,7 @@ def _placed(scene, before, later_map=False, any_map=False):
     already. `later_map`: that one is taken, too. It is one of the next few ticks, and better than no scene. `any_map`: so is the one
     from before. `land_is_gone`: the game was started anew, its map will not come any more."""
     ring = scene.ring
-    if scene.view != MATCH:
+    if scene.view not in MATCHES:
         return scene
 
     def fits(land):

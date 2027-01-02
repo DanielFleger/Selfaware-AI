@@ -3,6 +3,7 @@
 The stand-in answers in the bridge's own line formats (logik.lua). No game, no clock: every test hands her views one by
 one. Several cases come from the checker's findings of 23.12.2026."""
 
+import ctypes
 import datetime
 import importlib.util
 import json
@@ -9723,3 +9724,27 @@ def test_while_work_brings_more_her_post_leaves_the_peasant_her_builder_has_a_wo
     more = {"gold": 1000, "buildings": dict(AFTER_OPENING), "workers": STAFF}
     p.step(scene(3, world, archers(ARCHERS_HOME), peasants=2, **more))
     assert len([c for c in bridge.sent if "werbe" in c]) == raised
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a lock of Windows")
+def test_a_second_start_that_was_refused_does_not_hold_the_lock():
+    """The window of a refused start stays open until somebody presses a key. The next start after the first one has ended has to work."""
+    name = "samurai_test_lock_%d" % os.getpid()
+    first = run.only_one(name)
+    assert first and run.only_one(name) is None
+    close = ctypes.WinDLL("kernel32").CloseHandle
+    close.argtypes = [ctypes.c_void_p]
+    close(first)
+    again = run.only_one(name)
+    assert again
+    close(again)
+
+
+@pytest.mark.parametrize(("screen", "plays"), [(14, True), (16, True), (20, False), (41, False)])
+def test_she_plays_on_while_somebody_has_clicked_on_a_building(screen, plays):
+    """Until 02.01.2027 she took the match for left as long as the menu of a building or of the reports was open."""
+    p, _said = player(Bridge())
+    p.step(view(100))
+    assert p.last["tick"] == 100 and not p.outside
+    p.step(view(150, screen=screen))
+    assert (p.last["tick"] == 150, p.outside) == (plays, not plays)

@@ -311,7 +311,7 @@ def test_how_often_they_had_to_hear_it_is_told_once():
     assert hand.told(2) == {10: 2} and hand.told(2) == {} and hand.told(3) == {}
 
 
-def shows(tick, screen=run.MATCH_VIEW):
+def shows(tick, screen=run.MATCH_VIEWS[0]):
     return {"tick": tick, "view": screen}
 
 
