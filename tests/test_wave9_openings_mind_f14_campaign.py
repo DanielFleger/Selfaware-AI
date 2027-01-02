@@ -416,10 +416,12 @@ def test_f14_human_equals_computer_lord_under_both_fairness_profiles(fp):
         "kinds": {},
     }
 
-    # Unseen -> identical 0 with most=inf regardless of AI file limits (Nizar=40, Snake=0)!
-    orig_nizar = army.FIGHT["assassins"].get(13)
+    # Unseen -> identical 0 with most=inf regardless of AI file limits (upstream removed per-lord
+    # "assassins" table from fight.json; even if injected, his_assassins MUST ignore it!).
+    had_assassins_key = "assassins" in army.FIGHT
+    orig_assassins = dict(army.FIGHT["assassins"]) if had_assassins_key else None
     try:
-        army.FIGHT["assassins"][13] = 40
+        army.FIGHT.setdefault("assassins", {})[13] = 40
         r_h = p_human.his_assassins(v_human, pic)[1]
         r_n = p_nizar.his_assassins(v_nizar, pic)[1]
         r_s = p_snake.his_assassins(v_snake, pic)[1]
@@ -434,8 +436,10 @@ def test_f14_human_equals_computer_lord_under_both_fairness_profiles(fp):
             pl.see_fall(pic, vis_4)
             assert pl.his_assassins(vw, pic)[1] == army.strike.aims.Unseen(4, 4, math.inf)
     finally:
-        if orig_nizar is not None:
-            army.FIGHT["assassins"][13] = orig_nizar
+        if had_assassins_key and orig_assassins is not None:
+            army.FIGHT["assassins"] = orig_assassins
+        else:
+            army.FIGHT.pop("assassins", None)
 
 
 # ===========================================================================
@@ -1622,7 +1626,7 @@ def test_rampart_low_moat_roi_replaces_men_without_attribute_error():
             return mason.Work(lay=[(155, 155)], men=6, keep={}, lack={}, gain=10.0)
 
     p.mason = _FakeBuilder()
-    p.ring_sites = lambda _s: ()
+    p.ring_sites = lambda _s, _small=False: ()
     p.ring_ground = lambda _t: object()
     p.ring_stands = lambda *_a: None
     p.roads = SimpleNamespace(map=object(), lay=lambda: object())
@@ -1635,7 +1639,7 @@ def test_rampart_low_moat_roi_replaces_men_without_attribute_error():
         "wood": 40,
         "stone": 40,
         "goods": {works.WOOD: 40, works.STONE: 40},
-        "means": {"idle": 10},
+        "means": {"idle": 10, "fire": 10},
         "threats": {},
         "approaching": {},
         "hostile": {},

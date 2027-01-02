@@ -3,7 +3,7 @@
 Research toward Stronghold Crusader AIs that adapt on their own - reacting to the
 live game state instead of following a fixed build plan.
 
-## How the AI works
+## How SamurAI works
 
 SamurAI plays Stronghold Crusader through a clean four-step loop that respects
 what a human player can fairly see and do:
@@ -15,13 +15,13 @@ what a human player can fairly see and do:
 2. **Decide from real game rules (`ai/mind/` & `ai/brain/`):** Evaluates the
    economy, castle layout, and battles from actual Stronghold Crusader 1.41
    costs, travel distances, and combat math rather than scripted build lists.
-   Decisions adapt automatically to both Vanilla 1.41 and custom mod balances
+   Decisions adjust automatically to both Vanilla 1.41 and custom mod balances
    such as Ascension 1.2.0.
 3. **Act with verified orders (`ai/hands/` & `bridge/`):** Sends build, trade,
    recruitment, garrison, siege, and combat commands over the UCP3 bridge and
-   confirms that the game actually accepted each order before committing
+   checks that the game actually accepted each order before committing
    resources or moving on.
-4. **Run fast (`crates/samurai-core` & `crates/samurai-kern`):** Accelerates
+4. **Run fast (`crates/samurai-core` & `crates/samurai-kern`):** Speeds up
    heavy map, pathfinding, cover, and castle-ring math with an optional native
    Rust helper (`crates/samurai-core`, with automatic pure-Python fallback if
    not compiled), alongside the in-game 32-bit Rust steering DLL
@@ -40,8 +40,8 @@ what a human player can fairly see and do:
   mistakes can be replayed and diagnosed directly.
 - **Fair head-to-head automated match testing:** Automated test harnesses run
   balanced series across starting gold tiers (`0k`, `2k`, `3k`, `10k`) and
-  formats (`1v1`, `2v2`, `FFA`) with strict fair-vision profiles and frozen
-  snapshots so before/after changes are measured cleanly.
+  formats (`1v1`, `2v2`, `FFA`) with strict fair-vision profiles and locked
+  test baselines so before/after changes are measured cleanly.
 - **Custom AI personalities without writing code:** Use
   [`tools/creator.py`](tools/creator.py) (see [docs/CREATOR.md](docs/CREATOR.md))
   to scaffold, validate, simulate, compare, and package new AI personalities as
@@ -49,32 +49,32 @@ what a human player can fairly see and do:
 
 ## What is new in this unified branch
 
-- **Full upstream fusion + live mod balance support:** Merges the latest
-  upstream SamurAI improvements (tree-by-tree woodcutter planning, small keep
+- **Latest gameplay updates + automatic mod balance support:** Combines recent
+  upstream SamurAI upgrades (tree-by-tree woodcutter planning, tight keep
   rings, horse-archer raiding, moat clearing, and post-match learning) with
-  live balance detection so the AI automatically adjusts prices, unit choices,
-  workshops, brewing, chapels, and fear buildings for both Vanilla 1.41 and
-  mods like Ascension 1.2.0.
-- **Faster turn times and zero UI freezes:** Heavy map and cover queries run in
-  optional native Rust (`crates/samurai-core`) with identical pure-Python
-  fallback, linear-time focus-fire targeting, bounded caches, and shared
-  strategic planning across decisions so the game stays smooth even with large
-  armies.
-- **Smarter battles, garrisons, sieges, and multi-player play:** Battle-tested
-  worker hunting and kiting, disciplined assault commitment and partial recalls,
-  climbable tower and reachable wall garrisoning, plain closed-wall breaching
-  with catapults/trebuchets and portable shields, range-checked siege
-  emplacements, per-target commitment in free-for-all games, and need-based
-  ally tribute in team matches.
-- **Verified bridge reliability and honest budgeting:** Correlated command
-  confirmations for wall attacks, building attacks, and siege construction/manning;
-  unified gold/wood/stone budgeting that prevents double-counting defense
-  reserves or overselling stone; and strict fair-play isolation when evaluating
-  locked test snapshots.
-- **Custom AI authoring and offline verification:** Complete CLI workflow
-  (`tools/creator.py`) for creating and checking custom AI personalities before
-  running a single live match, plus a one-command offline CI suite
-  (`tools/run_ci_local.ps1`).
+  live balance reading so prices, troop choices, workshops, brewing, chapels,
+  and fear buildings adapt to both Vanilla 1.41 and mods like Ascension 1.2.0.
+  Built-in personalities keep distinct identities, with unit counter-picking
+  strongest in `sovereign` and `siege_fortress` by design.
+- **Faster turns with zero game stutter:** Heavy map and cover math runs in
+  optional native Rust (`crates/samurai-core`) with matching pure-Python
+  fallback, faster focus-fire targeting, bounded caches, and shared planning
+  across steps so large battles stay responsive.
+- **Smarter fights, castle defense, sieges, and multiplayer play:** Improved
+  worker hunting and kiting, cleaner assault timing and partial recalls,
+  climbable tower and reachable wall garrisons, breaching closed plain walls
+  with catapults/trebuchets and portable shields, range-checked siege spots,
+  focused target selection in free-for-all games, and need-based ally tribute
+  in team matches.
+- **Safer bridge orders and honest resource budgets:** Each wall attack,
+  building attack, and siege engineer order checks that its exact target still
+  exists before firing and reports back whether the game accepted it; unified
+  gold, wood, and stone budgets avoid double-counting defense reserves or
+  overselling stone; and evaluation runs stay strictly isolated under locked
+  baselines.
+- **Custom AI tools and one-command local checks:** Complete CLI workflow
+  (`tools/creator.py`) to build, test, and dry-run custom AI personalities
+  offline, plus a local CI script (`tools/run_ci_local.ps1`).
 
 ---
 

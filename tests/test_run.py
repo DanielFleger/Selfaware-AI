@@ -236,6 +236,12 @@ class Bridge:
     def answer(self, c):
         """reply(), with the warning in front for the words of `late_warning`: the bridge stamps an order for units
         when it works its queue off, and its warning then stands in whatever answer comes next."""
+        if "dispatchStatus" in c:
+            ref = c["dispatchStatus"].get("ref", "")
+            return [
+                "[villagestudio]: DISPATCH_RESULT ref=%s status=dispatched reason=ok art=9 commands=2 tick=9"
+                % ref
+            ]
         word = [w for w in hands.COMMANDS if w in c][0]
         late = [
             "[villagestudio]: ABSENDER: Eintrag 5 passt nicht (Art 28, Zustand 0) - Befehl 28 nicht gestempelt"
@@ -336,10 +342,17 @@ class Bridge:
                 % (c[word]["nr"], bits)
             ]
         if word == "angriff":
-            return [
+            body = c[word]
+            lines = [
                 "[villagestudio]: ANGRIFF eingereiht Tick 9: %d Einheiten, Schlange %d"
-                % (len(c[word]["einheiten"]), self.queue)
+                % (len(body["einheiten"]), self.queue)
             ]
+            if "ref" in body:
+                lines.append(
+                    "[villagestudio]: DISPATCH_RESULT ref=%s status=dispatched reason=ok art=9 target=%s commands=2 tick=9"
+                    % (body["ref"], body.get("gebaeude", 0))
+                )
+            return lines
         if word == "platzsuche":
             p = c[word]
             n = self.free.get(p["mapper"], 40) if isinstance(self.free, dict) else self.free

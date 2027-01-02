@@ -194,6 +194,7 @@ def test_scene_home_equivalence_open_fire_archers_stealth_vs_seen_by_all(monkeyp
             for disable_native in (False, True):
                 with monkeypatch.context() as mp:
                     if disable_native:
+                        mp.delenv("SAMURAI_REQUIRE_NATIVE", raising=False)
                         mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
                     # Reset Python hit counter so call #1 exercises A* and calls #2..N exercise Python rev tree
                     sc._home_py_seen.clear()
@@ -270,6 +271,7 @@ def test_scene_home_asymmetric_directed_links_all_8_directions_and_invalidation(
     for disable_native in (False, True):
         with monkeypatch.context() as mp:
             if disable_native:
+                mp.delenv("SAMURAI_REQUIRE_NATIVE", raising=False)
                 mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
             sc._home_trees.clear()
             sc._home_py_seen.clear()
@@ -337,6 +339,7 @@ def test_scene_home_gates_start_equals_goal_unreachable_custom_harm_and_mutation
     for disable_native in (False, True):
         with monkeypatch.context() as mp:
             if disable_native:
+                mp.delenv("SAMURAI_REQUIRE_NATIVE", raising=False)
                 mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
             sc._home_trees.clear()
             sc._home_py_seen.clear()
@@ -499,6 +502,7 @@ def test_scene_home_37_unit_performance_regression_and_route_parity(monkeypatch)
 
     # Also verify SAMURAI_DISABLE_NATIVE=1 builds only 2 shared Python reverse trees for all 37 units
     with monkeypatch.context() as mp:
+        mp.delenv("SAMURAI_REQUIRE_NATIVE", raising=False)
         mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
         sc._home_trees.clear()
         sc._home_py_seen.clear()

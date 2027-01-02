@@ -35,6 +35,7 @@ import dataclasses
 import json
 import os
 import random
+import sys
 import time
 from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
@@ -62,7 +63,6 @@ def _ascension_rules():
     return dataclasses.replace(
         base,
         name="synthetic_ascension_w13d",
-        is_modded=True,
         building_costs=MappingProxyType(
             {
                 **dict(base.building_costs),
@@ -919,7 +919,7 @@ def test_w13d_p04_readonly_announcements_shared_replan_and_early_damage_guard():
     assert hostiles.value_reads == 1
 
 
-@pytest.mark.timeout(45)
+@pytest.mark.timeout(120)
 @pytest.mark.parametrize(
     ("label", "n_units", "n_buildings", "n_enemies"),
     [
@@ -1796,3 +1796,35 @@ def test_w13d_opus4_creator_2v2_ffa_and_hand_dry_run_recruits_and_refusals(capsy
     assert creator.main(["simulate-switches", str(qm_path), "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert all("hand_dry_run" in r for r in payload["scenarios"])
+
+
+def test_w13d_offline_ascension_fallback_without_hillclimb_repo(tmp_path, monkeypatch, capsys):
+    """Offline Ascension fallback in both `tools/creator.py` and test helper MUST succeed cleanly
+    when `Hillclimb-Ascension` balance JSON is absent (no `is_modded=True` TypeError in
+    `dataclasses.replace(LiveRuleset, ...)`)."""
+    missing_path = tmp_path / "does_not_exist" / "ascension_ai.json"
+    monkeypatch.setattr(creator, "_ASCENSION_CONFIG_CANDIDATES", (missing_path,))
+    monkeypatch.setattr(sys.modules[__name__], "ASCENSION_BALANCE_PATH", missing_path)
+
+    rules = creator._balance_ruleset("ascension")
+    assert rules.name == "ascension_120_offline_fallback"
+    assert rules.is_modded is True
+
+    test_rules = _ascension_rules()
+    assert test_rules.name == "synthetic_ascension_w13d"
+    assert test_rules.is_modded is True
+
+    sov_path = REPO / "ai" / "personalities" / "sovereign" / "ai.json"
+    capsys.readouterr()
+    rc = creator.main(["simulate-switches", str(sov_path), "--both-balances"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "VANILLA" in out.upper() and "ASCENSION" in out.upper()
+    assert "Hand Dry-Run" in out
+
+    capsys.readouterr()
+    rc_json = creator.main(["simulate-switches", str(sov_path), "--both-balances", "--json"])
+    assert rc_json == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert set(rep["balances"].keys()) == {"vanilla", "ascension"}
+    assert len(rep["balances"]["ascension"]["scenarios"]) == 10

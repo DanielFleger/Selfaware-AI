@@ -1428,27 +1428,56 @@ def choose_counter_unit(
     beside_t = tuple(sorted(clean_beside.items()))
     eff_gold = max(1, int(gold))
     eff_peasants = max(1, int(peasants))
-    scored = []
+    raw_needs: list[tuple[int, int, int]] = []
     for k, cap in trainable:
-        price = max(0, int(price_map.get(k, ALL_RECRUIT_PRICE.get(k, 80))))
         if table is FIGHT:
             needed_cnt = _winning(his_t, beside_t, k)
         else:
             needed_cnt = battle.needed(clean_his, k, table, beside=clean_beside)
-        number = max(0, int(least), int(needed_cnt))
+        raw_needs.append((k, cap, int(needed_cnt)))
+
+    # When existing `beside` forces already beat `clean_his` (`needed_cnt == 0` for every candidate)
+    # and `least == 0` (e.g. offensive army scaling), score each candidate by its pure matchup
+    # against `clean_his` alone rather than tying every unit at 0 and picking by enum ID!
+    score_pure_matchup = (
+        bool(clean_beside) and int(least) <= 0 and all(n == 0 for _, _, n in raw_needs)
+    )
+
+    scored = []
+    for k, cap, needed_cnt in raw_needs:
+        price = max(0, int(price_map.get(k, ALL_RECRUIT_PRICE.get(k, 80))))
+        ret_number = max(0, int(least), needed_cnt)
+        if score_pure_matchup:
+            eval_cnt = (
+                _winning(his_t, (), k)
+                if table is FIGHT
+                else int(battle.needed(clean_his, k, table))
+            )
+            eval_number = max(1, int(eval_cnt))
+        else:
+            eval_number = ret_number
         # Combined gold & peasant scarcity + slight bonus if trainable stock covers meaningful share
-        gold_part = (number * price) / float(eff_gold)
-        peasant_part = number / float(eff_peasants)
+        gold_part = (eval_number * price) / float(eff_gold)
+        peasant_part = eval_number / float(eff_peasants)
         part = max(gold_part, peasant_part) + 0.15 * min(gold_part, peasant_part)
         # Prefer units with enough stock to field the counter wave (without discarding strong counters)
-        stock_coverage = min(1.0, cap / float(max(1, min(number, WAVE))))
+        stock_coverage = min(1.0, cap / float(max(1, min(eval_number, WAVE))))
         if stock_coverage < 1.0:
             part *= 1.0 + 0.35 * (1.0 - stock_coverage)
         if k in pref_set:
             part *= 0.94
-        scored.append((number >= battle.MOST, round(part, 6), number * price, number, k))
+        scored.append(
+            (
+                eval_number >= battle.MOST,
+                round(part, 6),
+                eval_number * price,
+                eval_number,
+                k,
+                ret_number,
+            )
+        )
     scored.sort()
-    _, _, _, best_num, best_kind = scored[0]
+    _, _, _, _, best_kind, best_num = scored[0]
     return best_kind, best_num
 
 

@@ -839,22 +839,31 @@ def test_astra_p04_aims_and_strike_per_look_memoization_and_read_only():
         "scene": lambda: stub_scene,
     }
 
-    # 1. Read-only query does NOT mutate `looked_at` or `under_way`
+    # 1. Read-only query does NOT mutate `looked_at` or `under_way`, and repeated read-only
+    #    queries reuse the preview cache cleanly (ZERO extra recomputes).
     ro_plan = aims_obj.choose(s_base, 10, read_only=True)
     assert ro_plan.now is not None and ro_plan.now.enemy == 2
     assert aims_obj.looked_at == []
+    for _ in range(5):
+        assert aims_obj.choose(s_base, 10, read_only=True) == ro_plan
+    assert storm_calls == 1 and raid_calls == 1
+    assert aims_obj.looked_at == []
 
-    # 2. 14 repeated calls on the same snapshot reuse cached results cleanly (ZERO extra recomputes!)
+    # 2. First committed call after read-only runs the committed pass so `looked_at`/state match a
+    #    direct commit, then all 13 subsequent committed calls (and further read-only previews!)
+    #    reuse the committed cache entry with ZERO extra recomputes!
     for _ in range(14):
         p = aims_obj.choose(s_base, 10)
         assert p == ro_plan
-    assert storm_calls == 1 and raid_calls == 1
+    assert storm_calls == 2 and raid_calls == 2
     assert len(aims_obj.looked_at) == 1
+    assert aims_obj.choose(s_base, 10, read_only=True) == ro_plan
+    assert storm_calls == 2 and raid_calls == 2
 
     # 3. Advancing tick invalidates memo cleanly
     s_next = dict(s_base, tick=4040)
     aims_obj.choose(s_next, 10)
-    assert storm_calls == 2 and raid_calls == 2
+    assert storm_calls == 3 and raid_calls == 3
 
     # 4. Strikes.plan(s, read_only=True) never mutates `self.planned` / `self.alone`, and memoizes
     strikes = strike.Strikes()
@@ -1163,3 +1172,138 @@ def test_astra_p2_snapshot_rows_preserves_all_siege_types_and_filters_dead():
         {"nr": 11, "owner": 1, "type": facts.HOVEL_TYPE, "x": 90, "y": 210, "hp": 100, "state": 3},
     ]
     assert list(snapshot_rows.iter_building_rows(b_list)) == b_rows
+
+
+# =============================================================================
+# 8. Sign-Off Regression Tests: Read-Only Memoization Parity & Emplacement Safety
+# =============================================================================
+
+
+def test_readonly_strike_plan_and_aims_preview_never_alters_committed_state():
+    """Calling `st.plan(s, read_only=True)` before `st.plan(s)` MUST produce bit-identical
+    committed state to direct `st.plan(s)` across returned plan, `aims.offered`, `aims.looked_at`,
+    `aims.tried`, `aims.under_way`, and `mason.lasts(...)`."""
+    from ai.brain import mason
+    from tests import test_brain_strike as tbs
+
+    s_direct = tbs.picture(
+        range(101, 125),
+        foes=tbs.BESIDE_HIM,
+        enemy_lords={tbs.HIS: tbs.HIS_LORD},
+        houses=(),
+        stake=9000,
+        tick=4000,
+    )
+    s_preview = tbs.picture(
+        range(101, 125),
+        foes=tbs.BESIDE_HIM,
+        enemy_lords={tbs.HIS: tbs.HIS_LORD},
+        houses=(),
+        stake=9000,
+        tick=4000,
+    )
+
+    st_direct = strike.Strikes()
+    plan_direct = st_direct.plan(s_direct)
+
+    st_preview = strike.Strikes()
+    plan_ro = st_preview.plan(s_preview, read_only=True)
+    # Read-only preview must not mutate committed Aims or Strikes state
+    assert st_preview.planned is None
+    assert st_preview.aims.looked_at == []
+    assert st_preview.aims.tried == {}
+    assert st_preview.aims.offered == []
+
+    plan_after_ro = st_preview.plan(s_preview)
+
+    assert plan_ro == plan_direct
+    assert plan_after_ro == plan_direct
+    assert st_preview.aims.offered == st_direct.aims.offered
+    assert len(st_preview.aims.looked_at) == len(st_direct.aims.looked_at)
+    assert st_preview.aims.looked_at == st_direct.aims.looked_at
+    assert list(st_preview.aims.tried) == list(st_direct.aims.tried)
+    assert st_preview.aims.tried == st_direct.aims.tried
+    assert st_preview.aims.under_way == st_direct.aims.under_way
+    lasts_direct = mason.lasts(
+        [*st_direct.aims.looked_at, *st_direct.aims.under_way], [tbs.HIS], 4000
+    )
+    lasts_after_ro = mason.lasts(
+        [*st_preview.aims.looked_at, *st_preview.aims.under_way], [tbs.HIS], 4000
+    )
+    assert lasts_after_ro == lasts_direct
+    assert math.isfinite(lasts_direct) and lasts_direct > 0.0
+
+    # Also verify direct Aims.offers(read_only=True) -> Aims.offers() and
+    # Aims.choose(read_only=True) -> Aims.choose() parity!
+    a_direct = aims.Aims()
+    off_direct = a_direct.offers(s_direct, tbs.HIS, s_direct["home"], 24)
+    a_prev = aims.Aims()
+    off_ro = a_prev.offers(s_preview, tbs.HIS, s_preview["home"], 24, read_only=True)
+    assert a_prev.tried == {}
+    off_commit = a_prev.offers(s_preview, tbs.HIS, s_preview["home"], 24)
+    assert off_ro == off_commit == off_direct
+    assert a_prev.tried == a_direct.tried
+
+    c_direct = aims.Aims()
+    ch_direct = c_direct.choose(s_direct, 24)
+    c_prev = aims.Aims()
+    ch_ro = c_prev.choose(s_preview, 24, read_only=True)
+    assert c_prev.looked_at == [] and c_prev.tried == {}
+    ch_commit = c_prev.choose(s_preview, 24)
+    assert ch_ro == ch_commit == ch_direct
+    assert c_prev.looked_at == c_direct.looked_at
+    assert c_prev.tried == c_direct.tried
+
+
+def test_select_emplacement_target_isolation_and_zero_target_blocked_fallback():
+    """`select_emplacement` must:
+    1. Return `None` when `target_slot=3` is requested but `enemy_keeps` only contains seat 4
+       (never target seat 4's keep while reporting `target_slot=3`).
+    2. Return `None` when every in-range tile is blocked (never fall back to an unblocked tile
+       with zero targets inside `raw_reach`)."""
+    # 1. Target isolation: target_slot=3 missing from enemy_keeps={4: (250, 200)} -> MUST be None!
+    isolated = emplacement.select_emplacement(
+        facts.CATAPULT,
+        home=(100, 200),
+        target_slot=3,
+        enemy_keeps={4: (250, 200)},
+        rules=VANILLA,
+    )
+    assert isolated is None
+
+    # 2. Blocked-seed fallback: every tile within raw_reach=10 of target (200, 200) is blocked,
+    #    while unblocked tiles exist outside raw_reach (e.g. distance 15..25). MUST return None!
+    short_fight = {"reach": {facts.CATAPULT: 10.0}}
+    target_pt = (200, 200)
+    blocked_all_in_range = {
+        (200 + dx, 200 + dy)
+        for dx in range(-10, 11)
+        for dy in range(-10, 11)
+        if dx * dx + dy * dy <= 100
+    }
+    # 2a. Explicit out-of-range unblocked candidates passed via `places` -> MUST return None!
+    out_of_range_places = [(185, 200), (180, 200), (215, 200)]
+    res_places = emplacement.select_emplacement(
+        facts.CATAPULT,
+        home=(140, 200),
+        target_slot=4,
+        enemy_keeps={4: target_pt},
+        blocked=blocked_all_in_range,
+        places=out_of_range_places,
+        fight=short_fight,
+        range_margin=1.0,
+    )
+    assert res_places is None
+
+    # 2b. Generated candidates + expanding ring + angular sweep with all in-range tiles blocked ->
+    #     unblocked tiles exist at ring distance > 10, MUST still return None!
+    res_generated = emplacement.select_emplacement(
+        facts.CATAPULT,
+        home=(140, 200),
+        target_slot=4,
+        enemy_keeps={4: target_pt},
+        blocked=blocked_all_in_range,
+        fight=short_fight,
+        range_margin=1.0,
+    )
+    assert res_generated is None

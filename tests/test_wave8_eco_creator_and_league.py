@@ -905,7 +905,7 @@ def _strike_picture(men, *, tick=20000, means=None, **more):
         "enemy_lords": {4: 900},
         "defence_kinds": {4: {}},
         "field_kinds": {},
-        "houses": {},
+        "houses": {1: strike.raid.House(1, 4, facts.POST_TYPE, (254, 200))},
         "unreachable": {},
         "means": means,
     }

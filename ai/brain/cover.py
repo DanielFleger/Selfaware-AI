@@ -2144,7 +2144,34 @@ class Scene:
             return "all"
         return None
 
+    def _fast_harm(self, mode, harm):
+        """Return a hoisted harm callable avoiding per-cell TAKES/override checks inside inner loops."""
+        if mode is not None and self.aim._takes_exact and not self._who_overridden():
+            tenths = self.aim._takes_tenths
+            fights = self.fights
+            heat_map = self.heat
+            if mode == "assassin":
+                level = self.level
+
+                def _harm_assassin(c):
+                    seen = level[c]
+                    hits = SURELY[seen] * (tenths[c] / 10.0) if seen else 0.0
+                    return hits + fights.get(c, 0.0) + heat_map.get(c, 0.0)
+
+                return _harm_assassin
+            if mode == "all":
+
+                def _harm_all(c):
+                    return (tenths[c] / 10.0) + fights.get(c, 0.0) + heat_map.get(c, 0.0)
+
+                return _harm_all
+        return harm
+
     def _home_astar(self, start, goal, first, last, price, harm):
+        mode = self._home_mode(harm)
+        if mode is not None:
+            self.aim._sync_takes()
+            harm = self._fast_harm(mode, self._harm if mode == "assassin" else harm)
         link, gates = self.map.link, self.gates
         costs, before, done, step = {first: 0.0}, {first: None}, set(), PACE * price
         line = [(step * ways.apart(start, goal), first)]
@@ -2213,7 +2240,7 @@ class Scene:
                 return costs_mv, before_view, done
         shut = barred(bytes(CELLS), self.gates)
         if mode == "assassin":
-            harm_fn = self._harm
+            harm_fn = self._fast_harm("assassin", self._harm)
 
             def step(cell):
                 return PACE * (price + harm_fn(cell))

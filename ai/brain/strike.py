@@ -52,6 +52,7 @@ What is NOT here: walking away from spearmen, who are slower - in the replay it 
 behind walls as goals of a wave: to his lord they go over walls (_storm), to a house no way leads to they do not."""
 
 import importlib.util
+import inspect
 import math
 import os
 import sys
@@ -674,7 +675,7 @@ class Strikes:
         self.alone = aims.Plan()  # the best she could do by herself then (joint.py)
         # which enemies there were at that reckoning, and at whom others were already
         self.stood = None
-        self._plan_memo = None  # (snapshot_key, alone_plan, full_plan) per-look memoization
+        self._plan_memo = None  # (snapshot_key, alone_plan, full_plan, offered_tuple, committed)
         self.anew = {}  # what it takes at this picture to begin anew with a lord (_anew)
         # enemy -> (the health those have lost who waited at his castle since they came, the ticks all of them have waited)
         self.worn = {}
@@ -973,45 +974,88 @@ class Strikes:
             self.gap,
         )
         if self._plan_memo is not None and self._plan_memo[0] == snap_key:
-            cached_alone, cached_plan, cached_offered = (
+            cached_alone, cached_plan, cached_offered, cached_committed = (
                 self._plan_memo[1],
                 self._plan_memo[2],
                 self._plan_memo[3],
+                self._plan_memo[4],
             )
-            if not read_only:
+            if read_only:
+                saved_offered = self.aims.offered
+                try:
+                    self.aims.offered = list(cached_offered)
+                    return self._small(s, cached_plan)
+                finally:
+                    self.aims.offered = saved_offered
+            if cached_committed:
                 self.alone = cached_alone
                 self.aims.offered = list(cached_offered)
                 self.planned = s["tick"], have, cached_plan
                 self.stood = stands
                 return self._small(s, cached_plan)
-            saved_offered = self.aims.offered
-            try:
-                self.aims.offered = list(cached_offered)
-                return self._small(s, cached_plan)
-            finally:
-                self.aims.offered = saved_offered
 
         if read_only:
             saved_camps = [(camp.brings, camp.aim) for camp in self.camps]
-            saved_offered = self.aims.offered
+            saved_aims_state = (
+                list(self.aims.offered),
+                list(self.aims.looked_at),
+                list(self.aims.under_way),
+                dict(self.aims.tried),
+                dict(self.aims.took),
+                {k: list(v) for k, v in self.aims.looks.items()},
+                {k: set(v) for k, v in self.aims.trains.items()},
+                dict(self.aims.ways),
+                dict(self.aims.over),
+                dict(self.aims._ways_rev),
+            )
             try:
                 for camp in self.camps:
-                    camp.brings, camp.aim = self._elsewhere(s, camp.units, camp.enemy)
+                    camp.brings, camp.aim = self._elsewhere(
+                        s, camp.units, camp.enemy, read_only=True
+                    )
                 now = dict(s, opens=opens, spades=spades, camps=self._field(s))
                 now["soon"] = self.gap
-                alone_plan = self.aims.choose(now, have, there, read_only=True)
+                choose_fn = self.aims.choose
+                if getattr(choose_fn, "__func__", None) is aims.Aims.choose:
+                    alone_plan = choose_fn(now, have, there, read_only=True)
+                else:
+                    try:
+                        c_params = inspect.signature(choose_fn).parameters
+                        c_ro = "read_only" in c_params or any(
+                            p.kind == inspect.Parameter.VAR_KEYWORD for p in c_params.values()
+                        )
+                    except (TypeError, ValueError):
+                        c_ro = False
+                    alone_plan = (
+                        choose_fn(now, have, there, read_only=True)
+                        if c_ro
+                        else choose_fn(now, have, there)
+                    )
                 plan = joint.plan(aims, self.aims, now, have, there, alone_plan)
                 snap_choose = self.aims._memo_snapshot_key(now)
                 out_key = tuple(sorted((k, v) for k, v in there.items()))
                 cached_choose = self.aims._choose_cache.get(
                     (snap_choose, tuple(now["home"]), int(have), out_key)
                 )
-                offered_t = cached_choose[1] if cached_choose is not None else tuple(saved_offered)
-                self._plan_memo = (snap_key, alone_plan, plan, offered_t)
+                offered_t = (
+                    cached_choose[1] if cached_choose is not None else tuple(saved_aims_state[0])
+                )
+                self._plan_memo = (snap_key, alone_plan, plan, offered_t, False)
                 self.aims.offered = list(offered_t)
                 return self._small(s, plan)
             finally:
-                self.aims.offered = saved_offered
+                (
+                    self.aims.offered,
+                    self.aims.looked_at,
+                    self.aims.under_way,
+                    self.aims.tried,
+                    self.aims.took,
+                    self.aims.looks,
+                    self.aims.trains,
+                    self.aims.ways,
+                    self.aims.over,
+                    self.aims._ways_rev,
+                ) = saved_aims_state
                 for camp, (brings, aim_prev) in zip(self.camps, saved_camps, strict=True):
                     camp.brings, camp.aim = brings, aim_prev
 
@@ -1023,7 +1067,7 @@ class Strikes:
         plan = joint.plan(aims, self.aims, now, have, there, self.alone)
         self.planned = s["tick"], have, plan
         self.stood = stands
-        self._plan_memo = (snap_key, self.alone, plan, tuple(self.aims.offered))
+        self._plan_memo = (snap_key, self.alone, plan, tuple(self.aims.offered), True)
         return self._small(s, self.planned[2])
 
     def _storms(self, s):
@@ -1044,7 +1088,9 @@ class Strikes:
         """(enemy, how many assassins she wants to have at home, for his "lord" or his "houses") for what is worth waiting
         for them, None when nobody is missing."""
         plan = self.plan(s, read_only=read_only)
-        return (plan.more.enemy, plan.men, plan.more.what) if plan and plan.men else None
+        return (
+            (plan.more.enemy, plan.men, plan.more.what) if plan and plan.men and plan.more else None
+        )
 
     # --- what a peasant is worth where: attack, raid or work (the defence of her keep comes before all of them, army.needs) ---
 
@@ -1089,18 +1135,22 @@ class Strikes:
         `s["means"]`: the gold her castle has a use for ("wants"), how many workplaces are "open", and
         the gold all of them together would bring in a tick ("jobs")."""
         plan = self.plan(s, read_only=read_only)
-        return bool(plan and plan.men) and self._fights(s, plan) > self._works(s)
+        return bool(plan and plan.men and plan.more) and self._fights(s, plan) > self._works(s)
 
     def weighs(self, s, *, read_only=False):
         """What the next peasant would bring in a tick, for her record: {"work", and "lord" or "houses" when men are missing for one}."""
         plan = self.plan(s, read_only=read_only)
-        fights = {plan.more.what: round(self._fights(s, plan), 4)} if plan and plan.men else {}
+        fights = (
+            {plan.more.what: round(self._fights(s, plan), 4)}
+            if plan and plan.men and plan.more
+            else {}
+        )
         return {"work": round(self._works(s), 4), **fights}
 
     def _long(self, s, plan):
         """Whether the men who are missing for a lord come only from what her castle has no use for: then it takes long until all of them
         are there. When all of her places go at him together the others wait for hers."""
-        lord = plan.men and plan.more.what == "lord" and not plan.more.every
+        lord = bool(plan.men and plan.more and plan.more.what == "lord" and not plan.more.every)
         if not lord or round(strength(self._near(s), s.get("health", {}))) >= plan.men:
             return False
         return self._fights(s, plan) <= self._works(s)
@@ -1702,7 +1752,7 @@ class Strikes:
         kept_for = min(self._anew(s, enemy, men), self._anew(s, enemy))
         return self._over(s, enemy, reckoned, troop, begins) < kept_for
 
-    def _elsewhere(self, s, units, enemy):
+    def _elsewhere(self, s, units, enemy, *, read_only=False):
         """(The gold for a tick, the aims.Aim) of what brings most for these men at any other enemy from where they are; (0, None) when
         nothing does. Where some of them have just been it is no more for a man than they found there: from afar it looks
         better, and so they ran to and fro between two castles without tearing anything down."""
@@ -1714,7 +1764,9 @@ class Strikes:
             if place != enemy and place in s["keeps"]:
                 when, men, rate = self.found.get(place, (-math.inf, 1, 0.0))
                 most = rate * have / men if s["tick"] - when < AVOIDED else math.inf
-                for aim in self.aims.offers(s, place, here, have, others.get(place, aims.NOBODY)):
+                for aim in self.aims._call_offers(
+                    s, place, here, have, others.get(place, aims.NOBODY), read_only=read_only
+                ):
                     # so many more of them may bring down a lord whom those could not
                     known = aim.what == "houses" or have <= men
                     found.append((min(aim.rate, most) if known else aim.rate, aim))

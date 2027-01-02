@@ -653,7 +653,7 @@ def select_emplacement(
     active_keep = target_keep
     if active_keep is None and active_target is not None and enemy_keeps:
         active_keep = enemy_keeps.get(active_target)
-    if active_keep is None and enemy_keeps:
+    if active_keep is None and active_target is None and enemy_keeps:
         nearest_slot = min(
             enemy_keeps,
             key=lambda sl: (
@@ -766,23 +766,26 @@ def select_emplacement(
         max(lo_bound, min(hi_bound, round(ty + (vy / vnorm) * rad))),
     )
 
-    fb: tuple[int, int] | None = fb_seed if fb_seed not in blocked_set else None
+    fb: tuple[int, int] | None = (
+        fb_seed if (fb_seed not in blocked_set and in_reach(fb_seed, targets, raw_reach)) else None
+    )
     if fb is None and candidates:
-        # Pick the best unblocked explicit/generated candidate nearest to anchor/home
-        fb = min(
-            candidates,
-            key=lambda pt: (
-                -sum(t[2] for t in in_reach(pt, targets, raw_reach)),
-                (pt[0] - fb_seed[0]) ** 2 + (pt[1] - fb_seed[1]) ** 2,
-                (pt[0] - home[0]) ** 2 + (pt[1] - home[1]) ** 2,
-                pt[0],
-                pt[1],
-            ),
-        )
+        # Pick the best unblocked explicit/generated candidate that still reaches at least one target
+        in_range_cands = [pt for pt in candidates if in_reach(pt, targets, raw_reach)]
+        if in_range_cands:
+            fb = min(
+                in_range_cands,
+                key=lambda pt: (
+                    -sum(t[2] for t in in_reach(pt, targets, raw_reach)),
+                    (pt[0] - fb_seed[0]) ** 2 + (pt[1] - fb_seed[1]) ** 2,
+                    (pt[0] - home[0]) ** 2 + (pt[1] - home[1]) ** 2,
+                    pt[0],
+                    pt[1],
+                ),
+            )
     if fb is None:
-        # Expanding unblocked ring search around `fb_seed` (prefers tiles still reaching a target)
+        # Expanding unblocked ring search around `fb_seed` (strictly requires >= 1 in-range target)
         max_ring = min(24, max(8, int(math.ceil(raw_reach))))
-        any_unblocked: tuple[int, int] | None = None
         for r in range(1, max_ring + 1):
             ring_hits: list[tuple[tuple[int, int, int, int], tuple[int, int]]] = []
             for dx in range(-r, r + 1):
@@ -794,8 +797,6 @@ def select_emplacement(
                     pt = (cx, cy)
                     if pt in blocked_set:
                         continue
-                    if any_unblocked is None:
-                        any_unblocked = pt
                     if in_reach(pt, targets, raw_reach):
                         ring_hits.append(
                             (
@@ -813,7 +814,7 @@ def select_emplacement(
                 fb = ring_hits[0][1]
                 break
         if fb is None:
-            # Relaxed angular sweep around anchor across multiple radii skipping blocked tiles
+            # Relaxed angular sweep around anchor across multiple radii skipping blocked/out-of-range tiles
             base_ang = math.atan2(vy / vnorm, vx / vnorm)
             for r_frac in (0.95, 0.80, 0.65, 0.50, 0.35, 0.20):
                 arad = max(2.0, min(raw_reach, raw_reach * r_frac))
@@ -822,17 +823,17 @@ def select_emplacement(
                     cx = max(lo_bound, min(hi_bound, round(tx + arad * math.cos(ang))))
                     cy = max(lo_bound, min(hi_bound, round(ty + arad * math.sin(ang))))
                     pt = (cx, cy)
-                    if pt not in blocked_set:
+                    if pt not in blocked_set and in_reach(pt, targets, raw_reach):
                         fb = pt
                         break
                 if fb is not None:
                     break
-        if fb is None:
-            fb = any_unblocked
     if fb is None:
         return None
 
     hit_targets = tuple(in_reach(fb, targets, raw_reach))
+    if not hit_targets:
+        return None
     fx, fy = fb
     fb_shooters = 0
     for sx, sy, sr in shooters:
