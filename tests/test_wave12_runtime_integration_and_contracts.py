@@ -26,6 +26,7 @@ BOTH Vanilla 1.41 and canonical Ascension 1.2.0 (native-enabled & `SAMURAI_DISAB
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import json
 import re
 from pathlib import Path
@@ -1723,3 +1724,227 @@ def test_opus_b4_hand_on_dispatches_attack_ground_for_dummy_and_real_hands():
             },
         }
     ]
+
+
+# ---------------------------------------------------------------------------
+# 11. Opus N1 & N2 — Real Journal Schema Closure (`attack_ground` & `frozen_prior_mismatch`)
+# ---------------------------------------------------------------------------
+
+
+def _attach_real_journal(player, folder: Path, *, seat: int = 1, ident: str = "abcd12340000"):
+    """Attach and open a real `record.Journal` on `player` writing to `folder`."""
+    when = datetime.datetime(2026, 12, 31, 12, 0, 0, tzinfo=datetime.timezone.utc)
+    game = {
+        "instance": "vanilla",
+        "folder": str(folder),
+        "exe_bytes": 8383664,
+        "extensions": [{"name": "Selfaware-AI", "version": "0.2.0"}],
+    }
+    j = run.record.Journal(
+        str(folder),
+        game,
+        lambda: when,
+        lambda: ident,
+        lambda _msg: None,
+        commit="test123",
+        seat=seat,
+    )
+    j.enter(
+        {"tick": 0, "map": "Close Encounters", "seed": 1798114976},
+        [{"place": seat, "ai_type": 17, "population": 0, "housing": 0}],
+    )
+    player.journal = j
+    return j
+
+
+def test_opus_n1_attack_ground_and_move_written_to_real_journal_and_booked(tmp_path):
+    """Opus N1 regression: attaching a real `record.Journal` to `Player` and calling
+    `hand_on(2000, [attack_ground order, move order], ...)` MUST raise ZERO `ValueError`,
+    write both orders cleanly to the journal, and book the second move order with `Council`."""
+    wall_order = {
+        "mode": "strike",
+        "verb": "attack_ground",
+        "units": [301, 302],
+        "to": (265, 200),
+        "because": {"reason": "campaign_assault", "place": 3, "role": "siege_breach_wall"},
+    }
+    move_order = {
+        "mode": "strike",
+        "verb": "move",
+        "units": [401, 402],
+        "to": (245, 200),
+        "because": {"reason": "campaign_assault", "place": 3},
+    }
+    positions = {
+        301: (220, 200),
+        302: (215, 204),
+        401: (210, 200),
+        402: (212, 202),
+    }
+
+    # 1. DummyHands with real record.Journal
+    p_dummy, dh = _make_player(slot=1)
+    j_dummy = _attach_real_journal(p_dummy, tmp_path / "dummy", seat=1, ident="1111aaaa0000")
+    p_dummy.council.told[401] = [0, (0, 0)]
+    p_dummy.council.told[402] = [0, (0, 0)]
+
+    p_dummy.hand_on(2000, [wall_order, move_order], positions)
+    j_dummy.close()
+
+    assert dh.orders == [
+        ([301, 302], "attack_ground", (265, 200)),
+        ([401, 402], "walk", (245, 200)),
+    ]
+    assert p_dummy.council.told[401][1] == (245, 200)
+    assert p_dummy.council.told[402][1] == (245, 200)
+
+    orders_dummy = [
+        line for line in run.record.read(j_dummy.record.path) if line["kind"] == "order"
+    ]
+    assert [o["verb"] for o in orders_dummy] == ["attack_ground", "move"]
+    assert orders_dummy[0]["tick"] == 2000
+    assert orders_dummy[0]["to"] == [265, 200]
+    assert orders_dummy[0]["units"] == [301, 302]
+    assert orders_dummy[0]["answer"] == "queued"
+    assert orders_dummy[1]["tick"] == 2000
+    assert orders_dummy[1]["around"] == [245, 200]
+    assert orders_dummy[1]["to"] == [245, 200]
+    assert orders_dummy[1]["units"] == [401, 402]
+    assert orders_dummy[1]["answer"] == "queued"
+
+    # 2. Real hands.Hands mixed dispatch (`angriff.mauer` + `lauf`) with real record.Journal
+    def _fake_send(cmds):
+        out = []
+        for idx, cmd in enumerate(cmds, 1):
+            if "angriff" in cmd:
+                cnt = len(cmd["angriff"].get("einheiten") or ())
+                out.append(f"ANGRIFF eingereiht Tick 2000: {cnt} Einheiten, Schlange {idx}")
+        return out or ["OK"]
+
+    p_real, _ = _make_player(slot=1)
+    real_h = hands.Hands(_fake_send, 1)
+    real_h.targets = lambda walks: [tuple(aim) for _units, aim in walks]
+    real_h.in_the_middle = lambda _goes: []
+    real_h.broken_off = lambda whose, go: (whose, go)
+    p_real.hands = real_h
+    j_real = _attach_real_journal(p_real, tmp_path / "real", seat=1, ident="2222bbbb0000")
+    p_real.council.told[401] = [0, (0, 0)]
+    p_real.council.told[402] = [0, (0, 0)]
+
+    p_real.hand_on(2000, [wall_order, move_order], positions)
+    j_real.close()
+
+    assert p_real.council.told[401][1] == (245, 200)
+    assert p_real.council.told[402][1] == (245, 200)
+    orders_real = [line for line in run.record.read(j_real.record.path) if line["kind"] == "order"]
+    assert [o["verb"] for o in orders_real] == ["attack_ground", "move"]
+    assert orders_real[0]["to"] == [265, 200] and orders_real[0]["answer"] == "queued"
+    assert orders_real[1]["to"] == [245, 200] and orders_real[1]["answer"] == "queued"
+
+
+def test_opus_n2_frozen_prior_mismatch_real_journal_probe_balance_and_bind_mind_pack(
+    monkeypatch, tmp_path
+):
+    """Opus N2 regression: attaching a real `record.Journal` to a `Player` with a Vanilla-pinned
+    `frozen_prior` and `probe_live` stubbed to Ascension MUST allow BOTH `probe_balance()` AND
+    `_bind_mind_pack()` to succeed with ZERO `TypeError`/`ValueError`, emit `frozen_prior_mismatch`
+    events into the real journal, speak the warning, and refuse to apply the mismatched prior."""
+    asc = _ascension_rules()
+    asc_probed = dataclasses.replace(
+        asc,
+        capabilities=dataclasses.replace(asc.capabilities, building_costs=True),
+    )
+    asc_fp = corpus.balance_fingerprint(asc_probed)
+    van_fp = corpus.balance_fingerprint(corpus.VANILLA)
+
+    pack_eb = _get_pack("eco_boomer")
+    pack_sov = _get_pack("sovereign")
+    ref_van, _ = _make_player(slot=1, rules=corpus.VANILLA, pack=pack_eb, frozen=True)
+    pol_fp_eb = ref_van._policy_fingerprint()
+
+    ym = yield_memory.YieldMemory()
+    for _ in range(4):
+        ym.observe(corpus.VANILLA, works.IRON, 12.0, 29.5, workers=2.0)
+
+    vanilla_prior = {
+        "balance_fingerprint": van_fp,
+        "policy_fingerprint": pol_fp_eb,
+        "known": {works.IRON: 88.0},
+        "learnt": [2.25],
+        "yield_memory": ym.to_dict(),
+        "months": 5,
+    }
+
+    monkeypatch.setattr(
+        run.corpus,
+        "probe_live",
+        lambda _peek, player_slot=None, base=None: asc_probed,
+    )
+
+    say_log: list[str] = []
+    p = run.Player(
+        lambda _cmds: ["OK"],
+        _build_table(),
+        lambda _name: "",
+        say_log.append,
+        order_ticks=30,
+        slot=2,
+        rules=None,
+        probe_rules=True,
+        frozen=True,
+        frozen_prior=vanilla_prior,
+        physics_priors=True,
+    )
+    p.slot = 2
+    p.hands = _DummyHands()
+    j = _attach_real_journal(p, tmp_path / "probe_and_bind", seat=2, ident="3333cccc0000")
+
+    # Bind pack before Tick-0 probe, then run probe_balance() -> switches Vanilla -> Ascension!
+    p._bind_mind_pack(pack_eb, slot=2, explicit=True)
+    p.probe_balance({"tick": 0})
+    p.learn(100)
+
+    assert p._frozen_prior_applied is False
+    assert p._frozen_prior_mismatch is not None
+    assert p._frozen_prior_mismatch["expected_balance_fingerprint"] == asc_fp
+    assert p._frozen_prior_mismatch["prior_balance_fingerprint"] == van_fp
+    assert p._frozen_prior_mismatch["expected_policy_fingerprint"] == pol_fp_eb
+    assert p._frozen_prior_mismatch["prior_policy_fingerprint"] == pol_fp_eb
+    assert p._frozen_prior_mismatch["rules_name"] == asc_probed.name
+    assert p._frozen_prior_mismatch["tick"] == 0
+    assert p.learnt == []
+    assert p.known == {}
+    assert len(p.yield_mem.to_dict().get("entries") or ()) == 0
+    assert any("mismatch" in msg.lower() for msg in say_log)
+
+    # Now re-bind another Mind pack AFTER Tick-0 probe (`_rules_probed == True`) ->
+    # `_bind_mind_pack()` MUST ALSO log `frozen_prior_mismatch` cleanly without TypeError/ValueError!
+    say_count_before_bind = len(say_log)
+    p._bind_mind_pack(pack_sov, slot=2, explicit=True)
+    pol_fp_sov = p._policy_fingerprint()
+    assert pol_fp_sov != pol_fp_eb
+    assert p._frozen_prior_applied is False
+    assert p._frozen_prior_mismatch["expected_policy_fingerprint"] == pol_fp_sov
+    assert p.learnt == []
+    assert p.known == {}
+    assert len(say_log) > say_count_before_bind
+    assert "mismatch" in say_log[-1].lower()
+
+    j.close()
+    events = [
+        line
+        for line in run.record.read(j.record.path)
+        if line["kind"] == "event" and line.get("name") == "frozen_prior_mismatch"
+    ]
+    assert len(events) == 2
+    assert events[0]["tick"] == 0
+    assert events[0]["expected_balance_fingerprint"] == asc_fp
+    assert events[0]["prior_balance_fingerprint"] == van_fp
+    assert events[0]["expected_policy_fingerprint"] == pol_fp_eb
+    assert events[0]["prior_policy_fingerprint"] == pol_fp_eb
+    assert events[0]["rules_name"] == asc_probed.name
+    assert events[1]["expected_balance_fingerprint"] == asc_fp
+    assert events[1]["prior_balance_fingerprint"] == van_fp
+    assert events[1]["expected_policy_fingerprint"] == pol_fp_sov
+    assert events[1]["prior_policy_fingerprint"] == pol_fp_eb
+    assert events[1]["rules_name"] == asc_probed.name

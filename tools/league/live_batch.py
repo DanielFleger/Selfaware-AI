@@ -2126,14 +2126,20 @@ def build_league_dry_run_report(
     if for_promotion and split_norm != "holdout":
         raise ValueError(f"for_promotion=True requires split='holdout', got split={split_norm!r}")
     _inst_dir, resolved_balance = _resolve_instance_dir(instance)
-    if (
-        balance_mode is not None
-        and str(balance_mode).strip()
-        and str(instance).strip().lower() not in ("hillclimb-vanilla", "hillclimb-ascension")
-    ):
-        resolved_balance = _infer_install_balance_mode(
-            _inst_dir, explicit_balance_mode=balance_mode
-        )
+    if balance_mode is not None and str(balance_mode).strip():
+        req_bal_mode = str(balance_mode).strip().lower()
+        if req_bal_mode not in BALANCES:
+            raise ValueError(f"Unsupported balance_mode: {balance_mode!r} (allowed: {BALANCES})")
+        if str(instance).strip().lower() in ("hillclimb-vanilla", "hillclimb-ascension"):
+            if req_bal_mode != resolved_balance:
+                raise ValueError(
+                    f"Conflicting instance {instance!r} (balance={resolved_balance!r}) "
+                    f"and balance_mode={req_bal_mode!r}"
+                )
+        else:
+            resolved_balance = _infer_install_balance_mode(
+                _inst_dir, explicit_balance_mode=req_bal_mode
+            )
     if balances is not None:
         eff_balances = tuple(dict.fromkeys(str(b).strip().lower() for b in balances))
         if not eff_balances:
@@ -2141,6 +2147,11 @@ def build_league_dry_run_report(
         bad_bals = [b for b in eff_balances if b not in BALANCES]
         if bad_bals:
             raise ValueError(f"Unsupported balances: {bad_bals} (allowed: {BALANCES})")
+        if resolved_balance not in eff_balances:
+            raise ValueError(
+                f"Conflicting instance {instance!r} (balance={resolved_balance!r}) "
+                f"and requested balances={eff_balances!r}"
+            )
     else:
         eff_balances = (resolved_balance,)
     eff_map = _normalize_map_name(map_name)
@@ -2218,10 +2229,8 @@ def build_league_dry_run_report(
             )
     promotion_feasibility: dict[str, Any] | None = None
     if split_norm == "holdout" or for_promotion:
-        if promotion_required_cells is not None:
-            feas_balances: Sequence[str] | None = None
-        elif len(eff_balances) >= 2:
-            feas_balances = eff_balances
+        if len(eff_balances) >= 2:
+            feas_balances: Sequence[str] = eff_balances
         elif single_balance_only or not for_promotion:
             feas_balances = eff_balances
         else:
@@ -2593,19 +2602,33 @@ def verify_gauntlet_match_provenance(
                     errors.append("tick1_empty_corners_map")
                 else:
                     top_corners_map: dict[int, int] = {}
+                    seen_top_keys: set[int] = set()
                     top_bad = False
                     for ck, cv in raw_top_corners.items():
-                        if isinstance(ck, bool) or isinstance(cv, bool) or not isinstance(cv, int):
+                        if isinstance(ck, bool) or not isinstance(ck, (int, str)):
                             map_and_spawn_ok = False
                             top_bad = True
                             errors.append(f"tick1_invalid_corner_entry:{ck!r}:{cv!r}")
                             continue
                         try:
-                            top_corners_map[int(ck)] = int(cv)
+                            seat_k = int(str(ck).strip())
                         except (TypeError, ValueError):
                             map_and_spawn_ok = False
                             top_bad = True
                             errors.append(f"tick1_invalid_corner_key:{ck!r}")
+                            continue
+                        if seat_k in seen_top_keys:
+                            map_and_spawn_ok = False
+                            top_bad = True
+                            errors.append(f"tick1_duplicate_corner_seat_key:{seat_k}:{ck!r}:{cv!r}")
+                            continue
+                        seen_top_keys.add(seat_k)
+                        if isinstance(cv, bool) or not isinstance(cv, int):
+                            map_and_spawn_ok = False
+                            top_bad = True
+                            errors.append(f"tick1_invalid_corner_entry:{ck!r}:{cv!r}")
+                            continue
+                        top_corners_map[seat_k] = int(cv)
                     extra_top = sorted(set(top_corners_map) - active_slot_set)
                     if extra_top:
                         map_and_spawn_ok = False
@@ -4368,7 +4391,15 @@ def _infer_install_balance_mode(inst_dir: Path, explicit_balance_mode: str | Non
 
 
 def _lookup_registry_override(raw: str) -> Path | None:
-    """Resolve `raw` through `SHC_INSTANZEN_DATEI` or `selfaware.game.ucp.instanzen` registry overrides."""
+    """Resolve `raw` through `selfaware.game.ucp.instanzen` (honoring `SHC_INSTANZEN_DATEI` dynamically)."""
+    try:
+        from selfaware.game.ucp import instanzen as _instanzen
+
+        return Path(_instanzen.resolve_root(raw)).resolve()
+    except ImportError:
+        pass
+    except Exception:
+        return None
     env_reg = os.environ.get("SHC_INSTANZEN_DATEI", "").strip()
     if env_reg and os.path.isfile(env_reg):
         try:
@@ -4388,12 +4419,7 @@ def _lookup_registry_override(raw: str) -> Path | None:
                         return (p if p.is_absolute() else (Path(stamm) / p)).resolve()
         except (OSError, ValueError):
             pass
-    try:
-        from selfaware.game.ucp import instanzen as _instanzen
-
-        return Path(_instanzen.resolve_root(raw)).resolve()
-    except Exception:
-        return None
+    return None
 
 
 def _resolve_instance_dir(
@@ -4963,6 +4989,80 @@ def _record_identity_matches(
     return True
 
 
+def _row_identity_compatible(
+    row: Mapping[str, Any],
+    *,
+    expected_match_uid: str | None = None,
+    expected_attempt_uid: str | None = None,
+    expected_seed: int | None = None,
+    expected_map: str | None = None,
+    expected_seat: int | None = None,
+) -> bool:
+    """Return False if a non-header journal row carries ANY conflicting identity field.
+
+    Checks `attempt_uid`, `attempt_id`, `match_uid`, `match_id`, `seed`, `map`, and `seat`
+    whenever present on a row so a valid file header can never admit contaminated rows from
+    another attempt or sibling leg.
+    """
+    exp_att = (
+        expected_attempt_uid.strip()
+        if isinstance(expected_attempt_uid, str) and expected_attempt_uid.strip()
+        else None
+    )
+    exp_mid = (
+        expected_match_uid.strip()
+        if isinstance(expected_match_uid, str) and expected_match_uid.strip()
+        else None
+    )
+
+    for att_key in ("attempt_uid", "attempt_id"):
+        if att_key in row and row[att_key] is not None:
+            raw_val = row[att_key]
+            if not isinstance(raw_val, str) or not raw_val.strip():
+                return False
+            tok = raw_val.strip()
+            if exp_att is not None:
+                if tok != exp_att:
+                    return False
+            elif exp_mid is not None and tok != exp_mid:
+                return False
+
+    allowed_mids = {v for v in (exp_att, exp_mid) if v is not None}
+    for mid_key in ("match_uid", "match_id"):
+        if mid_key in row and row[mid_key] is not None:
+            raw_val = row[mid_key]
+            if not isinstance(raw_val, str) or not raw_val.strip():
+                return False
+            tok = raw_val.strip()
+            if allowed_mids and tok not in allowed_mids:
+                return False
+
+    if "seed" in row and row["seed"] is not None and expected_seed is not None:
+        raw_seed = row["seed"]
+        if isinstance(raw_seed, bool) or not isinstance(raw_seed, int):
+            return False
+        if not seed_matches_spec(int(raw_seed), int(expected_seed)):
+            return False
+
+    if "map" in row and row["map"] is not None and expected_map:
+        raw_map = row["map"]
+        if not isinstance(raw_map, str) or not raw_map.strip():
+            return False
+        m_obs = raw_map.strip().removesuffix(".map").lower()
+        m_exp = str(expected_map).strip().removesuffix(".map").lower()
+        if m_obs != m_exp:
+            return False
+
+    if "seat" in row and row["seat"] is not None and expected_seat is not None:
+        raw_seat = row["seat"]
+        if isinstance(raw_seat, bool) or not isinstance(raw_seat, int):
+            return False
+        if int(raw_seat) != int(expected_seat):
+            return False
+
+    return True
+
+
 def collect_per_seat_activity_ticks(
     *,
     seats: Sequence[int],
@@ -5069,25 +5169,37 @@ def collect_per_seat_activity_ticks(
                         continue
                     if primary_header is None:
                         primary_header = fh0
-                    admitted_rows.extend(rows)
+                    for r in rows:
+                        if r.get("kind") == "header":
+                            continue
+                        if not _row_identity_compatible(
+                            r,
+                            expected_match_uid=expected_match_uid,
+                            expected_attempt_uid=expected_attempt_uid,
+                            expected_seed=expected_seed,
+                            expected_map=expected_map,
+                            expected_seat=primary_seat,
+                        ):
+                            continue
+                        admitted_rows.append(r)
                 else:
                     # Headerless companion snapshot stream (written by record.Stream): allowed ONLY
                     # when paired with an ALREADY-VALIDATED primary journal in the same stem group,
-                    # and still rejected if any row carries a conflicting identity token!
+                    # and still rejected if any row carries a conflicting identity field!
                     if not is_comp or primary_header is None or primary_seat is None:
                         continue
                     row_identity_conflict = False
                     for r in rows:
-                        if "attempt_uid" in r or "match_uid" in r:
-                            if not _record_identity_matches(
-                                r,
-                                expected_match_uid=expected_match_uid,
-                                expected_attempt_uid=expected_attempt_uid,
-                                expected_seed=expected_seed,
-                                expected_map=expected_map,
-                            ):
-                                row_identity_conflict = True
-                                break
+                        if not _row_identity_compatible(
+                            r,
+                            expected_match_uid=expected_match_uid,
+                            expected_attempt_uid=expected_attempt_uid,
+                            expected_seed=expected_seed,
+                            expected_map=expected_map,
+                            expected_seat=primary_seat,
+                        ):
+                            row_identity_conflict = True
+                            break
                     if row_identity_conflict:
                         continue
                     admitted_rows.extend(rows)
@@ -5102,6 +5214,15 @@ def collect_per_seat_activity_ticks(
             if disqualified:
                 continue
             for r in admitted_rows:
+                if not _row_identity_compatible(
+                    r,
+                    expected_match_uid=expected_match_uid,
+                    expected_attempt_uid=expected_attempt_uid,
+                    expected_seed=expected_seed,
+                    expected_map=expected_map,
+                    expected_seat=sl,
+                ):
+                    continue
                 kind = r.get("kind")
                 if kind in ("snapshot", "decision", "order", "mind", "outcome", "month"):
                     _add_tick(sl, r.get("tick"))
@@ -5302,6 +5423,7 @@ def run_live_league_batch(
             balances=balances,
             single_balance_only=single_balance_only,
         )
+    eff_live_balances: tuple[str, ...] | None = None
     if balances is not None:
         eff_live_balances = tuple(dict.fromkeys(str(b).strip().lower() for b in balances))
         if not eff_live_balances:
@@ -5311,9 +5433,30 @@ def run_live_league_batch(
             raise ValueError(f"Unsupported balances: {bad_bals} (allowed: {BALANCES})")
         if len(eff_live_balances) > 1:
             raise ValueError(
-                "Combined multi-balance schedules require --dry-run (or running one live instance "
-                "per balance: hillclimb-vanilla and hillclimb-ascension separately)"
+                "Combined multi-balance schedules require dry_run=True / --dry-run "
+                "(live execution must run one instance per balance: hillclimb-vanilla and "
+                "hillclimb-ascension separately)"
             )
+    inst_dir, resolved_balance = _resolve_instance_dir(instance)
+    if balance_mode is not None and str(balance_mode).strip():
+        req_bal_mode = str(balance_mode).strip().lower()
+        if req_bal_mode not in BALANCES:
+            raise ValueError(f"Unsupported balance_mode: {balance_mode!r} (allowed: {BALANCES})")
+        if str(instance).strip().lower() in ("hillclimb-vanilla", "hillclimb-ascension"):
+            if req_bal_mode != resolved_balance:
+                raise ValueError(
+                    f"Conflicting instance {instance!r} (balance={resolved_balance!r}) "
+                    f"and balance_mode={req_bal_mode!r}"
+                )
+        else:
+            resolved_balance = _infer_install_balance_mode(
+                inst_dir, explicit_balance_mode=req_bal_mode
+            )
+    if eff_live_balances is not None and eff_live_balances[0] != resolved_balance:
+        raise ValueError(
+            f"Conflicting instance {instance!r} (balance={resolved_balance!r}) "
+            f"and requested balances={eff_live_balances!r}"
+        )
     if out_dir is None:
         raise ValueError("out_dir is required unless dry_run=True")
     code_provenance = _collect_and_enforce_runtime_provenance(
@@ -5322,13 +5465,6 @@ def run_live_league_batch(
     native_provenance = _collect_native_provenance()
     verify_existing_permit(permit_path)
     deadline = parse_local_deadline(until_local)
-    inst_dir, resolved_balance = _resolve_instance_dir(instance)
-    if (
-        balance_mode is not None
-        and str(balance_mode).strip()
-        and str(instance).strip().lower() not in ("hillclimb-vanilla", "hillclimb-ascension")
-    ):
-        resolved_balance = _infer_install_balance_mode(inst_dir, explicit_balance_mode=balance_mode)
     balance_mode = resolved_balance
     if match_timeout_s <= 0.0:
         match_timeout_s = max(360.0, max_ticks / 40.0 + 120.0)
@@ -5353,10 +5489,8 @@ def run_live_league_batch(
     # evaluates against its own balance's 12 cells (unless cross-balance `for_promotion=True`
     # without `single_balance_only=True` is explicitly demanded).
     if split_norm == "holdout" or for_promotion:
-        if promotion_required_cells is not None:
-            feas_balances: Sequence[str] | None = None
-        elif single_balance_only or not for_promotion:
-            feas_balances = (balance_mode,)
+        if single_balance_only or not for_promotion:
+            feas_balances: Sequence[str] = (balance_mode,)
         else:
             feas_balances = BALANCES
         feasibility = check_promotion_schedule_feasibility(

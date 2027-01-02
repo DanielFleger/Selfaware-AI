@@ -1157,19 +1157,31 @@ def _extract_observed_spawn_geometry(
             errors.append(f"Tick-1 corners must be a mapping, got {raw_top_corners!r}")
         else:
             parsed_top: dict[int, int] = {}
+            seen_top_keys: set[int] = set()
             top_bad = False
             if not raw_top_corners:
                 errors.append("Tick-1 corners mapping is empty")
                 top_bad = True
             for ck, cv in raw_top_corners.items():
-                if isinstance(ck, bool) or not _is_strict_int(cv):
+                if isinstance(ck, bool) or not isinstance(ck, (int, str)):
                     errors.append(f"Tick-1 corners entry ({ck!r}: {cv!r}) invalid")
                     top_bad = True
                     continue
                 try:
-                    seat_k = int(ck)
+                    seat_k = int(str(ck).strip())
                 except (TypeError, ValueError):
                     errors.append(f"Tick-1 corners key invalid: {ck!r}")
+                    top_bad = True
+                    continue
+                if seat_k in seen_top_keys:
+                    errors.append(
+                        f"Tick-1 corners duplicate seat key for seat {seat_k}: ({ck!r}: {cv!r})"
+                    )
+                    top_bad = True
+                    continue
+                seen_top_keys.add(seat_k)
+                if not _is_strict_int(cv):
+                    errors.append(f"Tick-1 corners entry ({ck!r}: {cv!r}) invalid")
                     top_bad = True
                     continue
                 c_val = int(cv)

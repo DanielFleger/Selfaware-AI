@@ -312,16 +312,58 @@ def _win32_file_attributes(path: Path) -> int | None:
     return None
 
 
-def _is_junction_or_symlink(path: Path) -> bool:
+def _is_reparse_or_symlink(path: Path) -> bool:
+    """Return True if `path` is a symlink, NTFS junction, or Win32 reparse point (never following it)."""
     try:
-        if os.path.islink(path):
+        if path.is_symlink() or os.path.islink(path):
             return True
     except OSError:
         pass
+    is_junc = getattr(path, "is_junction", None)
+    if callable(is_junc):
+        try:
+            if is_junc():
+                return True
+        except OSError:
+            pass
     attrs = _win32_file_attributes(path)
     if attrs is not None:
         return bool(attrs & FILE_ATTRIBUTE_REPARSE_POINT)
     return False
+
+
+_is_junction_or_symlink = _is_reparse_or_symlink
+
+
+def _assert_no_reparse_worker_root(
+    worker_path: Path | str, *, base_install: Path | str | None = None
+) -> Path:
+    """Validate raw unresolved `worker_path` BEFORE calling `.resolve()`.
+
+    Immediately raises `ValueError` if `worker_path` itself is a symlink or NTFS
+    junction/reparse point, or if any existing non-shared ancestor along `worker_path`
+    is a symlink/junction that would redirect provisioning writes elsewhere.
+    """
+    raw_dir = Path(os.path.abspath(str(worker_path)))
+    if _is_reparse_or_symlink(raw_dir):
+        raise ValueError(f"Refusing to provision into junction/symlink worker_dir: {raw_dir}")
+
+    shared_ancestors: set[str] = set()
+    if base_install is not None:
+        raw_base = Path(os.path.abspath(str(base_install)))
+        shared_ancestors = {os.path.normcase(str(anc)) for anc in (raw_base, *raw_base.parents)}
+
+    for anc in raw_dir.parents:
+        if anc == anc.parent:
+            break
+        if os.path.normcase(str(anc)) in shared_ancestors:
+            continue
+        if _is_reparse_or_symlink(anc):
+            raise ValueError(
+                f"Refusing to provision through junction/symlink ancestor '{anc}' "
+                f"for worker_dir: {raw_dir}"
+            )
+    return raw_dir
 
 
 def _detach_reparse_point(path: Path) -> None:
@@ -507,8 +549,9 @@ def provision_worker(
     NTFS-junctioned while `worker_dir/ucp/`, `worker_dir/ucp/ucp-config.yml`, and
     `worker_dir/ucp/villagestudio/` remain completely private to this worker.
     """
+    raw_worker_dir = _assert_no_reparse_worker_root(worker_dir, base_install=base_install)
     base = Path(base_install).resolve()
-    w_dir = Path(worker_dir).resolve()
+    w_dir = raw_worker_dir.resolve()
     wid = worker_id or w_dir.name
     ucp_dir = w_dir / "ucp"
     userdata_dir = w_dir / "userdata"
@@ -530,8 +573,10 @@ def provision_worker(
     )
 
     if not dry_run:
-        if _is_junction_or_symlink(w_dir):
-            raise RuntimeError(f"Refusing to provision into junction/symlink worker_dir: {w_dir}")
+        if _is_reparse_or_symlink(raw_worker_dir) or _is_reparse_or_symlink(w_dir):
+            raise ValueError(
+                f"Refusing to provision into junction/symlink worker_dir: {raw_worker_dir}"
+            )
         if _is_path_within(w_dir, base):
             raise RuntimeError(
                 f"Refusing to provision worker inside base_install: worker={w_dir}, base={base}"
@@ -778,8 +823,9 @@ def provision_workers(
     if count < 1:
         raise ValueError(f"count must be >= 1, got {count}")
 
+    raw_workers_root = _assert_no_reparse_worker_root(workers_root, base_install=base_install)
     base = Path(base_install).resolve()
-    root = Path(workers_root).resolve()
+    root = raw_workers_root.resolve()
     base_cfg = _load_or_build_base_config(
         ucp_defaults_config=ucp_defaults_config,
         balance_mode=balance_mode,

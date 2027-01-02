@@ -181,6 +181,12 @@ HILLCLIMB_FOLDERS = {
 }
 
 
+def registry_path():
+    """Return the active instance registry path (`SHC_INSTANZEN_DATEI` when set, else `INSTANCES`)."""
+    override = os.environ.get("SHC_INSTANZEN_DATEI", "").strip()
+    return override or INSTANCES
+
+
 def folder(instance=None):
     if instance is None and os.environ.get(
         "START_CHECK_FOLDER"
@@ -196,19 +202,27 @@ def folder(instance=None):
     # 1. Explicit existing directory path (e.g. provisioned isolated worker root)
     if os.path.isdir(want):
         return os.path.normcase(os.path.normpath(os.path.abspath(want)))
-    # 2. Registry lookup (VillageStudio/lib/instanzen.json) when present
-    if os.path.isfile(INSTANCES):
-        with io.open(INSTANCES, encoding="utf-8") as f:
+    # 2. Registry lookup (`SHC_INSTANZEN_DATEI` when set, else VillageStudio/lib/instanzen.json)
+    registry_file = registry_path()
+    if os.path.isfile(registry_file):
+        with io.open(registry_file, encoding="utf-8") as f:
             lst = json.load(f)
         want_low = want.lower()
         for e in lst["instanzen"]:
             if want_low == str(e["name"]).lower() or want == str(e["nummer"]):
-                return os.path.normcase(os.path.normpath(os.path.join(lst["stamm"], e["ordner"])))
+                if e.get("pfad"):
+                    return os.path.normcase(os.path.normpath(os.path.abspath(str(e["pfad"]))))
+                entry_dir = str(e["ordner"])
+                if os.path.isabs(entry_dir):
+                    return os.path.normcase(os.path.normpath(entry_dir))
+                return os.path.normcase(
+                    os.path.normpath(os.path.abspath(os.path.join(lst["stamm"], entry_dir)))
+                )
     # 3. Deterministic Hillclimb workspace aliases (`hillclimb-vanilla`, `hillclimb-ascension`)
     hc_dir = HILLCLIMB_FOLDERS.get(want.lower())
     if hc_dir:
         return os.path.normcase(os.path.normpath(os.path.join(os.path.dirname(REPO), hc_dir)))
-    sys.exit("instance %r not in %s" % (want, INSTANCES))
+    sys.exit("instance %r not in %s" % (want, registry_file))
 
 
 def game_process(base):

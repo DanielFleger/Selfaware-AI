@@ -1193,7 +1193,16 @@ class Player:
                 self._frozen_prior_mismatch = mismatch
                 self._frozen_prior_applied = False
                 if hasattr(self, "journal") and getattr(self, "journal", None) is not None:
-                    self.note("event", t, name="frozen_prior_mismatch", **mismatch)
+                    self.note(
+                        "event",
+                        t,
+                        name="frozen_prior_mismatch",
+                        expected_balance_fingerprint=mismatch["expected_balance_fingerprint"],
+                        prior_balance_fingerprint=mismatch["prior_balance_fingerprint"],
+                        expected_policy_fingerprint=mismatch["expected_policy_fingerprint"],
+                        prior_policy_fingerprint=mismatch["prior_policy_fingerprint"],
+                        rules_name=mismatch["rules_name"],
+                    )
                 if hasattr(self, "said_for"):
                     if self.once_for("frozen_prior_mismatch", (bal_fp, pol_fp)):
                         self.say(

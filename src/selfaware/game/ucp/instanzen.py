@@ -45,6 +45,14 @@ def _dir_entry(path_str, *, name=None, nummer=None):
     }
 
 
+def registry_path():
+    """Return the active instance registry path (`SHC_INSTANZEN_DATEI` when set, else `LISTE`)."""
+    override = os.environ.get("SHC_INSTANZEN_DATEI", "").strip()
+    if override:
+        return override
+    return LISTE
+
+
 def _optional_list():
     try:
         return liste()
@@ -53,11 +61,12 @@ def _optional_list():
 
 
 def liste():
+    reg_path = registry_path()
     try:
-        with open(LISTE, encoding="utf-8") as f:
+        with open(reg_path, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError) as fehler:
-        raise RuntimeError("Instanzen-Liste nicht lesbar: %s (%s)" % (LISTE, fehler)) from fehler
+        raise RuntimeError("Instanzen-Liste nicht lesbar: %s (%s)" % (reg_path, fehler)) from fehler
 
 
 def eintrag(wahl=None):
@@ -128,7 +137,11 @@ def eintrag(wahl=None):
 
     raise RuntimeError(
         "Instanz %r gibt es nicht - aktiv sind %s (%s)"
-        % (roh, ", ".join("%s (%d)" % (x["name"], x["nummer"]) for x in L["instanzen"]), LISTE)
+        % (
+            roh,
+            ", ".join("%s (%d)" % (x["name"], x["nummer"]) for x in L["instanzen"]),
+            registry_path(),
+        )
     )
 
 

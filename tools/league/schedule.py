@@ -716,21 +716,56 @@ def check_promotion_schedule_feasibility(
         if bad_bals:
             raise ValueError(f"Unsupported required_balances: {bad_bals} (allowed: {BALANCES})")
 
-    req_cells = (
-        tuple(
+    duplicate_required_cells: tuple[tuple[str, int, str], ...] = ()
+    if required_cells is None:
+        req_cells = tuple(
             (bal, int(gold), mode)
             for bal in eff_balances
             for gold in GOLD_TIERS
             for mode in SUPPORTED_MODES
         )
-        if required_cells is None
-        else tuple((str(b), int(g), str(m)) for b, g, m in required_cells)
-    )
+    else:
+        raw_req_cells = tuple(
+            (str(b).strip().lower(), int(g), str(m).strip().lower()) for b, g, m in required_cells
+        )
+        seen_req: set[tuple[str, int, str]] = set()
+        dup_req_list: list[tuple[str, int, str]] = []
+        unique_req_list: list[tuple[str, int, str]] = []
+        for cell in raw_req_cells:
+            if cell in seen_req:
+                dup_req_list.append(cell)
+            else:
+                seen_req.add(cell)
+                unique_req_list.append(cell)
+        req_cells = tuple(unique_req_list)
+        duplicate_required_cells = tuple(dict.fromkeys(dup_req_list))
+        if not req_cells:
+            errors.append("empty_required_cells")
+        if duplicate_required_cells:
+            errors.append(
+                f"duplicate_required_cells:{len(dup_req_list)}:{list(duplicate_required_cells[:5])}"
+            )
+        invalid_cell_balances = sorted({c[0] for c in req_cells if c[0] not in BALANCES})
+        if invalid_cell_balances:
+            errors.append(f"invalid_required_cell_balances:{invalid_cell_balances}")
+        invalid_cell_modes = sorted({c[2] for c in req_cells if c[2] not in SUPPORTED_MODES})
+        if invalid_cell_modes:
+            errors.append(f"invalid_required_cell_modes:{invalid_cell_modes}")
+
+    eff_cell_balances = {c[0] for c in req_cells if c[0] in BALANCES}
+    expected_balance_count = max(len(eff_balances), len(eff_cell_balances))
+    cells_per_balance = len(GOLD_TIERS) * len(SUPPORTED_MODES)
+    min_distinct_required_cells = expected_balance_count * cells_per_balance
+    if len(req_cells) < min_distinct_required_cells:
+        errors.append(
+            f"insufficient_distinct_required_cells:{len(req_cells)}<{min_distinct_required_cells}"
+        )
+
     min_per_cell = max(1, int(min_blocks_per_cell))
     eff_min_blocks = (
         int(min_parent_blocks)
         if min_parent_blocks is not None
-        else max(1, len(req_cells) * min_per_cell)
+        else max(1, max(len(req_cells), min_distinct_required_cells) * min_per_cell)
     )
 
     fair_ok, fair_errs = validate_parent_block_fairness(
@@ -811,17 +846,38 @@ def check_promotion_schedule_feasibility(
             f"duplicate_parent_seeds_in_cells:{len(reused_seed_cells)}:{list(reused_seed_cells[:5])}"
         )
 
-    eff_cell_balances = {c[0] for c in req_cells}
+    observed_distinct_cells = tuple(sorted(c for c, cnt in matched_by_cell.items() if cnt > 0))
+    covered_required_cells = tuple(
+        c
+        for c in req_cells
+        if matched_by_cell.get(c, 0) >= min_per_cell and len(cell_seeds.get(c, ())) >= min_per_cell
+    )
+    full_cross_balance_cells = {
+        (bal, int(gold), mode)
+        for bal in BALANCES
+        for gold in GOLD_TIERS
+        for mode in SUPPORTED_MODES
+    }
     is_cross_balance = set(BALANCES).issubset(eff_cell_balances)
+    cross_balance_ready = bool(
+        not errors
+        and is_cross_balance
+        and len(req_cells) >= 24
+        and len(covered_required_cells) >= 24
+        and len(observed_distinct_cells) >= 24
+        and full_cross_balance_cells.issubset(set(covered_required_cells))
+        and matched_parent_blocks >= 48
+    )
     return {
         "feasible": not errors,
         "errors": tuple(dict.fromkeys(errors)),
         "scope": "cross_balance" if is_cross_balance else "single_balance",
         "required_balances": tuple(sorted(eff_cell_balances)),
         "required_cell_count": len(req_cells),
-        "cross_balance_promotion_ready": bool(
-            not errors and is_cross_balance and len(req_cells) >= 24 and matched_parent_blocks >= 48
-        ),
+        "observed_distinct_cell_count": len(observed_distinct_cells),
+        "covered_required_cell_count": len(covered_required_cells),
+        "duplicate_required_cells": duplicate_required_cells,
+        "cross_balance_promotion_ready": cross_balance_ready,
         "matched_parent_blocks": matched_parent_blocks,
         "required_min_parent_blocks": eff_min_blocks,
         "required_min_blocks_per_cell": min_per_cell,

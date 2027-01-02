@@ -994,6 +994,97 @@ def test_astra_cover_observer_isolation_on_overlapping_geometry():
     assert sb_after_a.shot(far_deferred_tile) == sb_cold.shot(far_deferred_tile) is True
 
 
+def test_astra_7_cover_terrain_change_two_observer_isolation_zero_diffs(monkeypatch):
+    """Astra #7 regression (`cover.py:1459` terrain-change observer contamination):
+    16 archers at `(160+i, 160)` for `i in range(16)`; Observer A centered at `(160, 160)` and
+    Observer B centered at `(175, 160)` sharing `Lines`. Warm both for 2 looks, add height-80
+    obstacle at `x=150, y=150..170` + `laid()`. Refreshing A before B vs refreshing B alone
+    MUST produce 0 differing tiles across the entire 400x400 map in BOTH native and Python modes!"""
+    hostile = {i + 1: (160 + i, 160) for i in range(16)}
+    kinds = dict.fromkeys(hostile, facts.ARCHER)
+    around_a = [(160, 160)]
+    around_b = [(175, 160)]
+    probe_cell = ways.cell((130, 160))
+
+    def _new_open_road():
+        r = ways.Ways()
+        r.height[:] = bytearray([8]) * ways.CELLS
+        r.logic[:] = array.array("I", [0x8000]) * ways.CELLS
+        r.link[:] = bytearray([1]) * ways.CELLS
+        return r
+
+    def _add_obstacle(road, lines):
+        changed = []
+        for oy in range(150, 171):
+            c = ways.cell((150, oy))
+            road.logic[c] = ways.BUILT
+            road.height[c] = 80
+            road.link[c] = 0
+            changed.append(c)
+        lines.laid(changed)
+
+    def _run_repro():
+        # Path 1: Observer B alone
+        road_alone = _new_open_road()
+        lines_alone = cover.Lines(road_alone)
+        for _ in range(2):
+            sb_warm = cover.Scene(lines_alone, hostile, kinds, (), around_b, place="obs_b")
+        assert len(sb_warm.aim._deferred) == 0 and len(sb_warm.aim.last) == 16
+        _add_obstacle(road_alone, lines_alone)
+        sb_alone_1 = cover.Scene(lines_alone, hostile, kinds, (), around_b, place="obs_b")
+        plain_alone_1 = cover.Plain(sb_alone_1, cover.volley.RATES)
+        alone_tenths_1 = array.array("i", sb_alone_1.aim._takes_tenths)
+        alone_shots_1 = array.array("i", sb_alone_1.aim._shot_count)
+        alone_falls_1 = array.array("d", plain_alone_1.falls)
+        alone_safe_1 = bytearray(plain_alone_1.safe)
+        sb_alone_2 = cover.Scene(lines_alone, hostile, kinds, (), around_b, place="obs_b")
+        alone_tenths_2 = array.array("i", sb_alone_2.aim._takes_tenths)
+
+        # Path 2: Observer A & Observer B sharing `Lines`; A refreshes before B after `laid()`
+        road_shared = _new_open_road()
+        lines_shared = cover.Lines(road_shared)
+        for _ in range(2):
+            sa_warm = cover.Scene(lines_shared, hostile, kinds, (), around_a, place="obs_a")
+            sb_warm_s = cover.Scene(lines_shared, hostile, kinds, (), around_b, place="obs_b")
+        assert len(sa_warm.aim._deferred) == 0 and len(sb_warm_s.aim._deferred) == 0
+        _add_obstacle(road_shared, lines_shared)
+        # Refresh A BEFORE B (1 look each)
+        cover.Scene(lines_shared, hostile, kinds, (), around_a, place="obs_a")
+        sb_after_a_1 = cover.Scene(lines_shared, hostile, kinds, (), around_b, place="obs_b")
+        plain_after_a_1 = cover.Plain(sb_after_a_1, cover.volley.RATES)
+        after_tenths_1 = array.array("i", sb_after_a_1.aim._takes_tenths)
+        after_shots_1 = array.array("i", sb_after_a_1.aim._shot_count)
+        after_falls_1 = array.array("d", plain_after_a_1.falls)
+        after_safe_1 = bytearray(plain_after_a_1.safe)
+        sb_after_a_2 = cover.Scene(lines_shared, hostile, kinds, (), around_b, place="obs_b")
+        after_tenths_2 = array.array("i", sb_after_a_2.aim._takes_tenths)
+
+        # Exact probe check at (130, 160): 8 unrefreshed archers * 21 tenths = 168 on Look 1, 0 on Look 2
+        assert alone_tenths_1[probe_cell] == 168
+        assert after_tenths_1[probe_cell] == 168
+        assert alone_tenths_2[probe_cell] == 0
+        assert after_tenths_2[probe_cell] == 0
+
+        # Zero differing tiles across the ENTIRE 400x400 map (all 163,216 cells!)
+        assert sum(a != b for a, b in zip(alone_tenths_1, after_tenths_1, strict=True)) == 0
+        assert sum(a != b for a, b in zip(alone_shots_1, after_shots_1, strict=True)) == 0
+        assert sum(a != b for a, b in zip(alone_falls_1, after_falls_1, strict=True)) == 0
+        assert sum(a != b for a, b in zip(alone_safe_1, after_safe_1, strict=True)) == 0
+        assert sum(a != b for a, b in zip(alone_tenths_2, after_tenths_2, strict=True)) == 0
+        return after_tenths_1, after_falls_1, after_tenths_2
+
+    # Active mode (native when SAMURAI_REQUIRE_NATIVE=1 / available, else Python)
+    active_res = _run_repro()
+
+    # Always also verify pure-Python mode & cross-mode equivalence
+    with monkeypatch.context() as mp:
+        mp.delenv("SAMURAI_REQUIRE_NATIVE", raising=False)
+        mp.setenv("SAMURAI_DISABLE_NATIVE", "1")
+        py_res = _run_repro()
+
+    assert active_res == py_res
+
+
 # =============================================================================
 # 4. Opus #2, #3, #5 — Balance-Agnostic value_by_way, Prior Keying & 0k/2k/3k/10k
 # =============================================================================

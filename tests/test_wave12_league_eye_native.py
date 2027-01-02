@@ -55,8 +55,10 @@ from tools.league.live_batch import (
 from tools.league.provision_workers import (
     _assert_private_worker_target,
     _is_junction_or_symlink,
+    _is_reparse_or_symlink,
     create_directory_junction,
     provision_worker,
+    provision_workers,
     teardown_worker,
 )
 from tools.league.schedule import (
@@ -2374,3 +2376,469 @@ end
         mod_b.tick()
         assert json.loads(out_b.read_text(encoding="utf-8"))["game_over"] == 1
         assert not (out_b.parent / "eye.json.prev").exists()
+
+
+# ---------------------------------------------------------------------------
+# Wave 12.2B — Astra #1–#6 Remaining Edge-Case Repros
+# ---------------------------------------------------------------------------
+
+
+def test_wave12_2b_astra1_worker_root_junction_raises_value_error_without_overwriting_target(
+    tmp_path,
+):
+    """Astra #1: Creating `worker-alias -> existing_other_worker` with a 6-byte config inside
+    `existing_other_worker` and calling `provision_worker(base, worker_alias)` MUST immediately
+    raise `ValueError` BEFORE `.resolve()` / directory creation / file writes, leaving the
+    6-byte config in `existing_other_worker` completely untouched!"""
+    base = tmp_path / "base_install"
+    _make_base_install_with_stale_bridge(base, balance_mode="vanilla")
+
+    existing_other = tmp_path / "existing_other_worker"
+    (existing_other / "ucp").mkdir(parents=True)
+    sentinel_cfg = b"sixbyt"
+    assert len(sentinel_cfg) == 6
+    target_ucp_cfg = existing_other / "ucp" / "ucp-config.yml"
+    target_root_cfg = existing_other / "ucp-config.yml"
+    target_ucp_cfg.write_bytes(sentinel_cfg)
+    target_root_cfg.write_bytes(sentinel_cfg)
+
+    worker_alias = tmp_path / "worker-alias"
+    create_directory_junction(worker_alias, existing_other)
+    assert _is_reparse_or_symlink(worker_alias)
+
+    try:
+        with pytest.raises(ValueError, match="junction/symlink"):
+            provision_worker(base, worker_alias)
+
+        # Target worker's 6-byte configs MUST remain untouched at 6 bytes!
+        assert target_ucp_cfg.read_bytes() == sentinel_cfg
+        assert len(target_ucp_cfg.read_bytes()) == 6
+        assert target_root_cfg.read_bytes() == sentinel_cfg
+        assert len(target_root_cfg.read_bytes()) == 6
+        assert not (existing_other / "Stronghold Crusader.exe").exists()
+
+        # Also reject nested child under a junctioned parent AND junctioned workers_root!
+        with pytest.raises(ValueError, match="junction/symlink"):
+            provision_worker(base, worker_alias / "nested_worker")
+        with pytest.raises(ValueError, match="junction/symlink"):
+            provision_workers(base, worker_alias, 2)
+        assert target_ucp_cfg.read_bytes() == sentinel_cfg
+    finally:
+        from tools.league.provision_workers import remove_junction_safe
+
+        remove_junction_safe(worker_alias)
+    assert target_ucp_cfg.read_bytes() == sentinel_cfg
+
+
+def test_wave12_2b_astra2_shc_instanzen_datei_override_agreement_across_all_three(
+    tmp_path, monkeypatch
+):
+    """Astra #2: When `SHC_INSTANZEN_DATEI` maps `hillclimb-vanilla -> Override` while the normal
+    registry maps `hillclimb-vanilla -> Listed`, ALL THREE (`live_batch`, `instanzen`, and
+    `start_check`) MUST resolve to `Override`."""
+    monkeypatch.delenv("SHC_INSTANZ", raising=False)
+    monkeypatch.delenv("SHC_SPIELORDNER", raising=False)
+    monkeypatch.delenv("START_CHECK_FOLDER", raising=False)
+    monkeypatch.delenv("SHC_INSTANZEN_DATEI", raising=False)
+
+    listed_dir = tmp_path / "Listed"
+    override_dir = tmp_path / "Override"
+    listed_dir.mkdir(parents=True)
+    override_dir.mkdir(parents=True)
+
+    normal_reg = tmp_path / "normal_instanzen.json"
+    normal_reg.write_text(
+        json.dumps(
+            {
+                "stamm": str(tmp_path),
+                "vorgabe": "hillclimb-vanilla",
+                "instanzen": [
+                    {"nummer": 301, "name": "hillclimb-vanilla", "ordner": "Listed"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    override_reg = tmp_path / "override_instanzen.json"
+    override_reg.write_text(
+        json.dumps(
+            {
+                "stamm": str(tmp_path),
+                "vorgabe": "hillclimb-vanilla",
+                "instanzen": [
+                    {"nummer": 301, "name": "hillclimb-vanilla", "ordner": "Override"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(instanzen, "LISTE", str(normal_reg))
+    monkeypatch.setattr(start_check, "INSTANCES", str(normal_reg))
+
+    # Baseline without SHC_INSTANZEN_DATEI -> all three agree on Listed
+    listed_norm = os.path.normcase(str(listed_dir.resolve()))
+    lb_base, lb_base_bal = _resolve_instance_dir("hillclimb-vanilla")
+    assert lb_base_bal == "vanilla"
+    assert os.path.normcase(str(lb_base)) == listed_norm
+    assert os.path.normcase(str(Path(instanzen.resolve_root("hillclimb-vanilla")).resolve())) == (
+        listed_norm
+    )
+    assert os.path.normcase(str(Path(start_check.folder("hillclimb-vanilla")).resolve())) == (
+        listed_norm
+    )
+
+    # With SHC_INSTANZEN_DATEI set -> ALL THREE MUST agree on Override!
+    monkeypatch.setenv("SHC_INSTANZEN_DATEI", str(override_reg))
+    override_norm = os.path.normcase(str(override_dir.resolve()))
+    lb_ov, lb_ov_bal = _resolve_instance_dir("hillclimb-vanilla")
+    inst_ov = Path(instanzen.resolve_root("hillclimb-vanilla")).resolve()
+    sc_ov = Path(start_check.folder("hillclimb-vanilla")).resolve()
+
+    assert lb_ov_bal == "vanilla"
+    assert os.path.normcase(str(lb_ov)) == override_norm
+    assert os.path.normcase(str(inst_ov)) == override_norm
+    assert os.path.normcase(str(sc_ov)) == override_norm
+    assert os.path.normcase(str(Path(instanzen.spielordner("hillclimb-vanilla")).resolve())) == (
+        override_norm
+    )
+
+
+def test_wave12_2b_astra3_spawn_validation_key_order_independent_duplicate_seat_keys():
+    """Astra #3: Duplicate normalized seat keys in `corners` (e.g. `'01'` and `'1'`) MUST fail
+    closed in BOTH key orders in BOTH gauntlet (`live_batch.py`) AND worker validation
+    (`worker_runner.py`), even when valid per-player `corner` rows are present!"""
+    # --- 3a: Gauntlet provenance (`live_batch.py`) ---
+    valid_players_g = [
+        {
+            "slot": 1,
+            "team": 1,
+            "human_entry": 1,
+            "current_ai": 16,
+            "corner": 1,
+            "goods": _eye_24_goods(2000),
+        },
+        {
+            "slot": 2,
+            "team": 2,
+            "human_entry": -1,
+            "current_ai": 6,
+            "corner": 3,
+            "goods": _eye_24_goods(2000),
+        },
+        {
+            "slot": 3,
+            "team": 2,
+            "human_entry": -1,
+            "current_ai": 2,
+            "corner": 5,
+            "goods": _eye_24_goods(2000),
+        },
+        {
+            "slot": 4,
+            "team": 2,
+            "human_entry": -1,
+            "current_ai": 3,
+            "corner": 7,
+            "goods": _eye_24_goods(2000),
+        },
+    ]
+    term_g = {
+        "tick": 8500,
+        "game_over": 1,
+        "map": "Green Haven",
+        "seed": 72001,
+        "ausgleich": 3,
+        "balance_mode": "vanilla",
+        "match_uid": "g-dup-key",
+        "attempt_uid": "g-dup-key:att1",
+        "players": [
+            {"slot": 1, "team": 1, "human_entry": 1, "current_ai": 16, "alive": 1},
+            {"slot": 2, "team": 2, "human_entry": -1, "current_ai": 6, "alive": 0},
+            {"slot": 3, "team": 2, "human_entry": -1, "current_ai": 2, "alive": 0},
+            {"slot": 4, "team": 2, "human_entry": -1, "current_ai": 3, "alive": 0},
+        ],
+    }
+
+    for dup_corners_g in (
+        {"01": 7, "1": 1, "2": 3, "3": 5, "4": 7},
+        {"1": 1, "01": 7, "2": 3, "3": 5, "4": 7},
+    ):
+        t1_g = {
+            "tick": 1,
+            "map": "Green Haven",
+            "seed": 72001,
+            "ausgleich": 3,
+            "freeze_learning": True,
+            "balance_mode": "vanilla",
+            "match_uid": "g-dup-key",
+            "attempt_uid": "g-dup-key:att1",
+            "corners": dup_corners_g,
+            "players": valid_players_g,
+        }
+        res_g = verify_gauntlet_match_provenance(
+            t1_g,
+            term_g,
+            expected_enemy_kis=[6, 2, 3],
+            expected_gold=2000,
+            expected_map="Green Haven.map",
+            expected_seed=72001,
+            expected_corners=(1, 3, 5, 7),
+            expected_match_uid="g-dup-key",
+            expected_attempt_uid="g-dup-key:att1",
+            expected_balance_mode="vanilla",
+            observed_ausgleich_mem=3,
+            observed_freeze_learning=True,
+            ai_entered=True,
+        )
+        assert res_g["ok"] is False, f"Gauntlet accepted duplicate keys: {dup_corners_g}"
+        assert res_g["map_and_spawn_ok"] is False
+        assert any("duplicate_corner_seat_key" in e for e in res_g["errors"]), res_g["errors"]
+
+    # --- 3b: Worker Tick-1 validation (`worker_runner.py`) ---
+    for dup_corners_w in (
+        {"01": 1, "1": 0, "2": 1},
+        {"1": 0, "01": 1, "2": 1},
+    ):
+        res_w = verify_tick1_resources(
+            {
+                "tick": 1,
+                "map": "Green Haven.map",
+                "seed": 4242,
+                "ausgleich": 3,
+                "freeze_learning": True,
+                "corners": dup_corners_w,
+                "players": [
+                    {"slot": 1, "team": 1, "corner": 0, "goods": _eye_24_goods(2000)},
+                    {"slot": 2, "team": 2, "corner": 1, "goods": _eye_24_goods(2000)},
+                ],
+            },
+            expected_gold=2000,
+            active_slots=[1, 2],
+            expected_corners={1: 0, 2: 1},
+            require_spawn_geometry=True,
+        )
+        assert res_w.ok is False, f"Worker validation accepted duplicate keys: {dup_corners_w}"
+        assert any("duplicate seat key" in e for e in res_w.errors), res_w.errors
+
+
+def test_wave12_2b_astra4_duplicate_required_cells_and_conflicting_instance_balances(tmp_path):
+    """Astra #4a & #4b:
+    - 4a: Duplicate `promotion_required_cells` (`[("vanilla", 2000, "1v1"), ("ascension", 2000, "1v1")] * 12`)
+      with `modes=("1v1",)` and `replicates=6` MUST return `feasible=False` and
+      `cross_balance_promotion_ready=False` (reporting 8 distinct observed cells, NOT 24!).
+    - 4b: Conflicting `instance` and `balances` (`hillclimb-vanilla` + `balances=("ascension",)` or
+      `hillclimb-ascension` + `balances=("vanilla",)`) MUST raise `ValueError` in BOTH live and
+      dry-run paths, and combined two-balance live execution outside dry-run raises a clear
+      `ValueError`."""
+    # --- 4a: Exact Astra repro for duplicate promotion_required_cells ---
+    dup_cells = [("vanilla", 2000, "1v1"), ("ascension", 2000, "1v1")] * 12
+    rep_dup = run_live_league_batch(
+        instance="hillclimb-vanilla",
+        modes=("1v1",),
+        packs=["SamurAI", "Sovereign"],
+        split="holdout",
+        replicates=6,
+        max_matches=2000,
+        balances=("vanilla", "ascension"),
+        for_promotion=True,
+        promotion_candidate="SamurAI",
+        promotion_incumbent="Sovereign",
+        promotion_required_cells=dup_cells,
+        dry_run=True,
+    )
+    feas_dup = rep_dup["promotion_feasibility"]
+    assert feas_dup["feasible"] is False
+    assert feas_dup["cross_balance_promotion_ready"] is False
+    assert feas_dup["required_cell_count"] == 2
+    assert feas_dup["observed_distinct_cell_count"] == 8
+    assert any("duplicate_required_cells" in e for e in feas_dup["errors"]), feas_dup["errors"]
+    assert any("insufficient_distinct_required_cells" in e for e in feas_dup["errors"]), feas_dup[
+        "errors"
+    ]
+
+    # Also test deduplicated 2-cell list directly against check_promotion_schedule_feasibility
+    sched_1v1 = build_league_schedule(
+        "vanilla",
+        balances=("vanilla", "ascension"),
+        modes=("1v1",),
+        packs=["SamurAI", "Sovereign"],
+        split="holdout",
+        replicates=6,
+    )
+    feas_short = check_promotion_schedule_feasibility(
+        sched_1v1,
+        candidate_id="SamurAI",
+        incumbent_id="Sovereign",
+        required_cells=[("vanilla", 2000, "1v1"), ("ascension", 2000, "1v1")],
+        require_holdout=True,
+    )
+    assert feas_short["feasible"] is False
+    assert feas_short["cross_balance_promotion_ready"] is False
+    assert feas_short["observed_distinct_cell_count"] == 8
+
+    # --- 4b: Conflicting instance & balances MUST raise ValueError (live & dry-run) ---
+    for inst_name, bad_bals in (
+        ("hillclimb-vanilla", ("ascension",)),
+        ("hillclimb-ascension", ("vanilla",)),
+    ):
+        with pytest.raises(ValueError, match="Conflicting instance"):
+            run_live_league_batch(
+                instance=inst_name,
+                out_dir=tmp_path / f"live_conflict_{inst_name}",
+                modes=("1v1",),
+                balances=bad_bals,
+                dry_run=False,
+            )
+        with pytest.raises(ValueError, match="Conflicting instance"):
+            build_league_dry_run_report(
+                instance=inst_name,
+                modes=("1v1",),
+                balances=bad_bals,
+            )
+
+    # Combined two-balance execution outside dry-run raises a clear ValueError
+    with pytest.raises(ValueError, match="dry_run"):
+        run_live_league_batch(
+            instance="hillclimb-vanilla",
+            out_dir=tmp_path / "live_two_bal",
+            modes=("1v1",),
+            balances=("vanilla", "ascension"),
+            dry_run=False,
+        )
+
+
+def test_wave12_2b_astra5_journal_row_level_identity_contamination_flat_and_partitioned(tmp_path):
+    """Astra #5: Companion `match.snapshots-1.jsonl.gz` with a matching `ffa:leg1:y` header
+    followed by a contaminated row `{"kind": "snapshot", "tick": 313, "attempt_uid": "ffa:leg0:x"}`
+    MUST return `[101]` ONLY (never `313`) in BOTH flat and partitioned layouts!"""
+    for layout_name in ("flat", "partitioned"):
+        root = tmp_path / f"astra5_{layout_name}"
+        target_dir = root if layout_name == "flat" else attempt_records_dir(root, "ffa:leg1:y")
+        _write_gzip_journal(
+            target_dir / "match.jsonl.gz",
+            [
+                {
+                    "kind": "header",
+                    "seat": 2,
+                    "attempt_uid": "ffa:leg1:y",
+                    "match_uid": "ffa:leg1",
+                    "seed": 77701,
+                    "map": "Green Haven",
+                },
+                {"kind": "decision", "tick": 101},
+            ],
+        )
+        _write_gzip_journal(
+            target_dir / "match.snapshots-1.jsonl.gz",
+            [
+                {
+                    "kind": "header",
+                    "seat": 2,
+                    "attempt_uid": "ffa:leg1:y",
+                    "match_uid": "ffa:leg1",
+                    "seed": 77701,
+                    "map": "Green Haven",
+                },
+                {"kind": "snapshot", "tick": 313, "attempt_uid": "ffa:leg0:x"},
+                {"kind": "snapshot", "tick": 314, "attempt_id": "ffa:leg0:x"},
+                {"kind": "snapshot", "tick": 315, "match_id": "ffa:leg0"},
+                {"kind": "snapshot", "tick": 316, "seed": 99999},
+            ],
+        )
+        ticks = collect_per_seat_activity_ticks(
+            seats=[2],
+            match_dir=root,
+            expected_match_uid="ffa:leg1",
+            expected_attempt_uid="ffa:leg1:y",
+            expected_seed=77701,
+            expected_map="Green Haven.map",
+        )
+        assert ticks == {2: [101]}, f"{layout_name} layout admitted contaminated row(s): {ticks}"
+
+
+def test_wave12_2b_astra6_lua_no_rename_stale_prev_rollback_preserves_tick_101(
+    tmp_path, monkeypatch
+):
+    """Astra #6: With `os.rename = nil`, write tick 100, succeed tick 101 while failing `.prev`
+    removal once (so `.prev` still holds tick 100 while `OUT` holds tick 101), then inject a
+    7-byte partial write at tick 102 -> restored `OUT` MUST contain tick 101 (NOT stale tick 100)!"""
+    TICK = 0x0117CADC
+    GAME_OVER = 0x0117D500
+
+    run_dir = tmp_path / "eye_astra6_stale_prev"
+    run_dir.mkdir()
+    monkeypatch.chdir(run_dir)
+    mem = _SparseMemory()
+    _populate_full_match_ram(mem)
+    mem.write_i32(TICK, 100)
+    mem.write_i32(GAME_OVER, 0)
+    lua, mod, out_path = _load_eye_lua(run_dir, mem, allow_bulk=True)
+    prev_path = out_path.parent / "eye.json.prev"
+
+    lua.execute(
+        """
+os.rename = nil
+_G._fail_remove_once = false
+_G._fail_write_once = false
+local _real_remove = os.remove
+os.remove = function(path)
+  if _G._fail_remove_once and path:sub(-13) == "eye.json.prev" then
+    _G._fail_remove_once = false
+    return nil, "EACCES"
+  end
+  return _real_remove(path)
+end
+local _real_open = io.open
+io.open = function(path, mode)
+  if _G._fail_write_once and mode == "wb" and path:sub(-8) == "eye.json" then
+    local f, err, code = _real_open(path, mode)
+    if not f then return f, err, code end
+    local proxy = {}
+    function proxy:write(s)
+      if _G._fail_write_once then
+        _G._fail_write_once = false
+        f:write(s:sub(1, 7))
+        return nil, "ENOSPC"
+      end
+      return f:write(s)
+    end
+    function proxy:flush()
+      return f:flush()
+    end
+    function proxy:close()
+      return f:close()
+    end
+    return proxy
+  end
+  return _real_open(path, mode)
+end
+"""
+    )
+
+    # 1. Tick 100 succeeds
+    mod.tick()
+    snap_100 = json.loads(out_path.read_text(encoding="utf-8"))
+    assert snap_100["tick"] == 100
+
+    # 2. Tick 101 succeeds, but `.prev` removal fails once -> `.prev` still holds tick 100!
+    mem.write_i32(TICK, 101)
+    lua.execute("_G._fail_remove_once = true")
+    mod.tick()
+    bytes_101 = out_path.read_bytes()
+    assert json.loads(bytes_101.decode("utf-8"))["tick"] == 101
+    assert prev_path.is_file()
+    assert json.loads(prev_path.read_text(encoding="utf-8"))["tick"] == 100
+
+    # 3. Tick 102 hits a 7-byte partial write -> OUT MUST be restored to tick 101 (NOT tick 100!)
+    mem.write_i32(TICK, 102)
+    lua.execute("_G._fail_write_once = true")
+    mod.tick()
+    restored_bytes = out_path.read_bytes()
+    assert restored_bytes == bytes_101
+    assert json.loads(restored_bytes.decode("utf-8"))["tick"] == 101
+
+    # 4. Next tick retries tick 102 cleanly (dedup state was reset on failure)
+    mod.tick()
+    assert json.loads(out_path.read_text(encoding="utf-8"))["tick"] == 102
+    assert not prev_path.exists()

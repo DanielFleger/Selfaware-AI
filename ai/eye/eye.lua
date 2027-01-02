@@ -819,33 +819,35 @@ function M.tick()
     end
     if remove_fn then pcall(remove_fn, prev) end
   else
-    -- No os.rename available: back up existing OUT bytes in memory (and durable OUT.prev) BEFORE
-    -- opening OUT with "wb" (which truncates immediately), so any write/flush/close failure restores
-    -- the prior valid snapshot instead of leaving OUT truncated!
-    local restore_bytes = nil
-    local existing_prev = io.open(prev, "rb")
-    if existing_prev then
-      restore_bytes = existing_prev:read("*a")
-      existing_prev:close()
-    else
-      local old_f, _, old_code = io.open(OUT, "rb")
-      if old_f then
-        restore_bytes = old_f:read("*a")
-        old_f:close()
-        if restore_bytes ~= nil then
-          local pf = io.open(prev, "wb")
-          if pf then
-            local pw_ok = pf:write(restore_bytes)
-            local pfl_ok = pw_ok and (pf.flush == nil or pf:flush())
-            local pc_ok = pf:close()
-            if not (pw_ok and pfl_ok and pc_ok) and remove_fn then
-              pcall(remove_fn, prev)
-            end
-          end
+    -- No os.rename available: read current OUT bytes into memory FIRST and refresh OUT.prev
+    -- with those bytes BEFORE opening OUT with "wb" (which truncates immediately), so a stale
+    -- OUT.prev from an earlier tick where os.remove failed can NEVER overwrite a newer valid OUT!
+    local prior_bytes = nil
+    local old_f, _, old_code = io.open(OUT, "rb")
+    if old_f then
+      prior_bytes = old_f:read("*a")
+      old_f:close()
+      if prior_bytes == "" then prior_bytes = nil end
+    elseif old_code == DENIED then
+      reset_dedup()
+      return
+    end
+    local restore_bytes = prior_bytes
+    if prior_bytes ~= nil then
+      local pf = io.open(prev, "wb")
+      if pf then
+        local pw_ok = pf:write(prior_bytes)
+        local pfl_ok = pw_ok and (pf.flush == nil or pf:flush())
+        local pc_ok = pf:close()
+        if not (pw_ok and pfl_ok and pc_ok) and remove_fn then
+          pcall(remove_fn, prev)
         end
-      elseif old_code == DENIED then
-        reset_dedup()
-        return
+      end
+    else
+      local existing_prev = io.open(prev, "rb")
+      if existing_prev then
+        restore_bytes = existing_prev:read("*a")
+        existing_prev:close()
       end
     end
     local f = io.open(OUT, "wb")
@@ -857,10 +859,21 @@ function M.tick()
     local fl_ok = w_ok and (f.flush == nil or f:flush())
     local c_ok = f:close()
     if not (w_ok and fl_ok and c_ok) then
-      if restore_bytes ~= nil then
+      local backup = prior_bytes
+      if backup == nil then
+        backup = restore_bytes
+      end
+      if backup == nil then
+        local fb = io.open(prev, "rb")
+        if fb then
+          backup = fb:read("*a")
+          fb:close()
+        end
+      end
+      if backup ~= nil then
         local rf = io.open(OUT, "wb")
         if rf then
-          local rw_ok = rf:write(restore_bytes)
+          local rw_ok = rf:write(backup)
           local rfl_ok = rw_ok and (rf.flush == nil or rf:flush())
           local rc_ok = rf:close()
           if rw_ok and rfl_ok and rc_ok and remove_fn then

@@ -358,13 +358,15 @@ class Lines:
         self.feet = array("i", bytes(4 * CELLS))  # and how high somebody stands on it
         self.fans = OrderedDict()  # reach -> fan(reach), LRU-bounded by FANS_MAX
         # (cell, reach) -> the cells that a shooter there has a free line to; those needed last stand last
+        self._terrain_gen = 0
+        self._view_gen = {}  # (cell, reach) -> terrain generation when self.views[view] was computed
         self.views = {}
         self.old = set()  # the views from before a house came or went within their reach
         self.aims = {}  # one of her places -> Aim
         self._seat_views = (
             OrderedDict()
         )  # place -> tuple of active view keys (prevents multi-seat eviction thrash)
-        self._view_sets = {}  # view -> frozenset(cells), built lazily only for sparse bitmask lookups
+        self._view_sets = OrderedDict()  # id(cells) -> (cells, frozenset(cells)), bounded LRU
         self.grounds = OrderedDict()  # (tile, how far around it) -> ground()
         self.free = (
             OrderedDict()
@@ -435,7 +437,9 @@ class Lines:
             if (high, stand) != (self.top[cell], self.feet[cell]):
                 self.top[cell], self.feet[cell] = high, stand
                 new.append(cell)
-        if new and (self.views or self.free):
+        if new:
+            self._terrain_gen += 1
+        if new and (self.views or self.free or self.aims):
             across, down = [cell % WIDE for cell in new], [cell // WIDE for cell in new]
             low, high = (min(across), min(down)), (max(across), max(down))
 
@@ -497,9 +501,9 @@ class Lines:
                 self.fans.move_to_end(reach)
             swept = self._sweep(fan_table, cell, reach)
             self.views[view] = swept if isinstance(swept, array) else array("i", swept)
+            self._view_gen[view] = self._terrain_gen
             self.old.discard(view)
             self.split.pop(view, None)
-            self._view_sets.pop(view, None)
         return self.views[view]
 
     def _cell_set(self, cells):
@@ -509,7 +513,11 @@ class Lines:
         if found is None or found[0] is not cells:
             fs = frozenset(cells)
             self._view_sets[key] = (cells, fs)
+            self._view_sets.move_to_end(key)
+            if len(self._view_sets) > KEPT * SEAT_VIEWS_MAX:
+                self._view_sets.popitem(last=False)
             return fs
+        self._view_sets.move_to_end(key)
         return found[1]
 
     def keep(self, needed, *, place=None):
@@ -539,23 +547,29 @@ class Lines:
         if excess > 0:
             for view in list(self.views)[:excess]:
                 arr = self.views.pop(view)
+                self._view_gen.pop(view, None)
                 self.old.discard(view)
                 self.split.pop(view, None)
                 self._view_sets.pop(id(arr), None)
+
+    @staticmethod
+    def _split_cells(view, cells, ends):
+        """Partition `cells` into distance rings defined by `ends` around `view[0]`."""
+        at_x, at_y, squares = view[0] % WIDE, view[0] // WIDE, [end * end for end in ends]
+        found = [array("i") for _ in ends]
+        for cell in cells:
+            x, y = cell % WIDE - at_x, cell // WIDE - at_y
+            for square, ring in zip(squares, found, strict=True):
+                if x * x + y * y < square:
+                    ring.append(cell)
+                    break
+        return found
 
     def rings(self, view, ends):
         """The cells of a view by their distance from the shooter: one list for each of `ends`, those nearer than so many
         tiles and not in the list before. Kept as long as the view is."""
         if self.split.get(view, (None,))[0] != ends:
-            at_x, at_y, squares = view[0] % WIDE, view[0] // WIDE, [end * end for end in ends]
-            found = [array("i") for _ in ends]
-            for cell in self.views[view]:
-                x, y = cell % WIDE - at_x, cell // WIDE - at_y
-                for square, ring in zip(squares, found, strict=True):
-                    if x * x + y * y < square:
-                        ring.append(cell)
-                        break
-            self.split[view] = ends, found
+            self.split[view] = ends, self._split_cells(view, self.views[view], ends)
         return self.split[view][1]
 
     def _sweep(self, around, cell, reach):
@@ -913,7 +927,8 @@ class Aim:
         self._combined_shot_count = None
         self._def_pos_tenths = True
         self._def_link_id = None
-        # Per-seat observer-isolated view readiness (prevents cross-seat cache warming leakage)
+        # Per-seat observer-isolated view readiness & retained immutable snapshots
+        # (view -> (cells, terrain_gen)); prevents cross-seat warming & post-laid() contamination
         self._seen_views = OrderedDict()
         self._stale_views = set()
         self._takes_exact = True
@@ -925,8 +940,8 @@ class Aim:
     def _link_nz(self):
         return self._lines.link_nz() if self._lines is not None else None
 
-    def _mark_seen(self, view):
-        self._seen_views[view] = None
+    def _mark_seen(self, view, cells, terrain_gen=0):
+        self._seen_views[view] = (cells, terrain_gen)
         self._seen_views.move_to_end(view)
         self._stale_views.discard(view)
 
@@ -1439,7 +1454,7 @@ class Scene:
                 if new_left > 0:
                     new_left -= 1
                     cells = lines.view(*view)
-                    aim._mark_seen(view)
+                    aim._mark_seen(view, cells, lines._terrain_gen)
                 else:
                     # Conservative unblocked open-range disk until promoted on a subsequent look
                     self.shooters.append((nr, cell, kind))
@@ -1448,17 +1463,13 @@ class Scene:
             elif (not seat_known or view in stale_views) and stood == cell and left > 0:
                 left -= 1
                 cells = lines.view(*view)
-                aim._mark_seen(view)
+                aim._mark_seen(view, cells, lines._terrain_gen)
             elif not seat_known:
                 view = seat_before  # he walks: where he stops she looks
-                cells = lines.views.get(view)
-                if cells is None:
-                    cells = lines.view(*view)
+                cells = seen_views[view][0]
                 seen_views.move_to_end(view)
             else:
-                cells = lines.views.get(view)
-                if cells is None:
-                    cells = lines.view(*view)
+                cells = seen_views[view][0]
                 seen_views.move_to_end(view)
             aim.last[nr] = cell, view
             self.shooters.append((nr, cell, kind))
@@ -2403,13 +2414,19 @@ class Plain:
             steps = tuple((end, more * rate) for end, rate in rates[kind])
             reach = scene.reach[kind]
             last_entry = last.get(nr)
-            if last_entry is not None and last_entry[1] in scene.lines.views:
+            exact_cells = bit_entry[1]
+            if last_entry is not None and exact_cells is not None:
                 self.eyes[bit_entry[0]] = ways.tile_of(cell), steps
                 self._eye_reach[bit_entry[0]] = reach
-                split = scene.lines.rings(last_entry[1], tuple(end for end, _ in steps))
-                for (_, rate), cells in zip(steps, split, strict=True):
+                view = last_entry[1]
+                ends = tuple(end for end, _ in steps)
+                if scene.lines.views.get(view) is exact_cells:
+                    split = scene.lines.rings(view, ends)
+                else:
+                    split = scene.lines._split_cells(view, exact_cells, ends)
+                for (_, rate), ring_cells in zip(steps, split, strict=True):
                     if rate:
-                        for c in cells:
+                        for c in ring_cells:
                             falls[c] += rate
                             safe[c] = 0
             elif nr in deferred_map:
