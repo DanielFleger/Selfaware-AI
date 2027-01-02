@@ -2878,13 +2878,27 @@ def run_setup(
     hashes_before = snapshot_balance_config_hashes(target_dir)
     befehl_path = bridge_dir / "befehl.json"
     eye_path = bridge_dir / "eye.json"
+    reply_log_path = bridge_dir / "antwort.log"
     log_path = target_dir / "ucp3.log"
+    err_log_path = target_dir / "ucp3-error-log.log"
 
+    # Remove stale logs/snapshots BEFORE spawning so readiness checks only inspect THIS launch.
+    for stale in (log_path, err_log_path, eye_path, reply_log_path, bridge_dir / "seats.txt"):
+        if stale.exists():
+            try:
+                stale.unlink()
+            except OSError:
+                pass
     # Reset befehl.json to `{}` BEFORE spawning so Stronghold Crusader never freezes on Tick 0.
     befehl_path.write_text("{}", encoding="ascii")
 
+    run_log_dir = eff_council_dir / "live_runs" / f"setup_{setup_id:02d}_{plan['profile_id']}"
+    run_log_dir.mkdir(parents=True, exist_ok=True)
+    ai_stdout_path = run_log_dir / "ai_stdout.log"
+
     game_proc: subprocess.Popen[Any] | None = None
     ai_proc: subprocess.Popen[Any] | None = None
+    ai_stdout_fp: Any = None
     channel: Any = None
     prev_env = {k: os.environ.get(k) for k in ("SHC_SPIELORDNER", "START_CHECK_FOLDER")}
 
@@ -2897,33 +2911,91 @@ def run_setup(
         from selfaware.game.ucp import shc
 
         channel = shc.share_channel()
+        # Do NOT pass SW_SHOWNOACTIVATE: DirectX11.1 + graphicsApiReplacer needs normal window
+        # creation to pump renderBltAndFlip; init.lua's fensterNachHinten() pushes it to back
+        # on Frame 1 because vorn.txt is absent.
         game_proc = subprocess.Popen(
             plan["game_cmd"],
             cwd=str(target_dir),
-            startupinfo=_build_noactivate_startupinfo(),
         )
         if not _wait_for_log_needles(
             log_path,
-            ("villagestudio aktiv",),
+            ("villagestudio aktiv", "Applied AI Options"),
             game_proc,
             timeout_s=BOOT_LOG_TIMEOUT_S,
         ):
             raise RuntimeError(f"Stronghold Crusader did not boot bridge (rc={game_proc.poll()})")
-
         time.sleep(MENU_SETTLE_MEDIUM_S)
-        if shc.zustand().get("ansicht") != shc.HAUPTMENUE:
+
+        # Wait until the game's main command loop answers PEEK (after UCP plugins finish loading)
+        boot_ready_deadline = time.monotonic() + BOOT_LOG_TIMEOUT_S
+        z_boot: dict[str, Any] = {}
+        while time.monotonic() < boot_ready_deadline:
+            if game_proc.poll() is not None:
+                raise RuntimeError(
+                    f"Stronghold Crusader exited during boot (rc={game_proc.poll()})"
+                )
+            z_boot = shc.zustand()
+            if z_boot.get("antwortet"):
+                break
+            time.sleep(LOG_POLL_INTERVAL_S)
+        if not z_boot.get("antwortet"):
+            raise RuntimeError(f"Stronghold Crusader bridge did not answer PEEK: {z_boot}")
+        if z_boot.get("ansicht") != shc.HAUPTMENUE:
             shc.menue()
             time.sleep(MENU_SETTLE_MEDIUM_S)
 
-        ai_env = {**os.environ, **plan["ai_env_overrides"]}
-        ai_proc = subprocess.Popen(plan["ai_cmd"], cwd=str(REPO_ROOT), env=ai_env)
+        ai_env = {
+            **os.environ,
+            **plan["ai_env_overrides"],
+            "SAMURAI_LOGS": str(run_log_dir.resolve()),
+        }
+        ai_stdout_fp = ai_stdout_path.open("w", encoding="utf-8", errors="replace")
+        ai_proc = subprocess.Popen(
+            [*plan["ai_cmd"], "--quiet"],
+            cwd=str(REPO_ROOT),
+            env=ai_env,
+            stdout=ai_stdout_fp,
+            stderr=subprocess.STDOUT,
+        )
 
+        # If explicitly authorized via --authorized (and no valid pre-existing permit file),
+        # write a single-use startsperre permit for this exact setup so startsperre.py records
+        # and consumes it atomically on the match_setup command.
+        if auth.get("explicit_authorized_note") and not auth.get("permit_valid"):
+            permit_target = Path(auth["permit_path"])
+            permit_target.parent.mkdir(parents=True, exist_ok=True)
+            permit_payload = {
+                "zeit": datetime.datetime.now().strftime("%d.%m.%Y %H:%M"),
+                "daniel": str(auth["explicit_authorized_note"]),
+                "weg": "befehl",
+                "aufstellung": {
+                    "setup_id": setup_id,
+                    "karte": plan["map_name"],
+                    "balance": plan["setup"]["balance"],
+                    "start_gold": plan["setup"]["start_gold"],
+                    "profile_id": plan["profile_id"],
+                },
+                "verbraucht": False,
+            }
+            permit_target.write_text(
+                json.dumps(permit_payload, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+
+        shc.senden([{"tempo": START_TEMPO}])
         shc.senden([{"kreuzzug": 2}])
         shc.until_screen(shc.LOBBY)
         shc.senden([{"knopf": "LobbyMenu_SkirmishTypeAndBalance", "nr": 1}])
         shc.senden([plan["bridge_commands"]["start_gold"]])
-        shc.senden([{"tempo": START_TEMPO}])
-        shc.senden([plan["bridge_commands"]["match_setup"]])
+        match_reply = shc.senden([plan["bridge_commands"]["match_setup"]])
+        blocked = [
+            line
+            for line in (match_reply or ())
+            if "STARTSPERRE:" in str(line) and "jetzt verbraucht" not in str(line)
+        ]
+        if blocked:
+            raise RuntimeError("Match launch blocked by startsperre: " + " | ".join(blocked))
 
         expected_seed = plan["bridge_commands"]["match_setup"]["saat"]["partie"]
         primary_slot = plan["setup"]["contender_seats"][0]
@@ -2972,19 +3044,42 @@ def run_setup(
             if last_snap is not None
             else None
         )
-        return {
+        ucp_lines = (
+            len(log_path.read_text(encoding="utf-8", errors="replace").splitlines())
+            if log_path.is_file()
+            else 0
+        )
+        reply_lines = (
+            len(reply_log_path.read_text(encoding="utf-8", errors="replace").splitlines())
+            if reply_log_path.is_file()
+            else 0
+        )
+        if last_snap is not None:
+            (run_log_dir / "final_eye.json").write_text(
+                json.dumps(last_snap, indent=2), encoding="utf-8"
+            )
+        result_doc = {
             "dry_run": False,
             "launched": True,
             "spawned_game_pid": game_proc.pid,
             "setup_id": setup_id,
             "profile_id": plan["profile_id"],
             "scorecard": scorecard,
+            "run_log_dir": str(run_log_dir),
+            "ipc_metrics": {"ucp3_log_lines": ucp_lines, "antwort_log_lines": reply_lines},
             "balance_configs_unchanged": (
                 snapshot_balance_config_hashes(target_dir) == hashes_before
             ),
         }
+        (run_log_dir / "result.json").write_text(json.dumps(result_doc, indent=2), encoding="utf-8")
+        return result_doc
     finally:
         safe_terminate_spawned_process(ai_proc, timeout_s=AI_STOP_TIMEOUT_S)
+        if ai_stdout_fp is not None:
+            try:
+                ai_stdout_fp.close()
+            except OSError:
+                pass
         if game_proc is not None and game_proc.poll() is None:
             try:
                 from selfaware.game.ucp import shc
