@@ -28,6 +28,7 @@ def told():
         patch.setattr(run.Player, "by_its_way", lambda self, ware: None)
         yield
 
+
 # the ticks at which her workshops come in the tests that use it are those of a castle that raises eight archers first
 archers_due = opening.stand_in.archers_due
 

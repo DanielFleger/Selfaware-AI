@@ -1,0 +1,19 @@
+{
+  "startTroops": {
+    "normal": {
+      "HorseArcher": 6,
+      "Knight": 4,
+      "EuropArcher": 4
+    },
+    "crusader": {
+      "HorseArcher": 34,
+      "Knight": 16,
+      "Crossbowman": 10
+    },
+    "deathmatch": {
+      "HorseArcher": 6,
+      "Knight": 4,
+      "EuropArcher": 4
+    }
+  }
+}

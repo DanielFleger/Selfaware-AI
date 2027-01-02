@@ -1589,3 +1589,61 @@ def test_who_has_waited_long_goes_on_a_raid_that_is_not_worth_recruiting_for_but
     assert not sets_off(little, raid.PATIENCE - 1)
     assert sets_off(little, raid.PATIENCE)
     assert not sets_off(0, raid.PATIENCE), "for nothing nobody goes"
+
+
+def test_fear_meet_returns_zero_on_empty_road_without_index_error():
+    """Wave 4 Astra P1: Fear.meet() must return 0 cleanly when road or road[0] is empty."""
+    danger = fear(around(2))
+    assert danger.meet(([], [])) == 0
+    assert danger.meet(([],)) == 0
+    assert danger.meet(()) == 0
+    assert danger.meet(None) == 0
+
+
+def test_wave_handles_shorter_branch_route_and_empty_steps_without_index_error():
+    """Wave 6.2 Astra P1 (live v8c tick 5,518 `raid.py:600` IndexError):
+    When `first`'s road is longer than `PARTING` so `begin = len(tiles) - 1 - PARTING > 0`,
+    a nearby `other` road that ends at or before `begin` makes `way[begin:] == []`.
+    `Wave` and `Wave._steps` MUST handle empty route slices cleanly without `IndexError`."""
+    # Construct a main road of length PARTING + 35 (so begin = 34)
+    total = raid.PARTING + 35
+    main_tiles = [(150 + n, 190) for n in range(total)]
+    main_when = [PACE * n for n in range(total)]
+
+    # 1. Shorter branch that parts at tile 25 and reaches house 2 at length 30 <= begin (34)
+    short_branch = [*main_tiles[:25], *((175, 190 + k) for k in range(1, 6))]
+    short_branch_when = [PACE * n for n in range(len(short_branch))]
+    # 2. Exact prefix ending at length 20 <= begin (34)
+    short_prefix = main_tiles[:20]
+    short_prefix_when = [PACE * n for n in range(len(short_prefix))]
+    # 3. Degenerate empty road
+    empty_other = ([], [])
+
+    all_tiles = {*main_tiles, *short_branch, *short_prefix}
+    field = Field({7: ((175, 200), all_tiles)})
+    field.falls = {**dict.fromkeys(map(ways.cell, all_tiles), 0), **field.falls}
+
+    wave = raid.Wave(
+        field,
+        1,
+        (main_tiles, main_when),
+        {
+            2: (short_branch, short_branch_when),
+            3: (short_prefix, short_prefix_when),
+            4: empty_other,
+        },
+    )
+    assert wave._steps([]) == []
+    assert 1 in wave.parts and 2 in wave.parts and 3 in wave.parts and 4 not in wave.parts
+    # Branch 2 and prefix 3 MUST still carry non-empty lighting/branch steps (not silently 0)
+    assert len(wave.parts[2][1]) > 0
+    assert len(wave.parts[3][1]) > 0
+    # aims() and more() complete cleanly across all houses including empty men
+    assert wave.aims({}, {}) == []
+    hits = fallen(wave, {1: 4, 2: 2, 3: 2})
+    assert all(h >= 0 for h in hits.values())
+    more_losses = wave.more(8, 2, 0, [], [1, 2, 4])
+    assert len(more_losses) == 3 and all(val >= 0 for val in more_losses)
+    # Empty main road also never raises IndexError
+    empty_wave = raid.Wave(field, 1, ([], []), {})
+    assert empty_wave.main == [] and empty_wave.alive[1] == 1.0

@@ -16,7 +16,7 @@ counter moves outside a match too: on 23.12.2026 a view with tick 419798 was wri
 starter took it for a match. Whoever acts on a view looks at this field first.
 
 Addresses: the same as the bridge's logik.lua (SPIELERDATEN, EINHEITEN, GEBAEUDE, TICKZAEHLER) and the field offsets of the
-Ghidra export types.json (PlayerData, Unit, Building), checked 21.12.2026.
+Ghidra export types.json (PlayerData, Unit, Building) and OpenSHC headers, checked 21.12.2026.
 ]]
 
 local M = {}
@@ -26,13 +26,15 @@ local PLAYER_SIZE = 0x39F4      -- # source: types.json PlayerData length 14836
 local UNITS_STATE = 0x01387F38  -- # source: symbols.json DAT_UnitsState; word at +0 = maxUnitCount (logik.lua E_MAX)
 local UNITS       = 0x0138854C  -- # source: UnitsState + 1556 (types.json units), logik.lua EINHEITEN
 local UNIT_SIZE   = 0x490       -- # source: types.json Unit length 1168
+local MAX_UNIT_ID = 2499        -- # source: OpenSHC UnitsState.hpp:64 units[2500] / updateUnits.cpp:62-68 (< maxUnitCount, valid IDs 1..2499)
 local BUILDINGS   = 0x00F98534  -- # source: symbols.json DAT_BuildingsState 0xF98520 + 20 (types.json buildings)
 local BUILDING_SIZE = 0x32C     -- # source: types.json Building length 812
-local BUILDING_COUNT = 0x00F98528  -- # source: logik.lua gebaeudeAnzahl reads GEBAEUDE + 8
+local BUILDING_COUNT = 0x00F98528  -- # source: logik.lua gebaeudeAnzahl reads GEBAEUDE + 8 (maxBuildingsCount)
+local MAX_BUILDING_ID = 1999    -- # source: OpenSHC BuildingsState.hpp:45 buildings[2000] / countFarms.cpp:14 (< maxBuildingsCount, valid IDs 1..1999)
 local TICK        = 0x0117CADC  -- # source: logik.lua TICKZAEHLER
 local OUT         = "ucp/villagestudio/eye.json"
-local WAKE        = "ucp/villagestudio/eye.wake"  -- an empty file, eye.wake0 or eye.wake1 in turn
-local ROOM        = 1 << 16     -- # source: bytes, more than any view: the last one of the match of 30.12.2026 (392 unit places, 259 building places) has 3,644
+local WAKE        = "ucp/villagestudio/eye.wake"  -- an empty file, eye.wake0 or eye.wake1 in turn, renamed to wake folder watchers
+local ROOM        = 1 << 16     -- # source: bytes, more than any view so setvbuf("full", ROOM) flushes in one write
 local MAP_NAME    = 0x01A22F9C  -- # source: symbols.json DAT_MapName (GameSynchronyState.mapName, char[1000]); read "The Valley" 21.12.2026
 local VIEW        = 0x01FE7D1C  -- # source: logik.lua "GameCore liegt bei 0x01FE7D10 ... +0x0C currentMenuViewType"; the bridge's state answer reads the same address
 local MATCH       = 14          -- # source: selfaware.game.ucp.shc IN_PARTIE, the screen of a running match
@@ -42,15 +44,24 @@ local SEATS       = "ucp/villagestudio/seats.txt"
 local SEED        = 0x01A279C4  -- # source: symbols.json SEC_RNG.seed; measured 24.12.2026 (DD-Berichte/SAI/belege/2026-12-24_bau-mitschreiben/SAI_2026-12-24_probe_partie-kennzeichen.txt)
 local COMPUTER_PLAYERS = 16     -- # source: the lobby's computer players, 1 (the Rat, read 24.12.2026) to 16 (the Abbot, whose place is SamurAI's)
 local TEAMS       = 0x0117D548  -- # source: symbols.json DAT_GameState.mapAndTime.playerTeams, int[9], index = player; the game's own isSameTeam (0x00401090) compares these numbers
+local GAME_OVER   = 0x0117D500  -- # source: OpenSHC DAT_GameState (0x0112B0B8) + mapAndTime (0x516D4) + gameOver (0xD74), BOOLEnum int
+-- # source: OpenSHC DAT_GameState (0x0112B0B8) + mapAndTime (0x516D4) + playerIsAlive[9] (0x27B4), short[9].
+-- NOTE (OpenSHC checkSkirmishGameDefeat.cpp:124): once gameOver becomes non-zero, the engine overwrites
+-- playerIsAlive[player] with (short)won[player] (1 for every player on the winning team, even if that player's
+-- own lord died earlier with lord_killed_by ~= 0). `alive` exposes the raw engine short while `winning_team`
+-- explicitly flags post-game_over team victory (1 iff game_over ~= 0 and playerIsAlive[sp] ~= 0, else 0).
+local PLAYER_ALIVE = 0x0117EF40
+-- # source: OpenSHC DAT_GameSynchronyState (0x0191D768) + finalResults (0x001095C4) + finalKillMatrix[9][9] (0x00000398).
+-- processUnitLossStatistic.cpp:70 increments finalKillMatrix[enemyPlayerID][victimPlayerID] live during skirmish,
+-- whereas PlayerData.troopsKilled (+8756) stays 0 in skirmish.
+local KILL_MATRIX = 0x01A270C4
+-- # source: OpenSHC DAT_GameSynchronyState.hpp:13 (0x0191D768) + GameSynchronyState.hpp:312 playerPositionsArray[8]
+-- (+0x00109E68) = 0x01A275D0; InitSkirmishLobbyData.cpp:45 initializes unassigned corners to -10 (unsigned byte 246 / 0xF6);
+-- GetPlayerPosition.cpp:8-15 maps playerPositionsArray[pos] + 1 == playerID -> corner (pos + 1), else 0.
+-- Cross-checked with bridge/villagestudio/logik.lua (local posArr = 0x01A275D0).
+local PLAYER_POSITIONS = 0x01A275D0
+local UNASSIGNED_POS   = 246
 local DENIED      = 13          -- # source: errno.h EACCES - io.open's answer when another program holds a file and does not share that access
-
--- PlayerData offsets in bytes (types.json PlayerData, Ghidra export)
-local P = {
-  popularity = 96, peasant_clock = 108, housing = 116, army = 1340, weeks_without_food = 8356,
-  pop_ale = 8464, pop_religion = 8468, pop_fear = 8472, fear_level = 8500, pop_tax = 8540, pop_food = 8544,
-  pop_crowding = 8548, population = 8576, tax_level = 8584, rations = 8588, pop_fair = 8748, ai_type = 8960,
-}
-local GOODS = 1232  -- # source: types.json PlayerData currentResources int[25] at +1232 (logik.lua SD_WAREN 0x4D0)
 
 -- What flies and who may step aside from it (sidestep)
 local ENTITY_COUNT = 0x02350304 -- # source: symbols.json DAT_EntityState 0x02350300, maxEntityCount after totalEntityCount
@@ -73,132 +84,616 @@ local STEPS_ASIDE = { [22] = true, [23] = true, [24] = false, [25] = false, [26]
   [70] = true, [71] = false, [72] = true, [73] = false, [74] = true, [75] = false, [76] = true }
 local STEPS = { { 0, -1 }, { 1, -1 }, { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 } }  -- source: ai/brain/ways.py STEPS, the bits of LINKS
 
-local lastTick, lastView = -1, -1
-local hers = {}  -- the places a running starter's order names (keep_seats)
-local dodge_failed = 0  -- how often sidestep broke off with an error; every view shows it
-local dodged = 0  -- how often one of her men has stepped aside (sidestep) since the game started; every view shows it
-local kept = 0  -- how often the eye has put a human entry back since the game started; every view shows it
--- what the eye costs the game, by os.clock in the game itself: all of a view, and of that the reading alone
-local cost = { n = 0, last = 0, max = 0, sum = 0, read = 0 }
+-- PlayerData offsets in bytes (types.json PlayerData, Ghidra export, OpenSHC PlayerData.hpp)
+local P = {
+  popularity = 96, peasant_clock = 108, housing = 116, at_fire = 136, army = 1340, weeks_without_food = 8356,
+  pop_ale = 8464, pop_religion = 8468, pop_fear = 8472, fear_level = 8500, last_month_tax = 8532,
+  pop_tax = 8540, pop_food = 8544, pop_crowding = 8548, population = 8576, tax_level = 8584, rations = 8588,
+  lord_killed_by = 8720, pop_fair = 8748, troops_lost = 8752, troops_killed = 8756, ai_type = 8960,
+}
+local P_POP, P_CLOCK, P_HOUSING, P_AT_FIRE = P.popularity, P.peasant_clock, P.housing, P.at_fire
+local P_ARMY, P_WEEKS_NO_FOOD, P_ALE, P_REL = P.army, P.weeks_without_food, P.pop_ale, P.pop_religion
+local P_FEAR, P_FEAR_LVL, P_LAST_TAX, P_TAX = P.pop_fear, P.fear_level, P.last_month_tax, P.pop_tax
+local P_FOOD, P_CROWD, P_POPN, P_TAX_LVL = P.pop_food, P.pop_crowding, P.population, P.tax_level
+local P_RATIONS, P_LORD_KILLER, P_FAIR = P.rations, P.lord_killed_by, P.pop_fair
+local P_TROOPS_LOST, P_TROOPS_KILLED, P_AI_TYPE = P.troops_lost, P.troops_killed, P.ai_type
+local GOODS = 1232  -- # source: types.json PlayerData currentResources int[25] at +1232 (logik.lua SD_WAREN 0x4D0)
+-- # source: OpenSHC PlayerData.hpp:99 startResources[25] at +0x46C (1132) + RT_* * 4.
+-- UpdateKeepStoneKeep (0x004179B0) transfers startResources into currentResources every 4th tick;
+-- exposing pending_start_* lets Tick-1 checks and opening solvers see true starting gold/wood/stone/bread immediately.
+local P_PENDING_START_WOOD  = 1140  -- 0x46C + RT_WOOD(2)*4
+local P_PENDING_START_STONE = 1148  -- 0x46C + RT_STONE(4)*4
+local P_PENDING_START_BREAD = 1172  -- 0x46C + RT_BREAD(10)*4 (OpenSHC ResourceType.hpp: RT_BREAD=10, RT_CHEESE=11)
+local P_PENDING_START_GOLD  = 1192  -- 0x46C + RT_GOLD(15)*4
+local SEAT_PROBE_EVERY = 50  -- periodic re-probe interval in ticks (~1s) to detect starter exit/crash when seat memory is unchanged
+local SEAT_PROBE_SECONDS = 2.0  -- wall-clock fallback so paused games still detect starter exit/crash
+local UNIT_SLAB = 64  -- bulk chunk slab size for unit scanning (64 * 1168 = ~73 KB per readString call)
+local BLD_SLAB  = 64  -- bulk chunk slab size for building scanning (64 * 812 = ~51 KB per readString call)
 
-local function int(a) return core.readInteger(a) or 0 end
-local unpack = string.unpack
+local sfmt, tconcat, schar, sbyte, mfloor = string.format, table.concat, string.char, string.byte, math.floor
+local sunpack = string.unpack
 
--- The game's thread stands still while the eye reads and writes. Until 30.12.2026 it asked for every number by itself, and
--- that was about as dear as the file (belege/2026-12-30_ruckeln). Now one call takes a whole piece of the game's memory as
--- text (UCP's readString with a length, lua_pushlstring), and one more takes the numbers out of it.
-
--- the numbers of a place in one piece of PlayerData: how to take them out, and how to write them down
-local function piece(names)
-  local order = {}
-  for _, name in ipairs(names) do
-    local goods = name == "goods"
-    order[#order + 1] = { name = name, from = goods and GOODS + 4 or P[name], n = goods and 24 or 1 }
+-- Programmatic contiguous chunk unpack specs for PlayerData (zero hand-counted padding drift)
+local function build_chunk_spec(fields)
+  local ordered = {}
+  for i = 1, #fields do ordered[i] = fields[i] end
+  table.sort(ordered, function(a, b) return a.off < b.off end)
+  local from = ordered[1].off
+  local at = from
+  local parts = { "<" }
+  for i = 1, #ordered do
+    local f = ordered[i]
+    local gap = f.off - at
+    if gap > 0 then parts[#parts + 1] = ("x"):rep(gap) end
+    local count = f.n or 1
+    parts[#parts + 1] = ("i4"):rep(count)
+    at = f.off + 4 * count
   end
-  table.sort(order, function(a, b) return a.from < b.from end)
-  local at, form, text = order[1].from, { "<" }, {}
-  for _, f in ipairs(order) do
-    form[#form + 1] = ("x"):rep(f.from - at) .. ("i4"):rep(f.n)
-    at = f.from + 4 * f.n
-    text[#text + 1] = '"' .. f.name .. '":' .. (f.n == 1 and "%d" or "[" .. ("%d,"):rep(f.n - 1) .. "%d]")
-  end
-  return { from = order[1].from, size = at - order[1].from, form = table.concat(form), text = table.concat(text, ",") }
+  return { from = from, size = at - from, form = tconcat(parts) }
 end
 
-local LIVING = piece({ "popularity", "peasant_clock", "housing", "goods", "army" })
-local MOOD = piece({ "weeks_without_food", "pop_ale", "pop_religion", "pop_fear", "fear_level", "pop_tax", "pop_food",
-  "pop_crowding", "population", "tax_level", "rations", "pop_fair", "ai_type" })
--- human_entry 1: a human steers the place (or SamurAI from outside), -1: nobody does; current_ai: the computer player the
--- lobby put there, 0 for none; team: players with the same number are allies; every player sees the teams in the lobby
-local PLACE = '{"slot":%d,"human_entry":%d,"current_ai":%d,"team":%d,' .. LIVING.text .. ","
-local PLACES = "<" .. ("i4"):rep(9)
+local LIVING_CHUNK = build_chunk_spec({
+  { off = P_POP },
+  { off = P_CLOCK },
+  { off = P_HOUSING },
+  { off = P_AT_FIRE },
+  { off = P_PENDING_START_WOOD },
+  { off = P_PENDING_START_STONE },
+  { off = P_PENDING_START_BREAD },
+  { off = P_PENDING_START_GOLD },
+  { off = GOODS + 4, n = 24 },
+  { off = P_ARMY },
+})
 
-local function player(sp, entries, computers, teams)
-  local base = PLAYERS + sp * PLAYER_SIZE
-  local living, mood = core.readString(base + LIVING.from, LIVING.size), core.readString(base + MOOD.from, MOOD.size)
-  return PLACE:format(sp, entries[sp + 1], computers[sp + 1], teams[sp + 1], unpack(LIVING.form, living))
-    .. MOOD.text:format(unpack(MOOD.form, mood)) .. "}"
-end
+local MOOD_CHUNK = build_chunk_spec({
+  { off = P_WEEKS_NO_FOOD },
+  { off = P_ALE },
+  { off = P_REL },
+  { off = P_FEAR },
+  { off = P_FEAR_LVL },
+  { off = P_LAST_TAX },
+  { off = P_TAX },
+  { off = P_FOOD },
+  { off = P_CROWD },
+  { off = P_POPN },
+  { off = P_TAX_LVL },
+  { off = P_RATIONS },
+  { off = P_LORD_KILLER },
+  { off = P_FAIR },
+  { off = P_TROOPS_LOST },
+  { off = P_TROOPS_KILLED },
+  { off = P_AI_TYPE },
+})
 
-local function places(address) return { unpack(PLACES, core.readString(address, 9 * 4)) } end
+local ARR9_I4_FMT = "<" .. ("i4"):rep(9)
+local ARR9_I2_FMT = "<" .. ("i2"):rep(9)
+local UNIT_ENTRY_FMT = "<i2i2xxxxxxi2"
+local BLD_ENTRY_FMT  = "<i2i2xxi2"
 
--- how many units or buildings of each owner and type there are, as text: "owner:type": number. `state` is where the state
--- stands in the record; `form` takes the state, the type and the owner out of `size` bytes from there on. A state of 0 is
--- an empty place, and `gone` is another one that does not count.
-local function counted(list, record, last, state, form, size, gone)
-  local count, text = {}, {}
-  for i = 1, last do
-    local is, kind, owner = unpack(form, core.readString(list + i * record + state, size))
-    if is ~= 0 and is ~= gone then
-      local key = owner << 16 | kind
-      count[key] = (count[key] or 0) + 1
+local lastTick, lastView, lastGameOver, lastSeed = -1, -1, -1, nil
+local costSeed, costLastTick = nil, -1
+local lastStep = -1
+local hers = {}          -- the places a running starter's order names (keep_seats & sidestep)
+local dodge_failed = 0   -- how often sidestep broke off with an error; every view shows it
+local dodged = 0         -- how often one of her men has stepped aside (sidestep) since the game started; every view shows it
+local kept = 0           -- how often the eye has put a human entry back since the game started; every view shows it
+local writeSeq = 0       -- monotonic write sequence number, written at both start ("write") and end ("written") of each view
+local cost = { n = 0, last = 0, max = 0, sum = 0, read = 0 }  -- per-match os.clock latency per view written
+local outFile, outLongest = nil, 0
+local wakeAsleep, wakeAwake = WAKE .. "0", WAKE .. "1"
+
+-- Lazy 1-time capability probe for UCP3's 2-argument bulk `core.readString(addr, len)` (lua_pushlstring).
+-- Falls back cleanly to scalar reads under older test mocks without 2-arg readString.
+local bulkProbed, bulkReader = false, nil
+
+local function get_bulk_reader()
+  if bulkProbed then return bulkReader end
+  bulkProbed = true
+  if sunpack == nil or type(core) ~= "table" then return nil end
+  local rs = core.readString
+  if rs ~= nil then
+    local ok, blob = pcall(rs, TICK, 4)
+    if ok and type(blob) == "string" and #blob == 4 then
+      local ok2, v = pcall(sunpack, "<i4", blob)
+      if ok2 and v == (core.readInteger(TICK) or 0) then
+        bulkReader = rs
+        return bulkReader
+      end
     end
   end
-  for key, n in pairs(count) do text[#text + 1] = ('"%d:%d":%d'):format(key >> 16, key & 0xFFFF, n) end
-  return "{" .. table.concat(text, ",") .. "}"
+  return nil
 end
 
--- the map's name for the file. The game holds text with one byte per letter (Windows-1252), a zero at its end. A byte above
--- 127 is written as the letter of that number, so the file stays valid JSON whatever a map is called; control letters,
--- quotes and backslashes are left out
-local function map_name()
-  local name = core.readString(MAP_NAME, 64):match("^%Z*")
-  return (name:gsub('[%c"\\\127-\255]', function(c) return c:byte() >= 128 and ("\\u%04x"):format(c:byte()) or "" end))
+local function read_chunk(addr, len)
+  local rs = get_bulk_reader()
+  if rs == nil then return nil end
+  local ok, blob = pcall(rs, addr, len)
+  if ok and type(blob) == "string" and #blob >= len then
+    return blob
+  end
+  return nil
 end
 
-local function snapshot(tick)
-  local players, entries, computers, teams = {}, places(FULL_ID), places(CURRENT_AI), places(TEAMS)
-  for sp = 1, 8 do players[sp] = player(sp, entries, computers, teams) end
-  local units = int(UNITS_STATE)
-  if units < 0 or units > 2500 then units = 0 end
-  local buildings = int(BUILDING_COUNT)
-  if buildings < 0 or buildings > 2000 then buildings = 0 end
-  return ('"tick":%d,"view":%d,"map":"%s","seed":%d,"max_units":%d,"building_slots":%d,"seats_kept":%d,"dodged":%d,"dodge_failed":%d,'
-    .. '"players":[%s],"units":%s,"buildings":%s'):format(tick, int(VIEW), map_name(), int(SEED), units, buildings, kept, dodged, dodge_failed,
-      table.concat(players, ","),
-      -- logicalState at +0x8C, 0 = free slot; unitType after it, owner at +0x96
-      counted(UNITS, UNIT_SIZE, units, 0x8C, "<I2I2xxxxxxI2", 12),
-      -- state at +208, 0 = no building, 3 = destroyed (logik.lua G_ZUSTAND); buildingType after it, owner at +214
-      counted(BUILDINGS, BUILDING_SIZE, buildings, 208, "<I2I2xxI2", 8, 3))
+-- Cached seat memory signature for zero-syscall keep_seats() fast path
+local seatAi    = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local seatEntry = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local seatKind  = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local curAi     = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local curEntry  = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local curKind   = { 0, 0, 0, 0, 0, 0, 0, 0 }
+local seatInMatch    = false
+local seatProbed     = false
+local seatProbeTick  = -1
+local seatProbeClock = -1
+
+-- Cached JSON-escaped map name (invalidated on seed/view change, tick reset, or failed write/swap)
+local mapCacheValid = false
+local cachedMapSeed = nil
+local cachedMapView = nil
+local cachedMapJson = '""'
+local mapParts      = {}
+local outDirty      = false
+local lastGoodBytes = nil
+
+-- Reused flat buffers for zero-alloc snapshot serialization
+local unitCounts, unitKeys, unitKeyCount = {}, {}, 0
+local bldCounts, bldKeys, bldKeyCount    = {}, {}, 0
+local pairKeyCache = {}
+local buf, prevBufLen = {}, 0
+local startListeBuf   = { 246, 246, 246, 246, 246, 246, 246, 246 }
+local spawnCornersBuf = { 0, 0, 0, 0, 0, 0, 0, 0 }
+
+local HEAD_FMT =
+  '{"write":%d,"cost":{"n":%d,"last":%d,"max":%d,"sum":%d,"read":%d},"tick":%d,"view":%d,"game_over":%d,"seed":%d,"max_units":%d,"building_slots":%d,"seats_kept":%d,"dodged":%d,"dodge_failed":%d,"map":'
+local SPAWN_FMT =
+  ',"startliste":[%d,%d,%d,%d,%d,%d,%d,%d],"spawn_corners":[%d,%d,%d,%d,%d,%d,%d,%d],"players":['
+local PLAYER_FMT =
+  '{"slot":%d,"popularity":%d,"peasant_clock":%d,"housing":%d,"at_fire":%d,"army":%d,"weeks_without_food":%d,' ..
+  '"pop_ale":%d,"pop_religion":%d,"pop_fear":%d,"fear_level":%d,"pop_tax":%d,"pop_food":%d,"pop_crowding":%d,' ..
+  '"population":%d,"tax_level":%d,"rations":%d,"pop_fair":%d,"ai_type":%d,"human_entry":%d,"current_ai":%d,"team":%d,' ..
+  '"alive":%d,"winning_team":%d,"lord_killed_by":%d,"troops_lost":%d,"troops_killed":%d,"last_month_tax":%d,' ..
+  '"pending_start_gold":%d,"pending_start_wood":%d,"pending_start_stone":%d,"pending_start_bread":%d,"goods":['
+local GOODS12_FMT = "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+
+local function int(a) return core.readInteger(a) or 0 end
+
+local function reset_dedup()
+  lastTick, lastView, lastGameOver, lastSeed = -1, -1, -1, nil
+  mapCacheValid = false
+end
+
+-- OpenSHC exclusive upper-bound helpers:
+--   updateUnits.cpp:62-68 sets maxUnitCount = highestActiveSlot + 1 (valid IDs 1..2499)
+--   countFarms.cpp:14 loops buildingID = 1; buildingID < maxBuildingsCount (valid IDs 1..1999)
+local function unit_scan_upper(rawMax)
+  if type(rawMax) ~= "number" or rawMax < 2 then return 0 end
+  local hi = mfloor(rawMax) - 1
+  if hi > MAX_UNIT_ID then hi = MAX_UNIT_ID end
+  return hi
+end
+
+local function building_scan_upper(rawMax)
+  if type(rawMax) ~= "number" or rawMax < 2 then return 0 end
+  local hi = mfloor(rawMax) - 1
+  if hi > MAX_BUILDING_ID then hi = MAX_BUILDING_ID end
+  return hi
+end
+
+-- Read 8-byte DAT_GameSynchronyState::instance.playerPositionsArray (0x01A275D0),
+-- normalize signed -10 to unsigned 246 sentinel, and invert into seat-to-corner `spawn_corners`
+-- (seat 1..8 -> 1-based corner 1..8, 0 if unassigned; matches OpenSHC GetPlayerPosition.cpp:8-15).
+local function read_spawn_geometry()
+  local blob = read_chunk(PLAYER_POSITIONS, 8)
+  if blob ~= nil then
+    for pos = 1, 8 do
+      startListeBuf[pos] = sbyte(blob, pos)
+    end
+  else
+    local readByte = core.readByte
+    for pos = 1, 8 do
+      local b = readByte and (readByte(PLAYER_POSITIONS + pos - 1) or 0) or UNASSIGNED_POS
+      if b < 0 then b = b + 256 end
+      startListeBuf[pos] = b & 0xFF
+    end
+  end
+  for seat = 1, 8 do
+    spawnCornersBuf[seat] = 0
+  end
+  for pos = 1, 8 do
+    local v = startListeBuf[pos]
+    if v ~= UNASSIGNED_POS and v >= 0 and v <= 7 then
+      local seat = v + 1
+      if spawnCornersBuf[seat] == 0 then
+        spawnCornersBuf[seat] = pos
+      end
+    end
+  end
+end
+
+-- the game holds text with one byte per letter (Windows-1252). A byte above 127 is written as the letter of that
+-- number, so the file stays valid JSON whatever a map is called; control letters, quotes and backslashes are left out
+local function read_map_json()
+  local blob = read_chunk(MAP_NAME, 64)
+  local m = 0
+  if blob ~= nil then
+    for i = 1, 64 do
+      local c = sbyte(blob, i)
+      if c == 0 then break end
+      if c >= 128 then
+        m = m + 1; mapParts[m] = sfmt("\\u%04x", c)
+      elseif c >= 32 and c ~= 34 and c ~= 92 and c ~= 127 then
+        m = m + 1; mapParts[m] = schar(c)
+      end
+    end
+  else
+    local readByte = core.readByte
+    if readByte ~= nil then
+      for i = 0, 63 do
+        local c = readByte(MAP_NAME + i) or 0
+        if c == 0 then break end
+        if c < 0 then c = c + 256 end
+        if c >= 128 then
+          m = m + 1; mapParts[m] = sfmt("\\u%04x", c)
+        elseif c >= 32 and c ~= 34 and c ~= 92 and c ~= 127 then
+          m = m + 1; mapParts[m] = schar(c)
+        end
+      end
+    end
+  end
+  return '"' .. tconcat(mapParts, "", 1, m) .. '"'
+end
+
+local function record_unit(owner, kind)
+  local id
+  if owner >= 0 and owner <= 31 and kind >= 0 and kind < 256 then
+    id = owner * 256 + kind
+  else
+    id = owner .. ":" .. kind
+  end
+  local prev = unitCounts[id]
+  if prev == nil then
+    unitKeyCount = unitKeyCount + 1
+    unitKeys[unitKeyCount] = id
+    unitCounts[id] = 1
+  else
+    unitCounts[id] = prev + 1
+  end
+end
+
+local function record_building(owner, kind)
+  local id
+  if owner >= 0 and owner <= 31 and kind >= 0 and kind < 256 then
+    id = owner * 256 + kind
+  else
+    id = owner .. ":" .. kind
+  end
+  local prev = bldCounts[id]
+  if prev == nil then
+    bldKeyCount = bldKeyCount + 1
+    bldKeys[bldKeyCount] = id
+    bldCounts[id] = 1
+  else
+    bldCounts[id] = prev + 1
+  end
+end
+
+local function scan_units(unitHi)
+  if unitHi <= 0 then return end
+  if get_bulk_reader() ~= nil then
+    local start = 1
+    while start <= unitHi do
+      local stop = start + UNIT_SLAB - 1
+      if stop > unitHi then stop = unitHi end
+      local batch = stop - start + 1
+      local span = (batch - 1) * UNIT_SIZE + 12
+      local blob = read_chunk(UNITS + start * UNIT_SIZE + 0x8C, span)
+      if blob ~= nil then
+        for k = 0, batch - 1 do
+          local st, kind, owner = sunpack(UNIT_ENTRY_FMT, blob, k * UNIT_SIZE + 1)
+          if st ~= 0 then
+            record_unit(owner, kind)
+          end
+        end
+      else
+        local readWord = core.readSmallInteger
+        if readWord ~= nil then
+          for i = start, stop do
+            local u = UNITS + i * UNIT_SIZE
+            if (readWord(u + 0x8C) or 0) ~= 0 then
+              record_unit(readWord(u + 0x96) or 0, readWord(u + 0x8E) or 0)
+            end
+          end
+        end
+      end
+      start = stop + 1
+    end
+    return
+  end
+  local readWord = core.readSmallInteger
+  if readWord == nil then return end
+  for i = 1, unitHi do
+    local u = UNITS + i * UNIT_SIZE
+    if (readWord(u + 0x8C) or 0) ~= 0 then                -- logicalState, 0 = free slot
+      record_unit(readWord(u + 0x96) or 0, readWord(u + 0x8E) or 0)
+    end
+  end
+end
+
+local function scan_buildings(bldHi)
+  if bldHi <= 0 then return end
+  if get_bulk_reader() ~= nil then
+    local start = 1
+    while start <= bldHi do
+      local stop = start + BLD_SLAB - 1
+      if stop > bldHi then stop = bldHi end
+      local batch = stop - start + 1
+      local span = (batch - 1) * BUILDING_SIZE + 8
+      local blob = read_chunk(BUILDINGS + start * BUILDING_SIZE + 208, span)
+      if blob ~= nil then
+        for k = 0, batch - 1 do
+          local state, kind, owner = sunpack(BLD_ENTRY_FMT, blob, k * BUILDING_SIZE + 1)
+          if state ~= 0 and state ~= 3 then
+            record_building(owner, kind)
+          end
+        end
+      else
+        local readWord = core.readSmallInteger
+        if readWord ~= nil then
+          for i = start, stop do
+            local b = BUILDINGS + i * BUILDING_SIZE
+            local state = readWord(b + 208) or 0
+            if state ~= 0 and state ~= 3 then
+              record_building(readWord(b + 214) or 0, readWord(b + 210) or 0)
+            end
+          end
+        end
+      end
+      start = stop + 1
+    end
+    return
+  end
+  local readWord = core.readSmallInteger
+  if readWord == nil then return end
+  for i = 1, bldHi do
+    local b = BUILDINGS + i * BUILDING_SIZE
+    local state = readWord(b + 208) or 0
+    if state ~= 0 and state ~= 3 then                     -- 0 = no building, 3 = destroyed (logik.lua G_ZUSTAND)
+      record_building(readWord(b + 214) or 0, readWord(b + 210) or 0)
+    end
+  end
+end
+
+local function read_i4_array9(addr)
+  local blob = read_chunk(addr, 36)
+  if blob ~= nil then
+    return { sunpack(ARR9_I4_FMT, blob) }
+  end
+  local readInt = core.readInteger
+  local out = {}
+  for i = 0, 8 do
+    out[i + 1] = readInt(addr + i * 4) or 0
+  end
+  return out
+end
+
+local function read_i2_array9(addr)
+  local blob = read_chunk(addr, 18)
+  if blob ~= nil then
+    return { sunpack(ARR9_I2_FMT, blob) }
+  end
+  local readWord = core.readSmallInteger
+  local out = {}
+  for i = 0, 8 do
+    out[i + 1] = readWord and (readWord(addr + i * 2) or 0) or 0
+  end
+  return out
+end
+
+local function snapshot_json(tick, view, gameOver, seed, writeNum)
+  local readInt = core.readInteger
+
+  -- Clear any stale counts left over from a previously aborted pcall
+  if unitKeyCount > 0 then
+    for i = 1, unitKeyCount do unitCounts[unitKeys[i]] = nil end
+    unitKeyCount = 0
+  end
+  if bldKeyCount > 0 then
+    for i = 1, bldKeyCount do bldCounts[bldKeys[i]] = nil end
+    bldKeyCount = 0
+  end
+
+  if seed == nil then seed = readInt(SEED) or 0 end
+  if get_bulk_reader() ~= nil or not mapCacheValid or seed ~= cachedMapSeed or view ~= cachedMapView or tick < lastTick or lastTick < 0 then
+    cachedMapJson = read_map_json()
+    cachedMapSeed = seed
+    cachedMapView = view
+    mapCacheValid = true
+  end
+
+  read_spawn_geometry()
+
+  local rawMaxUnits = readInt(UNITS_STATE) or 0
+  local maxUnits = (rawMaxUnits >= 0 and rawMaxUnits <= (MAX_UNIT_ID + 1)) and rawMaxUnits or 0
+  scan_units(unit_scan_upper(maxUnits))
+
+  local rawNb = readInt(BUILDING_COUNT) or 0
+  local nb = (rawNb >= 0 and rawNb <= (MAX_BUILDING_ID + 1)) and rawNb or 0
+  scan_buildings(building_scan_upper(nb))
+
+  if gameOver == nil then gameOver = readInt(GAME_OVER) or 0 end
+  local fullIds   = read_i4_array9(FULL_ID)
+  local currentAi = read_i4_array9(CURRENT_AI)
+  local teamsArr  = read_i4_array9(TEAMS)
+  local aliveArr  = read_i2_array9(PLAYER_ALIVE)
+  local killBlob  = read_chunk(KILL_MATRIX, 324)
+
+  local n = 0
+  n = n + 1; buf[n] = sfmt(
+    HEAD_FMT,
+    writeNum, cost.n, cost.last, cost.max, cost.sum, cost.read,
+    tick, view, gameOver, seed, maxUnits, nb, kept, dodged, dodge_failed
+  )
+  n = n + 1; buf[n] = cachedMapJson
+  n = n + 1; buf[n] = sfmt(
+    SPAWN_FMT,
+    startListeBuf[1], startListeBuf[2], startListeBuf[3], startListeBuf[4],
+    startListeBuf[5], startListeBuf[6], startListeBuf[7], startListeBuf[8],
+    spawnCornersBuf[1], spawnCornersBuf[2], spawnCornersBuf[3], spawnCornersBuf[4],
+    spawnCornersBuf[5], spawnCornersBuf[6], spawnCornersBuf[7], spawnCornersBuf[8]
+  )
+
+  local livingFrom, livingSize, livingForm = LIVING_CHUNK.from, LIVING_CHUNK.size, LIVING_CHUNK.form
+  local moodFrom, moodSize, moodForm       = MOOD_CHUNK.from, MOOD_CHUNK.size, MOOD_CHUNK.form
+
+  for sp = 1, 8 do
+    if sp > 1 then n = n + 1; buf[n] = "," end
+    local base = PLAYERS + sp * PLAYER_SIZE
+    local rawAlive = aliveArr[sp + 1] or 0
+    local winningTeam = (gameOver ~= 0 and rawAlive ~= 0) and 1 or 0
+    local matrixKills = 0
+    if killBlob ~= nil then
+      local rowOff = sp * 36
+      for victim = 1, 8 do
+        if victim ~= sp then
+          local kv = sunpack("<i4", killBlob, rowOff + victim * 4 + 1)
+          if kv > 0 then matrixKills = matrixKills + kv end
+        end
+      end
+    else
+      local killRow = KILL_MATRIX + sp * 36
+      for victim = 1, 8 do
+        if victim ~= sp then
+          local kv = readInt(killRow + victim * 4) or 0
+          if kv > 0 then matrixKills = matrixKills + kv end
+        end
+      end
+    end
+
+    local livingBlob = read_chunk(base + livingFrom, livingSize)
+    local moodBlob   = read_chunk(base + moodFrom, moodSize)
+
+    local pop, clockVal, housing, atFire, pWood, pStone, pBread, pGold
+    local g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12
+    local g13, g14, g15, g16, g17, g18, g19, g20, g21, g22, g23, g24
+    local army
+    if livingBlob ~= nil then
+      pop, clockVal, housing, atFire, pWood, pStone, pBread, pGold,
+        g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12,
+        g13, g14, g15, g16, g17, g18, g19, g20, g21, g22, g23, g24,
+        army = sunpack(livingForm, livingBlob)
+    else
+      pop      = readInt(base + P_POP) or 0
+      clockVal = readInt(base + P_CLOCK) or 0
+      housing  = readInt(base + P_HOUSING) or 0
+      atFire   = readInt(base + P_AT_FIRE) or 0
+      pWood    = readInt(base + P_PENDING_START_WOOD) or 0
+      pStone   = readInt(base + P_PENDING_START_STONE) or 0
+      pBread   = readInt(base + P_PENDING_START_BREAD) or 0
+      pGold    = readInt(base + P_PENDING_START_GOLD) or 0
+      army     = readInt(base + P_ARMY) or 0
+      local gb = base + GOODS
+      g1,  g2,  g3,  g4  = readInt(gb + 4) or 0,  readInt(gb + 8) or 0,  readInt(gb + 12) or 0, readInt(gb + 16) or 0
+      g5,  g6,  g7,  g8  = readInt(gb + 20) or 0, readInt(gb + 24) or 0, readInt(gb + 28) or 0, readInt(gb + 32) or 0
+      g9,  g10, g11, g12 = readInt(gb + 36) or 0, readInt(gb + 40) or 0, readInt(gb + 44) or 0, readInt(gb + 48) or 0
+      g13, g14, g15, g16 = readInt(gb + 52) or 0, readInt(gb + 56) or 0, readInt(gb + 60) or 0, readInt(gb + 64) or 0
+      g17, g18, g19, g20 = readInt(gb + 68) or 0, readInt(gb + 72) or 0, readInt(gb + 76) or 0, readInt(gb + 80) or 0
+      g21, g22, g23, g24 = readInt(gb + 84) or 0, readInt(gb + 88) or 0, readInt(gb + 92) or 0, readInt(gb + 96) or 0
+    end
+
+    local weeksNoFood, pAle, pRel, pFear, fearLvl, lastTax, pTax, pFood, pCrowd
+    local popn, taxLvl, rations, lordKiller, pFair, troopsLost, troopsKilled, aiType
+    if moodBlob ~= nil then
+      weeksNoFood, pAle, pRel, pFear, fearLvl, lastTax, pTax, pFood, pCrowd,
+        popn, taxLvl, rations, lordKiller, pFair, troopsLost, troopsKilled, aiType =
+        sunpack(moodForm, moodBlob)
+    else
+      weeksNoFood  = readInt(base + P_WEEKS_NO_FOOD) or 0
+      pAle         = readInt(base + P_ALE) or 0
+      pRel         = readInt(base + P_REL) or 0
+      pFear        = readInt(base + P_FEAR) or 0
+      fearLvl      = readInt(base + P_FEAR_LVL) or 0
+      lastTax      = readInt(base + P_LAST_TAX) or 0
+      pTax         = readInt(base + P_TAX) or 0
+      pFood        = readInt(base + P_FOOD) or 0
+      pCrowd       = readInt(base + P_CROWD) or 0
+      popn         = readInt(base + P_POPN) or 0
+      taxLvl       = readInt(base + P_TAX_LVL) or 0
+      rations      = readInt(base + P_RATIONS) or 0
+      lordKiller   = readInt(base + P_LORD_KILLER) or 0
+      pFair        = readInt(base + P_FAIR) or 0
+      troopsLost   = readInt(base + P_TROOPS_LOST) or 0
+      troopsKilled = readInt(base + P_TROOPS_KILLED) or 0
+      aiType       = readInt(base + P_AI_TYPE) or 0
+    end
+
+    local killed = matrixKills > 0 and matrixKills or troopsKilled
+    n = n + 1; buf[n] = sfmt(
+      PLAYER_FMT,
+      sp,
+      pop, clockVal, housing, atFire, army, weeksNoFood,
+      pAle, pRel, pFear, fearLvl, pTax, pFood, pCrowd,
+      popn, taxLvl, rations, pFair, aiType,
+      fullIds[sp + 1] or 0,
+      currentAi[sp + 1] or 0,
+      teamsArr[sp + 1] or 0,
+      rawAlive, winningTeam, lordKiller, troopsLost, killed, lastTax,
+      pGold, pWood, pStone, pBread
+    )
+    n = n + 1; buf[n] = sfmt(GOODS12_FMT, g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12)
+    n = n + 1; buf[n] = ","
+    n = n + 1; buf[n] = sfmt(GOODS12_FMT, g13, g14, g15, g16, g17, g18, g19, g20, g21, g22, g23, g24)
+    n = n + 1; buf[n] = "]}"
+  end
+
+  n = n + 1; buf[n] = '],"units":{'
+  for i = 1, unitKeyCount do
+    local id = unitKeys[i]
+    local count = unitCounts[id]
+    unitCounts[id] = nil
+    local label = pairKeyCache[id]
+    if label == nil then
+      if type(id) == "number" then
+        label = '"' .. (id // 256) .. ':' .. (id % 256) .. '":'
+      else
+        label = '"' .. id .. '":'
+      end
+      pairKeyCache[id] = label
+    end
+    if i > 1 then n = n + 1; buf[n] = "," end
+    n = n + 1; buf[n] = label
+    n = n + 1; buf[n] = count
+  end
+  unitKeyCount = 0
+
+  n = n + 1; buf[n] = '},"buildings":{'
+  for i = 1, bldKeyCount do
+    local id = bldKeys[i]
+    local count = bldCounts[id]
+    bldCounts[id] = nil
+    local label = pairKeyCache[id]
+    if label == nil then
+      if type(id) == "number" then
+        label = '"' .. (id // 256) .. ':' .. (id % 256) .. '":'
+      else
+        label = '"' .. id .. '":'
+      end
+      pairKeyCache[id] = label
+    end
+    if i > 1 then n = n + 1; buf[n] = "," end
+    n = n + 1; buf[n] = label
+    n = n + 1; buf[n] = count
+  end
+  bldKeyCount = 0
+
+  n = n + 1; buf[n] = '},"written":'
+  n = n + 1; buf[n] = writeNum
+  n = n + 1; buf[n] = "}"
+  for i = n + 1, prevBufLen do buf[i] = nil end
+  prevBufLen = n
+  return tconcat(buf, "", 1, n)
 end
 
 -- The one thing the eye writes into the game: the seats SamurAI holds or held.
--- She makes a computer place hers by two writes, its human entry to 1 and its AI type to 0 (ai/hands/hands.py, where
--- what each does is written down). With the entry at 1 the game no longer runs the built-in computer player there
--- (isAIPlayer = entry -1 and currentAI not 0), and currentAI keeps the place in the match (checkSkirmishGameDefeat
--- counts a place whose entry is not -1 or whose currentAI is not 0). Loading a saved game takes the entry away. So the
--- eye puts the entry back in the very tick it finds it gone - for the seats her starter names.
--- A place she held that no running starter names any more would stand there with nobody playing it. After a load it
--- reads entry -1, AI type 0 (measured 24.12.2026, team probe 3, step 7: a save of such a place loaded without her - 9
--- buildings and not one more in 1000 ticks); when her program was closed or died in the middle of a match it reads
--- entry 1, AI type 0. The eye writes its AI type back, one above its computer player, and takes the entry away: the
--- built-in computer player plays the place again (step 8, and probe 6 for the load). So a save made while she played
--- loads as an ordinary match when she is not there, and a match she drops out of goes on with the game's own players.
--- (The second case, entry 1, was built on the checker's finding R4 of that evening and is not yet seen in the game.)
---
--- Which seats: her starter says it in seats.txt, as place:computer player; several orders may stand in the file.
---   "*:16"  her own kind - EVERY place the computer player 16 sits on (Daniel 24.12.2026: he and SamurAI against a
---           team that "hat auch eine samurai" - her program plays each of them)
---   "3:*"   the place Daniel named when he started her - whichever computer player sits there
---   "*:*"   is no order: it would silence every computer player of the match
--- Three things keep this from doing harm:
--- - The order counts only while her starter runs. The starter holds the file open and lets others only read it; an
---   order nobody holds is left over from a starter that was closed or died, and is not followed. Else a built-in
---   computer player silenced by an old file would be an opponent that does nothing.
--- - Only a place whose three fields read as a computer player's place is written: human entry -1, a computer player
---   from 1 to 16, and the place's AI type one above it (measured: the Rat 1 and 2) or 0 (her second write). In a game
---   these addresses do not fit, that does not come together by chance.
--- - A place without a computer player is never written: the eye makes no place take part that the game does not count.
-
--- the computer player of a place whose fields agree, else nil
-local function computer(sp)
-  local ai = int(CURRENT_AI + sp * 4)
-  if ai < 1 or ai > COMPUTER_PLAYERS then return nil end
-  local kind = int(PLAYERS + sp * PLAYER_SIZE + P.ai_type)
-  if kind ~= ai + 1 and kind ~= 0 then return nil end
-  return ai
-end
-
 -- the text of the order her starter holds, or nil
 local function order()
   local free, _, code = io.open(SEATS, "r+")
@@ -211,32 +706,67 @@ local function order()
   return text
 end
 
-local function keep_seats()
-  if int(VIEW) ~= MATCH then return end
-  -- is there a computer place at all that may need a write - its entry gone, or held by her? Else the file is not
-  -- even looked at
+local function keep_seats(t, view)
+  if view ~= MATCH then
+    hers = {}
+    seatInMatch = false
+    seatProbed = false
+    return
+  end
+  local readInt = core.readInteger
+  local aiArr = read_i4_array9(CURRENT_AI)
+  local fullArr = read_i4_array9(FULL_ID)
   local look = false
+  local changed = false
   for sp = 1, 8 do
-    if computer(sp) and (int(FULL_ID + sp * 4) == -1 or int(PLAYERS + sp * PLAYER_SIZE + P.ai_type) == 0) then
+    local ai = aiArr[sp + 1] or 0
+    local entry = fullArr[sp + 1] or 0
+    local kind = readInt(PLAYERS + sp * PLAYER_SIZE + P.ai_type) or 0
+    curAi[sp], curEntry[sp], curKind[sp] = ai, entry, kind
+    if ai ~= seatAi[sp] or entry ~= seatEntry[sp] or kind ~= seatKind[sp] then
+      changed = true
+    end
+    if ai >= 1 and ai <= COMPUTER_PLAYERS and (kind == ai + 1 or kind == 0) and (entry == -1 or kind == 0) then
       look = true
-      break
     end
   end
+  local entered = not seatInMatch
+  seatInMatch = true
+  local prevHers = hers
   hers = {}
-  if not look then return end
+  if not look then
+    if changed then
+      for sp = 1, 8 do seatAi[sp], seatEntry[sp], seatKind[sp] = curAi[sp], curEntry[sp], curKind[sp] end
+    end
+    seatProbed = false
+    return
+  end
+  -- Zero-syscall fast path: skip probing seats.txt when seat memory is unchanged within both tick and wall-clock windows
+  local clockFn = type(os) == "table" and os.clock or nil
+  local nowClock = clockFn and clockFn() or 0
+  local wallDue = clockFn ~= nil and (seatProbeClock < 0 or nowClock < seatProbeClock or (nowClock - seatProbeClock) >= SEAT_PROBE_SECONDS)
+  if not entered and seatProbed and not changed and not wallDue and t >= seatProbeTick and (t - seatProbeTick) < SEAT_PROBE_EVERY then
+    hers = prevHers
+    return
+  end
+  seatProbed = true
+  seatProbeTick = t
+  seatProbeClock = nowClock
   local text = order() or ""
-  local named_by_her = hers  -- the computer places a running starter's order names
+  local named_by_her = hers
   for place, kind in text:gmatch("([%*%d]+):([%*%d]+)") do
     local named, wanted = tonumber(place), tonumber(kind)
     local first, last = named, named
     if place == "*" and wanted then first, last = 1, 8 end   -- every place of that kind
     if first and first >= 1 and last <= 8 and (wanted or kind == "*") then
       for sp = first, last do
-        local ai = computer(sp)
-        if ai and (ai == wanted or (named and kind == "*")) then
+        local ai = curAi[sp]
+        local k = curKind[sp]
+        if ai >= 1 and ai <= COMPUTER_PLAYERS and (k == ai + 1 or k == 0) and (ai == wanted or (named and kind == "*")) then
           named_by_her[sp] = true
-          if int(FULL_ID + sp * 4) == -1 then
+          if curEntry[sp] == -1 then
             core.writeInteger(FULL_ID + sp * 4, 1)
+            curEntry[sp] = 1
             kept = kept + 1
           end
         end
@@ -247,13 +777,18 @@ local function keep_seats()
   -- because her program was closed or died in the middle of a match (entry still 1). Its computer player comes back:
   -- the AI type one above it, and the entry gone.
   for sp = 1, 8 do
-    local ai = computer(sp)
-    local kind = PLAYERS + sp * PLAYER_SIZE + P.ai_type
-    local entry = int(FULL_ID + sp * 4)
-    if ai and not named_by_her[sp] and int(kind) == 0 and (entry == -1 or entry == 1) then
-      core.writeInteger(kind, ai + 1)
-      if entry == 1 then core.writeInteger(FULL_ID + sp * 4, -1) end
+    local ai = curAi[sp]
+    local k = curKind[sp]
+    local entry = curEntry[sp]
+    if ai >= 1 and ai <= COMPUTER_PLAYERS and not named_by_her[sp] and k == 0 and (entry == -1 or entry == 1) then
+      core.writeInteger(PLAYERS + sp * PLAYER_SIZE + P.ai_type, ai + 1)
+      curKind[sp] = ai + 1
+      if entry == 1 then
+        core.writeInteger(FULL_ID + sp * 4, -1)
+        curEntry[sp] = -1
+      end
     end
+    seatAi[sp], seatEntry[sp], seatKind[sp] = curAi[sp], curEntry[sp], curKind[sp]
   end
 end
 
@@ -273,17 +808,17 @@ local set_goal = nil
 
 local function tile_number(x, y) return int(ROWS + y * 12) + x end
 
-local function man(nr)
+local function man(nr, rs)
   local at = UNITS + nr * UNIT_SIZE
   local m = {}
-  m.state, m.kind, m.owner, m.uid = unpack("<I2I2xxxxxxI2I4", core.readString(at + 0x8C, 16))
+  m.state, m.kind, m.owner, m.uid = sunpack("<I2I2xxxxxxI2I4", rs(at + 0x8C, 16))
   if m.state == 0 or m.state == 12 then return nil end
-  m.x, m.y, m.tile = unpack("<i2i2xxxxxxxxxxxxi4", core.readString(at + 0xC4, 20))
-  m.to_x, m.to_y, m.walks, m.step = unpack("<i2i2xxxxxxi2i2", core.readString(at + 0xEC, 14))
-  m.climbs, m.dying = unpack("<i2xxxxxxxxxxi2", core.readString(at + 0x294, 14))
-  m.faces = unpack("<i2", core.readString(at + 0x2B4, 2))
-  m.hidden = unpack("<i2", core.readString(at + 0x358, 2))
-  m.told = unpack("<i2", core.readString(at + 0x39C, 2))
+  m.x, m.y, m.tile = sunpack("<i2i2xxxxxxxxxxxxi4", rs(at + 0xC4, 20))
+  m.to_x, m.to_y, m.walks, m.step = sunpack("<i2i2xxxxxxi2i2", rs(at + 0xEC, 14))
+  m.climbs, m.dying = sunpack("<i2xxxxxxxxxxi2", rs(at + 0x294, 14))
+  m.faces = sunpack("<i2", rs(at + 0x2B4, 2))
+  m.hidden = sunpack("<i2", rs(at + 0x358, 2))
+  m.told = sunpack("<i2", rs(at + 0x39C, 2))
   if m.climbs ~= 0 or m.dying ~= 0 or m.hidden ~= 0 or m.told ~= 0 then return nil end
   -- 2 he walks, 0 he stands; 5 somebody has stopped him on his way and he fights: until that is over the goal in his record is the
   -- one he will walk on to, and nobody may put another in its place (READ, saveUnitStateBeforeInterruption, resumeMovementAfterInterruption)
@@ -315,10 +850,10 @@ local function meets(shot, m)
 end
 
 -- the tile beside him that lies out of the line of flight, of these the one nearest to where he goes; nil where there is none
-local function beside(m, shot)
+local function beside(m, shot, rs)
   local here = tile_number(m.x, m.y)
   if here ~= m.tile or int(LOGIC + here * 4) & SHUT ~= 0 then return nil end
-  local links, best, least = core.readString(LINKS + here, 1):byte() or 0, nil, nil
+  local links, best, least = sbyte(rs(LINKS + here, 1), 1) or 0, nil, nil
   for d, step in ipairs(STEPS) do
     if links >> (d - 1) & 1 == 1 then
       local x, y = m.x + step[1], m.y + step[2]
@@ -340,34 +875,34 @@ local function go(nr, x, y)
 end
 
 local function sidestep()
-  if int(VIEW) ~= MATCH or not ALONE[int(GAME_MODE)] or next(hers) == nil then
+  local rs = get_bulk_reader()
+  if rs == nil or int(VIEW) ~= MATCH or not ALONE[int(GAME_MODE)] or next(hers) == nil then
     flying, aside = {}, {}
     return
   end
   local many = math.max(0, math.min(int(ENTITY_COUNT), MOST_FLYING))
-  local list = many > 0 and core.readString(ENTITIES + ENTITY_SIZE, many * ENTITY_SIZE) or ""
+  local list = many > 0 and rs(ENTITIES + ENTITY_SIZE, many * ENTITY_SIZE) or ""
   local teams, new, now = nil, {}, {}
   for i = 1, many do
     local at = (i - 1) * ENTITY_SIZE + 1
-    local state, kind = unpack("<I2I2", list, at + 0x28)
+    local state, kind = sunpack("<I2I2", list, at + 0x28)
     if state ~= 0 and state ~= 3 and FLIES[kind] then
-      local owner, uid = unpack("<I2xxI4", list, at + 0x2C)
+      local owner, uid = sunpack("<I2xxI4", list, at + 0x2C)
       now[i] = uid
       if flying[i] ~= uid then
-        teams = teams or places(TEAMS)
-        local x, y, tx, ty = unpack("<i2i2xxi2i2", list, at + 0x38)
+        teams = teams or read_i4_array9(TEAMS)
+        local x, y, tx, ty = sunpack("<i2i2xxi2i2", list, at + 0x38)
         new[#new + 1] = { nr = i, uid = uid, team = teams[owner + 1], x = x / 8 - 0.5, y = y / 8 - 0.5, tx = tx // 8, ty = ty // 8 }
       end
     end
   end
   flying = now
   if #new > 0 then
-    local units = int(UNITS_STATE)
-    if units < 0 or units > 2500 then units = 0 end
-    for nr = 1, units do
-      local kind, owner = unpack("<I2xxxxxxI2", core.readString(UNITS + nr * UNIT_SIZE + 0x8E, 10))
+    local unitHi = unit_scan_upper(int(UNITS_STATE))
+    for nr = 1, unitHi do
+      local kind, owner = sunpack("<I2xxxxxxI2", rs(UNITS + nr * UNIT_SIZE + 0x8E, 10))
       if hers[owner] and STEPS_ASIDE[kind] ~= nil and not aside[nr] then
-        local m = man(nr)
+        local m = man(nr, rs)
         if m and not m.fights and (m.walks or not STEPS_ASIDE[kind]) then
           for _, shot in ipairs(new) do
             if shot.team ~= teams[owner + 1] and meets(shot, m) then
@@ -380,7 +915,7 @@ local function sidestep()
     end
   end
   for nr, his in pairs(aside) do
-    local m = man(nr)
+    local m = man(nr, rs)
     local settled = m and not m.fights and (not m.walks or (m.step >= 4 and m.tile == tile_number(m.x, m.y)))
     if not m or m.uid ~= his.uid then
       aside[nr] = nil
@@ -388,7 +923,7 @@ local function sidestep()
       if flying[his.shot.nr] ~= his.shot.uid then
         aside[nr] = nil  -- it has come down
       elseif settled then
-        his.to = beside(m, his.shot)
+        his.to = beside(m, his.shot, rs)
         if his.to then
           his.on = m.walks and { m.to_x, m.to_y } or nil
           core.writeInteger(NO_CLIMBING, 1)
@@ -406,64 +941,265 @@ local function sidestep()
   end
 end
 
--- The view goes into a file that stays open and is written over, and an empty file beside it is renamed to wake whoever
--- waits for the next view: Windows tells of a change in a folder when a name in it changes, but not when a file that stays
--- open is written over (0 of 20). Until 30.12.2026 every view was a new file, swapped in for the last one; that cost about
--- twice as much, and every reader had to open it anew (belege/2026-12-30_ruckeln, belege/2026-12-26_raubzug).
--- A reader could meet a view half written over the last one. So each view has a number, at its beginning and at its end;
--- they are the same when the view is whole. Blanks behind a view cover what is left of a longer one before it.
-local file, longest, number = nil, 0, 0
-local asleep, awake = WAKE .. "0", WAKE .. "1"
-
-local function write(text)
-  if not file then
-    file = io.open(OUT, "w+b")
-    if not file then return false end
-    file:setvbuf("full", ROOM)  -- the view goes out in one piece
-    longest = 0
-    local bell = io.open(asleep, "w")
-    if bell then bell:close() end
-    os.remove(awake)
+-- Checked persistence with fast single-handle in-place writing (so readers keep one open handle
+-- via Rewritten and Windows directory watchers wake via eye.wake0 <-> eye.wake1), atomic .tmp/.prev
+-- rollback whenever a write corrupts or truncates OUT, and full os.rename=nil outDirty/lastGoodBytes
+-- recovery across consecutive write failures.
+local function is_valid_json_blob(raw)
+  if type(raw) ~= "string" then return false end
+  local trimmed = raw:gsub("%s+$", "")
+  if trimmed == "{}" then return true end
+  if #trimmed < 2 or trimmed:sub(1, 2) ~= '{"' or trimmed:sub(-1) ~= "}" then
+    return false
   end
-  number = number + 1
-  text = ('{"write":%d,"cost":{"n":%d,"last":%d,"max":%d,"sum":%d,"read":%d},%s,"written":%d}')
-    :format(number, cost.n, cost.last, cost.max, cost.sum, cost.read, text, number)
-  longest = math.max(longest, #text)
-  if not (file:seek("set", 0) and file:write(text, (" "):rep(longest - #text)) and file:flush()) then return false end
-  if os.rename(asleep, awake) then asleep, awake = awake, asleep end
+  local w1 = trimmed:match('^%{"write":(%d+),')
+  local w2 = trimmed:match('"written":(%d+)%}$')
+  if (w1 ~= nil or w2 ~= nil) and w1 ~= w2 then
+    return false
+  end
   return true
 end
 
-local lastStep = -1
+local function atomic_replace_out(bytes, remove_fn)
+  local prev = OUT .. ".prev"
+  local target = OUT .. ".tmp"
+  local f = io.open(target, "wb")
+  if not f then return false end
+  local w_ok = f:write(bytes)
+  local fl_ok = w_ok and (f.flush == nil or f:flush())
+  local c_ok = f:close()
+  if not (w_ok and fl_ok and c_ok) then
+    if remove_fn then pcall(remove_fn, target) end
+    return false
+  end
+  local probe, _, pcode = io.open(OUT, "rb")
+  if probe then
+    probe:close()
+    if remove_fn then pcall(remove_fn, prev) end
+    local mCalled, mOk = pcall(os.rename, OUT, prev)
+    if not (mCalled and mOk) then
+      if remove_fn then pcall(remove_fn, target) end
+      return false
+    end
+  elseif pcode == DENIED then
+    if remove_fn then pcall(remove_fn, target) end
+    return false
+  end
+  local called, renamed = pcall(os.rename, target, OUT)
+  if not (called and renamed) then
+    local prevProbe = io.open(prev, "rb")
+    if prevProbe then
+      prevProbe:close()
+      pcall(os.rename, prev, OUT)
+    end
+    if remove_fn then pcall(remove_fn, target) end
+    return false
+  end
+  if remove_fn then pcall(remove_fn, prev) end
+  return true
+end
+
+local function read_valid_file(path)
+  local f, _, code = io.open(path, "rb")
+  if not f then return nil, code end
+  local raw = f:read("*a")
+  f:close()
+  if is_valid_json_blob(raw) then
+    return raw, nil
+  end
+  return nil, nil
+end
+
+local function persist_snapshot(encoded)
+  local swap = type(os) == "table" and type(os.rename) == "function"
+  local remove_fn = type(os) == "table" and type(os.remove) == "function" and os.remove or nil
+  local prev = OUT .. ".prev"
+  if swap then
+    -- Fast single-handle in-place path: keeps OUT's inode stable so readers never re-open per tick,
+    -- while guarding against partial/truncated writes with lastGoodBytes + atomic .tmp/.prev rollback.
+    if not outFile then
+      if not outDirty and lastGoodBytes == nil then
+        local prior = read_valid_file(OUT)
+        if prior ~= nil then
+          lastGoodBytes = prior
+        else
+          local priorPrev = read_valid_file(prev)
+          if priorPrev ~= nil then lastGoodBytes = priorPrev end
+        end
+      end
+      -- Open existing file without truncating first ("r+b"); only create with "w+b" if missing.
+      local opened, _, openCode = io.open(OUT, "r+b")
+      if opened then
+        outFile = opened
+        local curSize = outFile:seek("end") or 0
+        if curSize > outLongest then outLongest = curSize end
+      elseif openCode == DENIED then
+        return false
+      else
+        outFile = io.open(OUT, "w+b")
+        if not outFile then return false end
+        outLongest = 0
+      end
+      if outFile.setvbuf then pcall(outFile.setvbuf, outFile, "full", ROOM) end
+      local bell = io.open(wakeAsleep, "w")
+      if bell then bell:close() end
+      if remove_fn then pcall(remove_fn, wakeAwake) end
+    end
+    local padLen = outLongest - #encoded
+    if padLen < 0 then
+      outLongest = #encoded
+      padLen = 0
+    end
+    local ok_seek = outFile:seek("set", 0)
+    local ok_write = false
+    if ok_seek then
+      if padLen > 0 then
+        ok_write = outFile:write(encoded, (" "):rep(padLen))
+      else
+        ok_write = outFile:write(encoded)
+      end
+    end
+    local ok_flush = ok_write and (outFile.flush == nil or outFile:flush())
+    if not (ok_seek and ok_write and ok_flush) then
+      pcall(outFile.close, outFile)
+      outFile = nil
+      outDirty = true
+      -- Only touch disk for rollback if OUT was actually modified/corrupted by the failed write.
+      local stillValid = read_valid_file(OUT)
+      local untouched = stillValid ~= nil
+        and (lastGoodBytes == nil or stillValid:gsub("%s+$", "") == lastGoodBytes:gsub("%s+$", ""))
+      if untouched then
+        outDirty = false
+        lastGoodBytes = stillValid
+      elseif lastGoodBytes ~= nil then
+        if atomic_replace_out(lastGoodBytes, remove_fn) then
+          outDirty = false
+          outLongest = #lastGoodBytes
+        end
+      end
+      return false
+    end
+    outDirty = false
+    lastGoodBytes = encoded
+    if remove_fn then pcall(remove_fn, prev) end
+    local rCalled, renamed = pcall(os.rename, wakeAsleep, wakeAwake)
+    if rCalled and renamed then
+      wakeAsleep, wakeAwake = wakeAwake, wakeAsleep
+    end
+    return true
+  end
+
+  -- No os.rename available: preserve the last known-good snapshot across any number of
+  -- consecutive write/restore failures, preferring a newer valid OUT over a stale OUT.prev.
+  local prior_bytes = nil
+  if not outDirty then
+    local raw, old_code = read_valid_file(OUT)
+    if old_code == DENIED then return false end
+    if raw ~= nil then
+      prior_bytes = raw
+      lastGoodBytes = raw
+    end
+  end
+  local restore_bytes = prior_bytes
+  if restore_bytes == nil then
+    restore_bytes = lastGoodBytes
+  end
+  if restore_bytes == nil then
+    local raw_prev = read_valid_file(prev)
+    if raw_prev ~= nil then
+      restore_bytes = raw_prev
+      lastGoodBytes = raw_prev
+    end
+  end
+  -- Only overwrite OUT.prev when OUT itself was verified clean, never clobbering a surviving
+  -- OUT.prev with a truncated/dirty OUT.
+  if prior_bytes ~= nil then
+    local pf = io.open(prev, "wb")
+    if pf then
+      local pw_ok = pf:write(prior_bytes)
+      local pfl_ok = pw_ok and (pf.flush == nil or pf:flush())
+      local pc_ok = pf:close()
+      if not (pw_ok and pfl_ok and pc_ok) and remove_fn then
+        pcall(remove_fn, prev)
+      end
+    end
+  end
+  local f = io.open(OUT, "wb")
+  if not f then return false end
+  outDirty = true
+  local w_ok = f:write(encoded)
+  local fl_ok = w_ok and (f.flush == nil or f:flush())
+  local c_ok = f:close()
+  if not (w_ok and fl_ok and c_ok) then
+    local backup = restore_bytes
+    if backup == nil then
+      backup = read_valid_file(prev)
+    end
+    if backup ~= nil then
+      local rf = io.open(OUT, "wb")
+      if rf then
+        local rw_ok = rf:write(backup)
+        local rfl_ok = rw_ok and (rf.flush == nil or rf:flush())
+        local rc_ok = rf:close()
+        if rw_ok and rfl_ok and rc_ok then
+          outDirty = false
+          lastGoodBytes = backup
+          if remove_fn then pcall(remove_fn, prev) end
+        end
+      end
+    end
+    return false
+  end
+  outDirty = false
+  lastGoodBytes = encoded
+  if remove_fn then pcall(remove_fn, prev) end
+  return true
+end
 
 function M.tick()
-  pcall(keep_seats)  -- first, and at every call: also while tick and screen stand
-  local t, v = int(TICK), int(VIEW)
+  local t = int(TICK)
+  local view = int(VIEW)
+  local gameOver = int(GAME_OVER)
+  local seed = int(SEED)
+  pcall(keep_seats, t, view)  -- first, and at every call: also while tick and screen stand
   if t ~= lastStep then
     lastStep = t
     if not pcall(sidestep) then dodge_failed = dodge_failed + 1 end
   end
-  -- every game tick, and whenever the screen changes while the tick stands: after a saved game was loaded, the one view
-  -- of that tick still said "main menu" and no other followed while the game was held (measured 23.12.2026, shc pruefe)
-  if t == lastTick and v == lastView then return end
+  -- every game tick, whenever the screen changes while the tick stands, whenever game_over flips
+  -- (checkSkirmishGameDefeat can flip gameOver 0 -> 1 at unchanged tick and view), and whenever
+  -- the match seed changes (e.g. a new match starting at identical tick/view/game_over)
+  if t == lastTick and view == lastView and gameOver == lastGameOver and seed == lastSeed then return end
+  -- Reset per-match latency stats whenever match seed changes or tick rewinds so cost.max
+  -- reflects the current match rather than keeping an old spike across subsequent matches.
+  if costSeed ~= nil and (seed ~= costSeed or t < costLastTick) then
+    cost.n, cost.last, cost.max, cost.sum, cost.read = 0, 0, 0, 0, 0
+    costSeed, costLastTick = seed, t
+  elseif costSeed == nil then
+    costSeed, costLastTick = seed, t
+  end
   local clock = type(os) == "table" and os.clock or nil
   local t0 = clock and clock() or 0
-  local ok, text = pcall(snapshot, t)
+  local nextWrite = writeSeq + 1
+  local ok, encoded = pcall(snapshot_json, t, view, gameOver, seed, nextWrite)
   if not ok then return end
   local t1 = clock and clock() or 0
-  local called, written = pcall(write, text)
+  local called, written = pcall(persist_snapshot, encoded)
   -- a view that could not be written is NOT counted as written, and neither is the one before it: the next call writes,
   -- whatever tick and screen it finds - also when that is the first call of the next match at the same tick
   if not (called and written) then
-    if file then pcall(file.close, file) end
-    file, lastTick, lastView = nil, -1, -1
+    reset_dedup()
     return
   end
-  lastTick, lastView = t, v
-  if clock then  -- cost of this view in microseconds, shown with the next one
-    local us = math.floor((clock() - t0) * 1000000)
-    cost.n = cost.n + 1; cost.last = us; cost.sum = cost.sum + us
-    cost.read = cost.read + math.floor((t1 - t0) * 1000000)
+  writeSeq = nextWrite
+  lastTick, lastView, lastGameOver, lastSeed = t, view, gameOver, seed
+  costSeed, costLastTick = seed, t
+  if clock then  -- cost of this write in microseconds, shown with the next one
+    local us = mfloor((clock() - t0) * 1000000)
+    local rd = mfloor((t1 - t0) * 1000000)
+    if us < 0 then us = 0 end
+    if rd < 0 then rd = 0 end
+    cost.n = cost.n + 1; cost.last = us; cost.sum = cost.sum + us; cost.read = cost.read + rd
     if us > cost.max then cost.max = us end
   end
 end

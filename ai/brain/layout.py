@@ -42,13 +42,44 @@ itself and the building are the hands' (ai/hands/hands.py). What to build is the
 In the catalog (ai/catalog/tactics.json) these are eco.short_paths and odd.keep_paths_open.
 """
 
+import importlib.util
+import os
+import sys
+from collections import Counter
+
+
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
 DOOR_ROOM = 1  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles around the tile in front of a door that stay free
-AT_A_TREE = 6  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; so far around a tree the game is asked for places for a hut: she takes the one that brings most wood
+HUTS_PER_TREE = 3  # source: Daniel 06.10.2026 (docs/research/Spielwissen.md, "Drei Holzfaeller je Baum"): a grown tree holds nine units of wood, a woodcutter takes three a trip
+AT_A_TREE = 6  # source: own choice SAI 24.12.2026, not measured - Daniel's to decide; tiles around a tree in which huts and trees count as standing at it
 HUT_DOOR = (
     1,
     3,
 )  # source: measured 30.12.2026 in 57 recorded lists of buildings (DD-Berichte/SAI/belege/2026-12-30_wirtschaft/tuer_der_huetten.txt):
 # 1840 of 1999 huts open below the middle of their three tiles
+CROWD = 4  # source: reckoned 26.12.2026 for ten and twenty huts on places 2 and 3 of Green Haven (belege/
+# 2026-12-25_eroeffnung/huetten_verteilt.txt): a hut she has already ordered for a tree counts like so many tiles of way.
+# By tick 12000 it makes no difference (0, 4, 8, 12, 20 tiles and one hut a tree lie within 5 in a hundred); by tick
+# 4000 her huts bring a quarter less with 20 tiles than with 0 or 4, because they stand farther from her stockpile
 PART_OFF = 3  # source: seen in every list of buildings of 25.12.2026 - the parts of a stockpile block with its corner at
 # (138,270) have theirs at (138,270), (141,270), (138,273) and (141,273)
 YOUNG, RIPE = (
@@ -57,6 +88,10 @@ YOUNG, RIPE = (
 )  # source: shc-lexicon tactics_rules.json seasoning - an apple tree runs through the stages 0 to 5 in a circle (500,
 # 300, 200, 1000, 40 and 40 tree updates); apples are picked in stage 3 only
 FARMLAND = 25  # source: measured 24.12.2026 (team probe 5, place 2 at tick 3000): her nine farms stood 4 to 20 tiles from her granary; tiles around a granary that are kept for farms
+KILLING_PIT = _FACTS.KILLING_PIT  # 67, source: docs/FAIRNESS.md F12 / OpenSHC BT_KILLING_PIT: enemy pits are hidden until triggered
+PITCH_DITCH = (
+    _FACTS.PITCH_DITCH
+)  # 68, source: docs/FAIRNESS.md F12 / OpenSHC BT_PITCHDITCH: enemy pitch is hidden until triggered
 
 
 def distance(a, b):
@@ -64,16 +99,24 @@ def distance(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
 
 
-def doors(table, without=()):
+def doors(table, without=(), me=None, allies=()):
     """The tile in front of the door of every building, from the bridge's table of every building (ai/record/tables.py:
-    English column names, rows of numbers) - but of the types in `without`. A building without a door names none (0,0).
+    English column names, rows of numbers) - but of the types in `without`. When `me` is given, hidden enemy traps
+    (KILLING_PIT, FAIRNESS.md F12) are excluded. A building without a door names none (0,0).
     None for a table that names no doors at all (a bridge older than these columns): then nothing is known about doors."""
     columns = table["columns"]
     if "entry_x" not in columns or "entry_y" not in columns:
         return None
     at = [columns.index(name) for name in ("entry_x", "entry_y")]
     kind = columns.index("type")
-    found = {tuple(row[i] for i in at) for row in table["rows"] if row[kind] not in without}
+    owner = columns.index("owner") if me is not None and "owner" in columns else None
+    friendly = {me, *allies} if me is not None else None
+    found = {
+        tuple(row[i] for i in at)
+        for row in table["rows"]
+        if row[kind] not in without
+        and not (owner is not None and row[kind] == KILLING_PIT and row[owner] not in friendly)
+    }
     return found - {(0, 0)}
 
 
@@ -313,13 +356,23 @@ def orchard_open(first_stage):
     return first_stage in (None, YOUNG, RIPE), first_stage == RIPE
 
 
-def footprints(table, sizes):
-    """(x, y, side) of every building of the bridge's table: its corner with the lowest x and y, and how many tiles a
-    side it covers. `sizes` maps a building type to its side; a type it does not know counts as one tile."""
+def footprints(table, sizes, me=None, allies=()):
+    """(x, y, side) of every visible building of the bridge's table: its corner with the lowest x and y, and how many
+    tiles a side it covers. `sizes` maps a building type to its side; a type it does not know counts as one tile.
+    When `me` is given (or when an `"owner"` column is present), enemy hidden killing pits (`KILLING_PIT = 67`,
+    FAIRNESS.md F12) are excluded so unseen traps never alter placement or door checks."""
     columns = table["columns"]
-    at = [columns.index(name) for name in ("type", "x", "y")]
-    rows = [[row[i] for i in at] for row in table["rows"]]
-    return [(x, y, sizes.get(kind, 1)) for kind, x, y in rows]
+    k_idx, x_idx, y_idx = (columns.index(name) for name in ("type", "x", "y"))
+    o_idx = columns.index("owner") if "owner" in columns else None
+    friendly = {me, *allies} if me is not None else None
+    out = []
+    for row in table["rows"]:
+        kind = row[k_idx]
+        if kind == KILLING_PIT and o_idx is not None:
+            if friendly is None or row[o_idx] not in friendly:
+                continue
+        out.append((row[x_idx], row[y_idx], sizes.get(kind, 1)))
+    return out
 
 
 def own_door(place, size):
@@ -348,16 +401,149 @@ def hers_to_fell(trees, home, reach=None):
     return [tree for tree in trees if reach is None or distance(tree, home) <= reach] or list(trees)
 
 
-def hut_doors(corners):
-    """Where the huts with these corners open: the tile their woodcutters start from."""
-    return [(x + HUT_DOOR[0], y + HUT_DOOR[1]) for x, y in corners]
+def _recorded_doors_map(recorded):
+    """Normalize optional `recorded` (`{corner: (ex, ey)}` or bridge building table) into `{corner: (ex, ey)}`."""
+    if not recorded:
+        return {}
+    if isinstance(recorded, dict) and "columns" in recorded and "rows" in recorded:
+        columns = recorded["columns"]
+        if "x" not in columns or "y" not in columns:
+            return {}
+        ex_name = "entry_x" if "entry_x" in columns else ("ex" if "ex" in columns else None)
+        ey_name = "entry_y" if "entry_y" in columns else ("ey" if "ey" in columns else None)
+        if ex_name is None or ey_name is None:
+            return {}
+        ix, iy = columns.index("x"), columns.index("y")
+        iex, iey = columns.index(ex_name), columns.index(ey_name)
+        mapped = {}
+        for row in recorded["rows"]:
+            door = (row[iex], row[iey])
+            if door != (0, 0):
+                mapped[(row[ix], row[iy])] = door
+        return mapped
+    if isinstance(recorded, dict):
+        return {
+            tuple(corner): tuple(door)
+            for corner, door in recorded.items()
+            if door is not None and tuple(door) != (0, 0)
+        }
+    return {}
+
+
+def hut_doors(corners, recorded=None):
+    """Where the huts with these corners open: the tile their woodcutters start from.
+
+    Prefers recorded `ex`/`ey` (or `entry_x`/`entry_y`) whenever present and non-`(0, 0)`—either
+    via the optional `recorded` mapping/building table or directly on each entry (dict with
+    `ex`/`ey` or `entry_x`/`entry_y`, or 4-tuple `(x, y, ex, ey)`)—falling back to
+    `(x + HUT_DOOR[0], y + HUT_DOOR[1])` when absent or `(0, 0)`."""
+    by_corner = _recorded_doors_map(recorded)
+    doors_out = []
+    for item in corners:
+        if isinstance(item, dict):
+            x, y = item["x"], item["y"]
+            ex = item.get("entry_x", item.get("ex"))
+            ey = item.get("entry_y", item.get("ey"))
+            if ex is not None and ey is not None and (ex, ey) != (0, 0):
+                doors_out.append((ex, ey))
+            else:
+                doors_out.append(by_corner.get((x, y), (x + HUT_DOOR[0], y + HUT_DOOR[1])))
+        elif len(item) >= 4:
+            x, y, ex, ey = item[0], item[1], item[2], item[3]
+            if ex is not None and ey is not None and (ex, ey) != (0, 0):
+                doors_out.append((ex, ey))
+            else:
+                doors_out.append(by_corner.get((x, y), (x + HUT_DOOR[0], y + HUT_DOOR[1])))
+        else:
+            x, y = item[0], item[1]
+            doors_out.append(by_corner.get((x, y), (x + HUT_DOOR[0], y + HUT_DOOR[1])))
+    return doors_out
 
 
 def for_huts(trees, home, granaries=(), reach=None):
-    """The trees a woodcutter's hut may go to: those hers_to_fell names, but for the ones within FARMLAND tiles of one of
-    her granaries - that ground is the farms'. Which of them is worth a hut forest.py reckons."""
+    """The trees a woodcutter's hut may go to: those `hers_to_fell` names, excluding trees within
+    `FARMLAND` tiles of any of her granaries so fertile farmland stays reserved for farms."""
     trees = [tree for tree in trees if all(distance(tree, store) > FARMLAND for store in granaries)]
     return hers_to_fell(trees, home, reach)
+
+
+def grove(trees, home, granaries=(), huts=(), reach=None, ordered=None, full=(), depot=None):
+    """The tree to build a woodcutter's hut at: the one nearest to `depot`, where the wood is carried to - her keep
+    without it -, that still has room for a hut - fewer than HUTS_PER_TREE huts of hers for every tree that stands at
+    it. Every hut she has ordered for a tree makes it count as CROWD tiles farther: her huts spread over the trees near
+    her stockpile (Daniel 25.12.2026: a good ten of them, well spread, at the near wood). `trees` are the trees a woodcutter fells (hands.trees),
+    `huts` where her huts stand. Trees within FARMLAND tiles of one of her granaries are left to the farms, and of the
+    rest she takes hers_to_fell. `ordered` maps a hut of hers to the tree she ordered it
+    for: the hut counts at that tree, wherever the game found the place for it - else a hut that came to stand
+    farther away was never counted, and the tree had room for ever (the second checker's P3: up to 64 huts for one
+    tree). `full` are trees no place is left at. None when no tree has room: then no hut is built."""
+    ordered = ordered or {}
+    if granaries:
+        trees = [
+            tree for tree in trees if all(distance(tree, store) > FARMLAND for store in granaries)
+        ]
+    else:
+        trees = list(trees)
+    within = hers_to_fell(trees, home, reach)
+    if not within:
+        return None
+    # Reject full trees FIRST before any density indexing or sorting.
+    full_set = set(full) if full else None
+    candidates = [tree for tree in within if tree not in full_set] if full_set else within
+    if not candidates:
+        return None
+
+    # Precompute ordered-tree assignment counts in O(H) instead of list.count() inside sort key.
+    assigned_counts = Counter(ordered.get(hut) for hut in huts)
+    origin = depot or home
+
+    def near(tree):
+        return (distance(tree, origin) + CROWD * assigned_counts.get(tree, 0), tree)
+
+    # Spatial grid index (cell size = AT_A_TREE) for O(1) local tree/cutter density queries.
+    cell = max(1, AT_A_TREE)
+    tree_grid = {}
+    for tx, ty in trees:
+        key = (tx // cell, ty // cell)
+        bucket = tree_grid.get(key)
+        if bucket is None:
+            tree_grid[key] = [(tx, ty)]
+        else:
+            bucket.append((tx, ty))
+
+    hut_grid = {}
+    for hut in huts:
+        hx, hy = ordered.get(hut, hut)
+        key = (hx // cell, hy // cell)
+        bucket = hut_grid.get(key)
+        if bucket is None:
+            hut_grid[key] = [(hx, hy)]
+        else:
+            bucket.append((hx, hy))
+
+    def _count_near(grid, x, y):
+        cx, cy = x // cell, y // cell
+        total = 0
+        for nx in (cx - 1, cx, cx + 1):
+            for ny in (cy - 1, cy, cy + 1):
+                pts = grid.get((nx, ny))
+                if not pts:
+                    continue
+                if nx == cx and ny == cy:
+                    total += len(pts)
+                else:
+                    for px, py in pts:
+                        if abs(px - x) <= AT_A_TREE and abs(py - y) <= AT_A_TREE:
+                            total += 1
+        return total
+
+    for tree in sorted(candidates, key=near):
+        tx, ty = tree
+        wood = _count_near(tree_grid, tx, ty)
+        cutters = _count_near(hut_grid, tx, ty)
+        if cutters < HUTS_PER_TREE * wood:
+            return tree
+    return None
 
 
 QUARTER_OFF = 16  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: how far from her keep, on
@@ -380,7 +566,9 @@ def quarter(home, pile):
     return tuple(round(home[axis] + QUARTER_OFF * away[axis] / far) for axis in (0, 1))
 
 
-WELL_REACH = 40  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: a part of her castle that lies
+WELL_REACH = (
+    _FACTS.THREAT_RADIUS
+)  # source: ai/facts.py THREAT_RADIUS - a part of her castle that lies
 # farther than this from each of her wells gets a well of its own. The same 40 tiles by which a fighter "stands at a
 # keep" (situation.py THREAT_RADIUS). How far a fire watch gets before a fire has gone on to the next building is
 # not measured

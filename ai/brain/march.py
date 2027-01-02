@@ -29,7 +29,9 @@ def comes_to(here, way, house, idle, ahead):
     # not from a corner, and only on the side that was chosen: around the corner his shooters may see him. On 29.12.2026 a man
     # three tiles short of the side that hid him was told to begin, the game led him to the other one, and there he lost 12,000
     # of his 15,000 health to six archers on the keep (DD-Berichte/SAI/belege/2026-12-29_partie-1718/waffenkammer_weg.txt)
-    across, down = (corner <= at < corner + house.side for at, corner in zip(near, house.corner, strict=True))
+    across, down = (
+        corner <= at < corner + house.side for at, corner in zip(near, house.corner, strict=True)
+    )
     same = (down and near[0] == way[0][0]) or (across and near[1] == way[0][1])
     return same and far < ahead and apart(near, way[0]) <= 1
 
@@ -71,7 +73,9 @@ class March:
             self.there = tick
         if len(there) >= TOGETHER * len(self.units):
             return True
-        return self.late(tick, waits, pace) or (self.there is not None and tick - self.there >= waits)
+        return self.late(tick, waits, pace) or (
+            self.there is not None and tick - self.there >= waits
+        )
 
     def late(self, tick, waits, pace):
         """Whether they should have come long ago: twice the time of the way, and then `waits` ticks more."""

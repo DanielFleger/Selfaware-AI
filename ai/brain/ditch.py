@@ -14,14 +14,25 @@ Who marks what and who digs where goes as at the ring around her castle (mason.p
 
 import importlib.util
 import os
+import sys
 
 
 def _beside(name):
-    """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    """A module that lies beside this file, loaded once and shared via sys.modules."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get(key) is module:
+            del sys.modules[key]
+        raise
     return module
 
 

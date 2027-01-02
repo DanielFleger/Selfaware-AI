@@ -1,0 +1,16 @@
+name: Selfaware-AI-Standard
+display-name: "Selfaware AI: Standard"
+version: 1.0.0
+author: DanielFleger
+type: plugin
+game: [SHC==1.41, SHCE==1.41]
+tags: [ai, content]
+family:
+  - name: selfaware-ai-tier
+dependencies:
+  Selfaware-AI-Core: "^1.0.0"
+  selfaware-engine: "^1.0.0"
+  framework: "^3.0.8"
+  frontend: ">=1.0.17 <2.0.0"
+meta:
+  version: 1.0.0

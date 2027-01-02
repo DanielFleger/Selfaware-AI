@@ -23,9 +23,12 @@ Her units (measured 24.12.2026 in vanilla, DD-Berichte/SAI/belege/2026-12-24_tea
 The functions that read the bridge's lines are plain text work and are tested without the game (tests/test_hands.py).
 """
 
+import inspect
 import re
 import threading
 import typing
+import weakref
+from dataclasses import dataclass
 
 # A computer place becomes hers by TWO writes: its human entry to 1 and its AI type to 0. The computer player the lobby
 # put there (currentAI) stays named. What each field does, measured in vanilla on 24.12.2026:
@@ -98,6 +101,112 @@ TAX, RATIONS = (
 WALL_ORDER = 25  # source: src/selfaware/macro/kornring.py (the game's ClickPlaceWall: x1, y1, x2, y2, mapper, tiles);
 # tried in vanilla 25.12.2026 (team probes 19 and 20): eight tiles of height 98 in one drag for 4 stone
 HIGH_WALL = 25  # source: VillageStudio/lib/gebaeude.json, the mapper of the stone wall
+STAIR_MAPPER = 27  # source: OpenSHC MappersEnum.hpp M_MAPPER_STAIR
+# OpenSHC GameCommandType / UnitStanceEnum / GateCommand constants
+STANCE_CMD = 70  # source: OpenSHC GameCommandType.hpp GCT_UNIT_STANCE
+STAND_GROUND, DEFENSIVE, AGGRESSIVE = (
+    0,
+    1,
+    2,
+)  # source: OpenSHC UnitStanceEnum.hpp USE_STAND_GROUND..USE_AGGRESSIVE
+GATE_CMD = 45  # source: OpenSHC GameCommandType.hpp GCT_OPEN_OR_CLOSE_GATE
+GATE_CLOSE, GATE_OPEN, GATE_AUTO = (
+    10,
+    11,
+    12,
+)  # source: OpenSHC GateCommand.hpp GC_CLOSE, GC_OPEN, GC_NONE
+DRAWBRIDGE_CMD = 37  # source: OpenSHC GameCommandType.hpp GCT_UNKNOWN_37
+DRAWBRIDGE_CLOSE, DRAWBRIDGE_OPEN = (
+    10,
+    11,
+)  # source: OpenSHC OpenOrCloseDrawbridge.cpp (10=close/raise, 11=open/lower)
+WORKSHOP_SWITCH_CMD = 33  # source: OpenSHC GameCommandType.hpp GCT_UNKNOWN_33
+SIEGE_TENT_CMD = 42  # source: OpenSHC GameCommandType.hpp GCT_SIEGE_TENT
+RALLY_EXTEND_CMD = 71  # source: OpenSHC GameCommandType.hpp GCT_UNIT_EXTEND_RALLY_POINT
+MAX_RALLY_POINTS = 10  # source: OpenSHC Tribe.hpp rallyPointArray[10][2]
+RELOAD_SIEGE_CMD = 86  # source: OpenSHC GameCommandType.hpp GCT_UNKNOWN_86
+RELOAD_SIEGE_STONE = 10  # source: OpenSHC TryAcquireAmmunitionOrPlanToBuyStone.cpp
+SEND_GOODS_CMD = 113  # source: OpenSHC GameCommandType.hpp GCT_SEND_PLAYER_TO_PLAYER_REQUEST
+P2P_SEND_GOODS = 2  # source: OpenSHC SendPlayerToPlayerRequestOrResponse.cpp (case 2: send goods)
+SNAP_FIELDS = (
+    "id",
+    "owner",
+    "type",
+    "dying",
+    "state",
+    "x",
+    "y",
+    "gx",
+    "gy",
+    "walks",
+    "sent_at",
+    "tribe",
+    "hp",
+)
+SNAP_EXTRA_FIELDS = ("strikes_at", "who")
+SNAP_EXTENDED_FIELDS = SNAP_FIELDS + SNAP_EXTRA_FIELDS
+# Minimum unit count to use batched SNAP once the bridge is verified SNAP-capable (or use_snap=True),
+# and auto-probe threshold for unverified bridges before latching SNAP support.
+SNAP_THRESHOLD = 1
+SNAP_PROBE_THRESHOLD = 5
+MAX_WAYPOINT_RETRIES = 6
+SNAP_LINE = re.compile(r"\bSNAP(?:\s+(.*))?$")
+DISPATCH_RESULT_LINE = re.compile(r"\bDISPATCH_RESULT\s+(.*)$")
+DISPATCH_TERMINAL_STATES = frozenset({"dispatched", "rejected", "superseded"})
+_LINE_SNAP_SUPPORTED = weakref.WeakKeyDictionary()
+
+
+def _is_wire_line(obj):
+    """True when `obj` is a `wire.Line` (or compatible transport carrying `_line_snap_key` or `ask`/`ride`)."""
+    if obj is None:
+        return False
+    if hasattr(obj, "_line_snap_key"):
+        return True
+    return callable(getattr(obj, "ask", None)) and callable(getattr(obj, "ride", None))
+
+
+def _shared_line(send, *, _max_depth=6):
+    """Return the underlying `wire.Line` instance for `send`, unwrapping explicit attributes
+    (`_wire_line`, `__self__`, `__wrapped__`, `func`, callable `.send`) and `__closure__` cells
+    up to depth 6 with cycle protection."""
+    if send is None:
+        return None
+    seen = set()
+    queue = [(send, 0)]
+    head = 0
+    while head < len(queue):
+        obj, depth = queue[head]
+        head += 1
+        if obj is None or isinstance(obj, (int, float, str, bytes, bool)):
+            continue
+        oid = id(obj)
+        if oid in seen:
+            continue
+        seen.add(oid)
+        if _is_wire_line(obj):
+            return obj
+        if depth >= _max_depth:
+            continue
+        next_depth = depth + 1
+        for attr in ("_wire_line", "__self__", "__wrapped__", "func", "send"):
+            target = getattr(obj, attr, None)
+            if target is not None and id(target) not in seen:
+                queue.append((target, next_depth))
+        closure = getattr(obj, "__closure__", None)
+        if closure:
+            for cell in closure:
+                try:
+                    val = cell.cell_contents
+                except ValueError:
+                    continue
+                if val is not None and id(val) not in seen:
+                    queue.append((val, next_depth))
+    return None
+
+
+START_GOLD_LINE = re.compile(
+    r"STARTGOLD mode=(\d+) balance=(\d+): human (\d+)->(\d+), computer (\d+)->(\d+)"
+)
 HOUSES_OF_A_RING, GATE_SIDE = (
     ("gate", "bridge"),
     5,
@@ -178,9 +287,11 @@ HANGS = (126, 127, 128, 129)
 # So many ticks the longest step of a man of hers takes: after them everybody who has been told to stop stands. source: measured
 # 26.12.2026 - an assassin 16, an Arab swordsman 31 to 32 for a tile
 LONGEST_STEP = 32
-# So many questions at most she asks whether they stand: while the match is held nobody ends his step. source: own choice SAI
-# 27.12.2026 - three times as many as a stop took at the slowest speed she plays at, one question a picture of the game
-QUESTIONS = 150
+# Hard dispatch-anchored tick ceiling for Hands.halt(): never wait past this many ticks from dispatch even if SENT_AT == AT_A_UNIT
+# never clears (Wave 7A: eliminates 150-poll / 245-tick halt stalls observed in 6h live audit).
+HALT_MAX_TICKS = LONGEST_STEP + 8
+# So many questions at most she asks whether they stand: bounded to HALT_MAX_TICKS even while the match is paused.
+QUESTIONS = HALT_MAX_TICKS
 MATCH_VIEW = 14  # source: ai/run.py MATCH_VIEW - the screen of a running match
 EVERY = 8  # source: measured 27.12.2026 (belege/2026-12-27_klicken) - ticks after which a man who is held up hears his order again
 # So near to his aim a man who runs to it hears the order to strike it. From that order on he walks, 16 ticks for a tile instead of
@@ -203,7 +314,12 @@ AIMS = {
     "ground": "boden",
     "wall": "mauerfeld",
 }
-BY_NUMBER = ("building", "tent", "man", "leave")  # the orders at something that has a number in one of the game's lists
+BY_NUMBER = (
+    "building",
+    "tent",
+    "man",
+    "leave",
+)  # the orders at something that has a number in one of the game's lists
 TO_A_TILE = ("walk", "run", "first")  # the orders that lead to a tile
 # The word that makes the bridge hand a walk to the game as the game's own move command, like a click. A bridge that does not know
 # it lets the unit walk as ever. source: logik.lua, "wieKlick"
@@ -264,6 +380,70 @@ class Told(typing.NamedTuple):
     answer: str
     spot: tuple | None = None
     place: int = 0
+
+
+@dataclass(frozen=True)
+class DispatchOutcome:
+    """Correlated per-command dispatch outcome reported by `logik.lua` after actual execution.
+
+    `ok` is True ONLY when `status == "dispatched"` and `commands > 0` (at least one engine
+    command was actually emitted). `bool(outcome)` returns `outcome.ok`.
+    """
+
+    ok: bool
+    status: str
+    reason: str
+    ref: str = ""
+    art: int = 0
+    target: int = 0
+    uid: int = 0
+    tile: int = -1
+    spot: tuple[int, int] | None = None
+    adjusted: bool = False
+    tribe: int = 0
+    commands: int = 0
+    tick: int = 0
+
+    def __bool__(self) -> bool:
+        return self.ok
+
+
+def parse_dispatch_results(lines) -> list[DispatchOutcome]:
+    """Parse structured `DISPATCH_RESULT key=value ...` lines emitted by `logik.lua`."""
+    results: list[DispatchOutcome] = []
+    for line in lines:
+        m = DISPATCH_RESULT_LINE.search(line)
+        if not m:
+            continue
+        fields = {}
+        for token in m.group(1).strip().split():
+            if "=" in token:
+                key, value = token.split("=", 1)
+                fields[key] = value
+        status = fields.get("status", "unknown")
+        reason = fields.get("reason", "unknown")
+        commands = int(fields.get("commands", 0))
+        x = int(fields.get("x", -1))
+        y = int(fields.get("y", -1))
+        spot = (x, y) if (x >= 0 and y >= 0) else None
+        results.append(
+            DispatchOutcome(
+                ok=(status == "dispatched" and commands > 0),
+                status=status,
+                reason=reason,
+                ref=fields.get("ref", ""),
+                art=int(fields.get("art", 0)),
+                target=int(fields.get("target", 0)),
+                uid=int(fields.get("uid", 0)),
+                tile=int(fields.get("tile", -1)),
+                spot=spot,
+                adjusted=(fields.get("adjusted", "false").lower() == "true"),
+                tribe=int(fields.get("tribe", 0)),
+                commands=commands,
+                tick=int(fields.get("tick", 0)),
+            )
+        )
+    return results
 
 
 def in_parts(units):
@@ -395,6 +575,47 @@ def read_back(lines):
     }
 
 
+def parse_unit_snap(lines, *, extended=False):
+    """Parse batched `SNAP id,owner,type,dying,state,x,y,gx,gy,walks,sent_at,tribe,hp[,strikes_at[,who]];...`
+    bridge output into `{unit_id: {field: int}}`.
+
+    Backwards-compatible with both legacy 13-field and extended 14/15-field `SNAP` lines.
+    By default (`extended=False`) returns the canonical 13 `SNAP_FIELDS` keys; pass
+    `extended=True` to also include trailing `strikes_at` / `who` fields whenever emitted.
+    Foreign units arrive fairness-masked (`gx=gy=sent_at=tribe=strikes_at=who=-1`)."""
+    base_len = len(SNAP_FIELDS)
+    max_len = len(SNAP_EXTENDED_FIELDS)
+    found = {}
+    for line in lines:
+        m = SNAP_LINE.search(line)
+        if not m:
+            continue
+        body = (m.group(1) or "").strip()
+        if not body:
+            continue
+        for item in body.split(";"):
+            item = item.strip()
+            if not item:
+                continue
+            parts = item.split(",")
+            if len(parts) < base_len:
+                continue
+            values = [int(part) for part in parts[:max_len]]
+            fields = SNAP_EXTENDED_FIELDS[: len(values)] if extended else SNAP_FIELDS
+            row = dict(zip(fields, values[: len(fields)], strict=True))
+            found[row["id"]] = row
+    return found
+
+
+def parse_start_gold(lines):
+    """Parse `STARTGOLD mode=... balance=...: human old->new, computer old->new` -> `(human, computer)` or None."""
+    for line in lines:
+        m = START_GOLD_LINE.search(line)
+        if m:
+            return int(m.group(4)), int(m.group(6))
+    return None
+
+
 def short(read, address, offset=0):
     """The number in the two bytes there."""
     return int.from_bytes(read[address][offset : offset + 2], "little")
@@ -493,13 +714,7 @@ def trees(text):
     were fellable (counted 24.12.2026 in the list of team probe 7). A woodcutter takes a tree only in state 2, below
     the last stage of its growth and with wood left - read in the game's code on 04.10.2026 (findTree 0x004F3B90,
     docs/research/Spielwissen.md)."""
-    found = []
-    for x, y, state, stage, wood, kind in tree_rows(
-        text, ("x", "y", "zustand", "stufe", "rest", "art")
-    ):
-        if kind != ORCHARD_KIND and state == FELLABLE_STATE and stage < GROWN_OUT and wood > 0:
-            found.append((x, y))
-    return found
+    return list(logs(text))
 
 
 def logs(text):
@@ -582,12 +797,48 @@ def count(view, slot, building_type):
 class Hands:
     """Commands for one place. `send` takes a list of bridge commands and returns the bridge's lines."""
 
-    def __init__(self, send, slot):
+    def __init__(self, send, slot, *, use_snap=None):
         self.send = send
         self.slot = slot
+        self.use_snap = use_snap
+        self._snap_supported = None
+        self._dispatch_seq = 0
+        self.last_dispatch: DispatchOutcome | None = None
         self.tick = None  # the tick at which the game took her last order, as far as the bridge named one (stamped)
         self.stopped = None  # (the men she stopped before their last orders, how many ticks that took), None when nobody
         self.logs = {}  # tree -> the logs left in it, from the last list of all trees (tree_list)
+
+    def _note_snap_supported(self, supported):
+        self._snap_supported = supported
+        if supported is not None:
+            line = _shared_line(self.send)
+            if line is not None:
+                try:
+                    _LINE_SNAP_SUPPORTED[line] = supported
+                except TypeError:
+                    pass
+
+    def _should_use_snap(self, unit_count):
+        if unit_count <= 0 or self.use_snap is False or self._snap_supported is False:
+            return False
+        if self.use_snap is True:
+            return unit_count >= SNAP_THRESHOLD
+        known = self._snap_supported
+        line = _shared_line(self.send)
+        if known is None and line is not None:
+            try:
+                known = _LINE_SNAP_SUPPORTED.get(line)
+            except TypeError:
+                known = None
+        if known is True:
+            return unit_count >= SNAP_THRESHOLD
+        if known is False:
+            return False
+        # Auto-probe unverified live `wire.Line` transports at >= SNAP_PROBE_THRESHOLD without
+        # surprising standalone legacy mock bridges that only recognize `hands.COMMANDS`.
+        if line is not None:
+            return unit_count >= SNAP_PROBE_THRESHOLD
+        return False
 
     def ask(self, command, word):
         """Send one command and return the answer; NoAnswer when no line of the answer holds `word`."""
@@ -765,7 +1016,7 @@ class Hands:
                     "x": place[0],
                     "y": place[1],
                     "groesse": building["b"],
-                    "richtung": 0,
+                    "richtung": int(building.get("richtung", 0)),
                 },
             }
             for building, place in sites
@@ -811,6 +1062,443 @@ class Hands:
             "spielbefehl": {"nr": PRODUCE, "werte": [building, ware, uid]},
         }
         return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
+
+    def stance(self, target, stance_value):
+        """Set unit combat stance via `GCT_UNIT_STANCE = 70` (logik.lua `cmd.stance`).
+        `target`: either an int tribe ID or an iterable of unit IDs belonging to this seat.
+        `stance_value`: `STAND_GROUND (0)`, `DEFENSIVE (1)`, `AGGRESSIVE (2)` or name string."""
+        payload = {"stance": stance_value}
+        if isinstance(target, int) and not isinstance(target, bool):
+            payload["tribe"] = target
+        else:
+            payload["einheiten"] = [int(nr) for nr in target]
+        order = {"player": self.slot, "stance": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "STANCE"))
+
+    def gate_open_close(self, building, state, uid=None):
+        """Open, close, or set auto on an own gatehouse via `GCT_OPEN_OR_CLOSE_GATE = 45` (logik.lua `cmd.gate`).
+        `state`: `GATE_CLOSE (10)`, `GATE_OPEN (11)`, `GATE_AUTO (12)`, bool (`True`=open), or string."""
+        payload = {"nr": int(building), "zustand": state}
+        if uid is not None:
+            payload["uid"] = int(uid)
+        order = {"player": self.slot, "gate": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "GATE"))
+
+    def drawbridge(self, building, state, uid=None):
+        """Raise or lower an own drawbridge via `GCT_UNKNOWN_37 = 37` (logik.lua `cmd.drawbridge`).
+        `state`: `DRAWBRIDGE_CLOSE (10)`, `DRAWBRIDGE_OPEN (11)`, bool (`True`=open), or string."""
+        payload = {"nr": int(building), "zustand": state}
+        if uid is not None:
+            payload["uid"] = int(uid)
+        order = {"player": self.slot, "drawbridge": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "DRAWBRIDGE"))
+
+    def reload_siege(self, target, by_tribe=False):
+        """Reload boulders (+20 ammo for 10 stone) on a Catapult/Trebuchet via `GCT_UNKNOWN_86 = 86`
+        (OpenSHC `MenuItemActionHandler_General_ToolbarButtonPressed.cpp:348-373`,
+        `CommandSelectionReplenishAmmo.cpp`). `by_tribe=False`: single unit (`Param1=0`);
+        `by_tribe=True`: tribe (`Param1=1`)."""
+        payload = {"tribe": int(target)} if by_tribe else {"unit": int(target)}
+        order = {"player": self.slot, "reloadSiege": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "RELOADSIEGE"))
+
+    def workshop_switch(self, building, ware, uid=None):
+        """Switch an own weapon workshop's produced weapon via `GCT_UNKNOWN_33 = 33`
+        (OpenSHC `ClickSetBuildingProductionType.cpp`, `SetBuildingProductionType.cpp`)."""
+        payload = {"nr": int(building), "ware": ware}
+        if uid is not None:
+            payload["uid"] = int(uid)
+        order = {"player": self.slot, "workshopSwitch": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "WORKSHOPSWITCH"))
+
+    def siege_tent(self, unit_type, tile, height=None, tower=None):
+        """Construct a Tower Ballista / Mangonel / siege engine via `GCT_SIEGE_TENT = 42`
+        (OpenSHC `ClickPlaceSiegeTent.cpp:28-134`: `microX, microY, height, unitType`)."""
+        payload = {"typ": unit_type, "x": int(tile[0]), "y": int(tile[1])}
+        if height is not None:
+            payload["height"] = int(height)
+        if tower is not None:
+            payload["tower"] = int(tower)
+        order = {"player": self.slot, "siegeTent": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "SIEGETENT"))
+
+    def rally_extend(self, target, waypoints, start_step=1, after_move=False):
+        """Extend native rally waypoints via `GCT_UNIT_EXTEND_RALLY_POINT = 71`
+        (OpenSHC `extendRallyPoint.cpp:13-22`, `Tribe.hpp:76` max 10 waypoints)."""
+        if (
+            isinstance(waypoints, (tuple, list))
+            and len(waypoints) == 2
+            and isinstance(waypoints[0], (int, float))
+        ):
+            pts = [(int(waypoints[0]), int(waypoints[1]))]
+        else:
+            pts = [(int(p[0]), int(p[1])) for p in waypoints]
+        step = max(0, min(MAX_RALLY_POINTS - 1, int(start_step)))
+        pts = pts[: MAX_RALLY_POINTS - step]
+        if not pts:
+            return False
+        payload = {"waypoints": [list(p) for p in pts], "start_step": step}
+        if isinstance(target, int) and not isinstance(target, bool):
+            payload["tribe"] = int(target)
+        else:
+            payload["einheiten"] = [int(nr) for nr in target]
+        if after_move:
+            payload["nachBewegung"] = True
+        order = {"player": self.slot, "rallyExtend": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "RALLYEXTEND"))
+
+    def weave_march(self, target, weave_plan, tribe=None, move_mode="first"):
+        """Execute a `WeavePlan` cleanly: dispatch `initial_move` (slot 0) FIRST as a normal move,
+        then append `rally_extensions` (slots `rally_start_step..9`) via `rally_extend`.
+
+        Honors `occupied_rally_slots`: when `initial_move` is None (appending to an existing
+        tribe's rally queue), sends only `rally_extensions` starting at `rally_start_step` so all
+        planned waypoints up to `MAX_RALLY_POINTS (10)` execute without dropping the 10th point.
+        When `initial_move` is dispatched, passes unit-derived `target` with `after_move=True` so
+        the bridge defers command 71 until command 17 creates and assigns the new tribe.
+        """
+        if weave_plan is None or not getattr(weave_plan, "waypoints", ()):
+            return False
+        initial_move = getattr(weave_plan, "initial_move", None)
+        extensions = tuple(getattr(weave_plan, "rally_extensions", ()))
+        start_step = int(getattr(weave_plan, "rally_start_step", 1))
+        if initial_move is not None:
+            if isinstance(target, int) and not isinstance(target, bool):
+                return False
+            units = [int(nr) for nr in target]
+            if not units:
+                return False
+            [told] = self.order([(units, move_mode, tuple(initial_move))])
+            if told.answer != "queued":
+                return False
+        if not extensions:
+            return initial_move is not None
+        rally_target = (
+            target if initial_move is not None else (tribe if tribe is not None else target)
+        )
+        return self.rally_extend(
+            rally_target,
+            extensions,
+            start_step=start_step,
+            after_move=initial_move is not None,
+        )
+
+    def send_goods(self, receiver, ware, amount, allies=None):
+        """Send goods/gold to a verified ally via `GCT_SEND_PLAYER_TO_PLAYER_REQUEST = 113`
+        (`Param0=2`, OpenSHC `SendPlayerToPlayerRequestOrResponse.cpp`). Enforces `FAIRNESS.md` F3:
+        refuses self, non-positive amounts, and any receiver not in `allies` (when provided) —
+        the bridge additionally enforces team-equality in game memory."""
+        target = int(receiver)
+        qty = int(amount)
+        if target == self.slot or qty <= 0:
+            return False
+        if allies is not None and target not in allies:
+            return False
+        payload = {"to": target, "ware": ware, "amount": qty}
+        order = {"player": self.slot, "sendGoods": payload}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "SENDGOODS"))
+
+    def stairs(self, start, end, tiles):
+        """Drag perpendicular inward stairs (`M_MAPPER_STAIR = 27`) via `GCT_PLACE_WALL = 25`
+        (OpenSHC `validateWallBuildPath.cpp:82-95`, `placeWalls.cpp:63-140`)."""
+        values = [int(start[0]), int(start[1]), int(end[0]), int(end[1]), STAIR_MAPPER, int(tiles)]
+        order = {"player": self.slot, "spielbefehl": {"nr": WALL_ORDER, "werte": values}}
+        return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
+
+    def start_gold(self, human, computer=None, mode="normal", balance="noAdvantage"):
+        """Set starting gold table entry via `cmd.startGold` (zero-restart 0k/2k/3k/10k switching).
+        Returns `(human_gold, computer_gold)` read back by the bridge."""
+        payload = {
+            "human": int(human),
+            "computer": int(human if computer is None else computer),
+            "mode": mode,
+            "balance": balance,
+        }
+        lines = self.ask({"startGold": payload}, "STARTGOLD")
+        parsed = parse_start_gold(lines)
+        if parsed is None:
+            raise NoAnswer("STARTGOLD")
+        return parsed
+
+    def _next_dispatch_ref(self) -> str:
+        self._dispatch_seq += 1
+        return f"s{self.slot}-{self._dispatch_seq}"
+
+    def dispatch_status(self, ref) -> DispatchOutcome | None:
+        """Query `logik.lua` (`cmd.dispatchStatus`) for the actual dispatch outcome of `ref`."""
+        ref_str = str(ref)
+        lines = self.send([{"player": self.slot, "dispatchStatus": {"ref": ref_str}}])
+        self.stamped(lines)
+        matched = [row for row in parse_dispatch_results(lines) if row.ref == ref_str]
+        return matched[-1] if matched else None
+
+    def await_dispatch(self, ref, *, initial_lines=(), max_polls=24) -> DispatchOutcome:
+        """Correlate delayed `angriffSchlange` execution for `ref` until a terminal outcome arrives.
+
+        NEVER reports `ok=True` when Lua rejected the command or emitted zero engine commands.
+        """
+        ref_str = str(ref)
+        for row in reversed(parse_dispatch_results(initial_lines)):
+            if row.ref == ref_str and row.status in DISPATCH_TERMINAL_STATES:
+                self.last_dispatch = row
+                return row
+        last_seen: DispatchOutcome | None = None
+        for _ in range(max(1, int(max_polls))):
+            row = self.dispatch_status(ref_str)
+            if row is None:
+                outcome = DispatchOutcome(
+                    ok=False,
+                    status="rejected",
+                    reason="uncorrelated_dispatch",
+                    ref=ref_str,
+                    commands=0,
+                )
+                self.last_dispatch = outcome
+                return outcome
+            last_seen = row
+            if row.status in DISPATCH_TERMINAL_STATES:
+                self.last_dispatch = row
+                return row
+            if row.status == "unknown":
+                outcome = DispatchOutcome(
+                    ok=False,
+                    status="rejected",
+                    reason=row.reason or "not_found",
+                    ref=ref_str,
+                    commands=0,
+                    tick=row.tick,
+                )
+                self.last_dispatch = outcome
+                return outcome
+        outcome = DispatchOutcome(
+            ok=False,
+            status="timeout",
+            reason="dispatch_timeout",
+            ref=ref_str,
+            commands=0,
+            tick=last_seen.tick if last_seen is not None else 0,
+        )
+        self.last_dispatch = outcome
+        return outcome
+
+    def _dispatch_correlated(self, payload, *, correlate=True, max_polls=24) -> DispatchOutcome:
+        ref = str(payload.get("ref") or self._next_dispatch_ref())
+        order_body = dict(payload)
+        order_body["ref"] = ref
+        order = {"player": self.slot, "angriff": order_body}
+        lines = self.send([order])
+        text = self.stamped(lines)
+        parsed = [row for row in parse_dispatch_results(lines) if row.ref == ref]
+        if not parsed and "ANGRIFF" not in text:
+            raise NoAnswer("ANGRIFF")
+        for row in reversed(parsed):
+            if row.status in DISPATCH_TERMINAL_STATES:
+                self.last_dispatch = row
+                return row
+        if "abgelehnt" in text:
+            outcome = DispatchOutcome(
+                ok=False,
+                status="rejected",
+                reason="bridge_rejected",
+                ref=ref,
+                commands=0,
+                tick=self.tick or 0,
+            )
+            self.last_dispatch = outcome
+            return outcome
+        if correlate:
+            return self.await_dispatch(ref, initial_lines=lines, max_polls=max_polls)
+        outcome = DispatchOutcome(
+            ok=False,
+            status="queued",
+            reason="pending_dispatch",
+            ref=ref,
+            commands=0,
+            tick=self.tick or 0,
+        )
+        self.last_dispatch = outcome
+        return outcome
+
+    def attack_wall(
+        self,
+        units,
+        tile=None,
+        owner=None,
+        *,
+        exact=True,
+        radius=0,
+        tile_index=None,
+        stance=None,
+        correlate=True,
+        max_polls=24,
+    ) -> DispatchOutcome:
+        """Order units/siege to attack an enemy wall tile (`UIT_ATTACK_WALL = 23`).
+
+        When `exact=True` (default), targets the exact `(x, y)` / `tile_index` without silent
+        redirection and correlates actual `logik.lua` dispatch outcome (`ok` is True ONLY when
+        Lua actually emitted engine commands). Preserves 32-bit terrain indices (`> 65,535`).
+        """
+        unit_ids = [int(nr) for nr in units]
+        if not unit_ids:
+            outcome = DispatchOutcome(
+                ok=False, status="rejected", reason="no_valid_units", art=23, commands=0
+            )
+            self.last_dispatch = outcome
+            return outcome
+        if tile is None and tile_index is None:
+            outcome = DispatchOutcome(
+                ok=False, status="rejected", reason="missing_wall", art=23, commands=0
+            )
+            self.last_dispatch = outcome
+            return outcome
+        wall_spec: dict[str, typing.Any] = {
+            "exact": bool(exact),
+            "radius": 0 if exact else max(0, int(radius)),
+        }
+        if tile is not None:
+            wall_spec["x"] = int(tile[0])
+            wall_spec["y"] = int(tile[1])
+        if tile_index is not None:
+            wall_spec["tile"] = int(tile_index)
+        if owner is not None:
+            wall_spec["owner"] = int(owner)
+        payload: dict[str, typing.Any] = {"einheiten": unit_ids, "mauer": wall_spec}
+        if stance is not None:
+            payload["haltung"] = stance
+        return self._dispatch_correlated(payload, correlate=correlate, max_polls=max_polls)
+
+    def attack_building(
+        self,
+        units,
+        building_id,
+        *,
+        target_uid=None,
+        target_kind=None,
+        stance=None,
+        correlate=True,
+        max_polls=24,
+    ) -> DispatchOutcome:
+        """Order units/siege to attack a building (`UIT_ATTACK_BUILDING = 9`) with optional
+        dispatch-time UID/kind verification and correlated outcome reporting."""
+        unit_ids = [int(nr) for nr in units]
+        if not unit_ids:
+            outcome = DispatchOutcome(
+                ok=False, status="rejected", reason="no_valid_units", art=9, commands=0
+            )
+            self.last_dispatch = outcome
+            return outcome
+        payload: dict[str, typing.Any] = {
+            "einheiten": unit_ids,
+            "gebaeude": int(building_id),
+        }
+        if target_uid is not None:
+            payload["ziel_uid"] = int(target_uid)
+        if target_kind is not None:
+            payload["ziel_art"] = int(target_kind)
+        if stance is not None:
+            payload["haltung"] = stance
+        return self._dispatch_correlated(payload, correlate=correlate, max_polls=max_polls)
+
+    def construct_siege(
+        self,
+        units,
+        building_id,
+        *,
+        target_uid=None,
+        target_kind=None,
+        correlate=None,
+        max_polls=24,
+    ):
+        """Order engineers to construct an own siege tent (`UIT_CONSTRUCT_SIEGE_EQUIPMENT = 15`)
+        via `cmd.angriff` with `zelt` (OpenSHC `placeSiegeTentAtAttackAngle.cpp:46-48`).
+
+        When `target_uid`, `target_kind`, or `correlate` is supplied, forwards UID/kind verification
+        and returns a correlated `DispatchOutcome` (never reporting `ok=True` when Lua emitted zero
+        engine commands). Legacy 2-argument calls keep backwards-compatible payload & `bool` return.
+        """
+        unit_ids = [int(nr) for nr in units]
+        verified = target_uid is not None or target_kind is not None or correlate is not None
+        if not unit_ids:
+            if not verified:
+                return False
+            outcome = DispatchOutcome(
+                ok=False, status="rejected", reason="no_valid_units", art=15, commands=0
+            )
+            self.last_dispatch = outcome
+            return outcome
+        payload: dict[str, typing.Any] = {"einheiten": unit_ids, "zelt": int(building_id)}
+        if not verified:
+            order = {"player": self.slot, "angriff": payload}
+            lines = self.ask(order, "ANGRIFF")
+            text = self.stamped(lines)
+            parsed = parse_dispatch_results(lines)
+            if parsed:
+                self.last_dispatch = parsed[-1]
+                return bool(parsed[-1].ok)
+            return ("eingereiht" in text or "angenommen" in text) and "abgelehnt" not in text
+        if target_uid is not None:
+            payload["ziel_uid"] = int(target_uid)
+        if target_kind is not None:
+            payload["ziel_art"] = int(target_kind)
+        do_correlate = True if correlate is None else bool(correlate)
+        return self._dispatch_correlated(payload, correlate=do_correlate, max_polls=max_polls)
+
+    def man_siege(
+        self,
+        units,
+        engine_unit_id,
+        *,
+        target_uid=None,
+        target_kind=None,
+        correlate=None,
+        max_polls=24,
+    ):
+        """Order engineers to man an own siege engine (`UIT_MAN_SIEGE_EQUIPMENT = 16`)
+        via `cmd.angriff` with `besetzen` (OpenSHC `UpdateBallista.cpp:197`, `UpdateCatapult.cpp:214`).
+
+        When `target_uid`, `target_kind`, or `correlate` is supplied, forwards UID/kind verification
+        and returns a correlated `DispatchOutcome` (never reporting `ok=True` when Lua emitted zero
+        engine commands). Legacy 2-argument calls keep backwards-compatible payload & `bool` return.
+        """
+        unit_ids = [int(nr) for nr in units]
+        verified = target_uid is not None or target_kind is not None or correlate is not None
+        if not unit_ids:
+            if not verified:
+                return False
+            outcome = DispatchOutcome(
+                ok=False, status="rejected", reason="no_valid_units", art=16, commands=0
+            )
+            self.last_dispatch = outcome
+            return outcome
+        payload: dict[str, typing.Any] = {
+            "einheiten": unit_ids,
+            "besetzen": int(engine_unit_id),
+        }
+        if not verified:
+            order = {"player": self.slot, "angriff": payload}
+            lines = self.ask(order, "ANGRIFF")
+            text = self.stamped(lines)
+            parsed = parse_dispatch_results(lines)
+            if parsed:
+                self.last_dispatch = parsed[-1]
+                return bool(parsed[-1].ok)
+            return ("eingereiht" in text or "angenommen" in text) and "abgelehnt" not in text
+        if target_uid is not None:
+            payload["ziel_uid"] = int(target_uid)
+        if target_kind is not None:
+            payload["ziel_art"] = int(target_kind)
+        do_correlate = True if correlate is None else bool(correlate)
+        return self._dispatch_correlated(payload, correlate=do_correlate, max_polls=max_polls)
+
+    def unit_snap(self, units, *, extended=False):
+        """Fetch compact batched state for `units` in ONE bridge round-trip (`cmd.snap`),
+        fairness-filtered by the bridge (never exposing foreign destinations or hidden assassins)."""
+        unit_ids = [int(nr) for nr in units]
+        if not unit_ids:
+            return {}
+        lines = self.ask({"player": self.slot, "snap": unit_ids}, "SNAP")
+        self._note_snap_supported(True)
+        return parse_unit_snap(lines, extended=extended)
 
     def buy(self, ware, lots=1):
         """Buy lots (of five pieces each) of a ware at her market, one command each in one go, like so many clicks. How
@@ -886,7 +1574,11 @@ class Hands:
                 [
                     {
                         "player": self.slot,
-                        "wegtest": {"nr": walks[i][0][0], "punkte": [list(t) for t in tiles[i]]},
+                        "wegtest": {
+                            "nr": walks[i][0][0],
+                            "punkte": [list(t) for t in tiles[i]],
+                            "erster": True,
+                        },
                     }
                     for i in left
                 ]
@@ -912,6 +1604,45 @@ class Hands:
         found = {nr: {field: short(read, at[nr, field]) for field in fields} for nr in units}
         return int.from_bytes(read[GAME_TICK], "little"), found
 
+    def _look_via_snap(self, units, *, with_tick=False):
+        """Read `(SENT_AT, WALKS, STATE, WHO, DYING)` for `units` via one `SNAP` (plus `GAME_TICK`
+        PEEK when `with_tick=True`). Returns `(tick, found)` on success, `None` when an unverified
+        bridge does not answer `SNAP` (triggering transparent PEEK fallback), or raises `NoAnswer`."""
+        unit_ids = [int(nr) for nr in units]
+        cmds = ([{"peek": GAME_TICK, "worte": 1}] if with_tick else []) + [
+            {"player": self.slot, "snap": unit_ids}
+        ]
+        lines = self.send(cmds)
+        if any(UNSTAMPED in line for line in lines):
+            raise NotStamped(" ".join(lines))
+        tick = 0
+        if with_tick:
+            read = read_back(lines)
+            if GAME_TICK not in read:
+                raise NoAnswer("PEEK")
+            tick = int.from_bytes(read[GAME_TICK], "little")
+        snap_lines = [line for line in lines if SNAP_LINE.search(line)]
+        if not snap_lines:
+            if self._snap_supported is None:
+                return None
+            raise NoAnswer("SNAP")
+        self._note_snap_supported(True)
+        parsed = parse_unit_snap(snap_lines, extended=True)
+        found = {}
+        for nr in unit_ids:
+            row = parsed.get(nr)
+            if row is not None and row["owner"] == self.slot:
+                found[nr] = {
+                    SENT_AT: row["sent_at"],
+                    WALKS: row["walks"],
+                    STATE: row["state"],
+                    WHO: row.get("who", 1),
+                    DYING: row["dying"],
+                }
+            else:
+                found[nr] = {SENT_AT: 0, WALKS: 0, STATE: 0, WHO: 0, DYING: 0}
+        return tick, found
+
     def in_the_middle(self, orders):
         """Whom of these an order finds in the middle of something, so that he has to stop first (order): who is to walk and has a unit of
         an enemy as his target, and who is to storm and walks. Not whoever hangs on a wall, for he hears nothing, nor a recruit who
@@ -920,7 +1651,17 @@ class Hands:
         self.at_blows = set()
         if not asked:
             return []
-        _, found = self.look(sorted(asked), (SENT_AT, WALKS, STATE))
+        ordered = sorted(asked)
+        found = None
+        tried_snap = self._should_use_snap(len(ordered))
+        if tried_snap:
+            snapped = self._look_via_snap(ordered, with_tick=False)
+            if snapped is not None:
+                _, found = snapped
+        if found is None:
+            _, found = self.look(ordered, (SENT_AT, WALKS, STATE))
+            if tried_snap and self._snap_supported is None:
+                self._note_snap_supported(False)
         self.at_blows = {nr for nr, his in found.items() if his[STATE] == FIGHTS}
         return [
             nr
@@ -949,28 +1690,64 @@ class Hands:
             numbers += [number] * len(parts)
         return numbers, commands
 
-    def halt(self, units):
+    def halt(self, units, *, dispatch_tick=None):
         """These stop, and she waits until each of them stands: the game ends the step he is in first. That takes about as many ticks as
         he needs for a tile. The order is the bridge's "angriff" with "halt" (the game's UIT_STOP, 0x00527C80): they are a group
-        of their own from then on, without a target. How many ticks that took."""
-        order = {"player": self.slot, "angriff": {"einheiten": list(units), "halt": True}}
-        if not QUEUED.search(self.stamped(self.send([order]))):
+        of their own from then on, without a target. How many ticks that took.
+        The deadline is anchored at actual dispatch (`begun`) and bounded by `HALT_MAX_TICKS` / `QUESTIONS`
+        even if a unit stays stuck with `SENT_AT == AT_A_UNIT`."""
+        unit_list = list(units)
+        order = {"player": self.slot, "angriff": {"einheiten": unit_list, "halt": True}}
+        reply_lines = self.send([order])
+        text = self.stamped(reply_lines)
+        if not QUEUED.search(text):
             raise NoAnswer("ANGRIFF")
-        begun = stopped = (
-            None  # the tick of the first look, and the one at which all of them had heard it
-        )
+        # Anchor deadline at actual dispatch tick:
+        # 1. Explicit `dispatch_tick` kwarg (always authoritative)
+        # 2. `GAME_TICK` PEEK if returned alongside the dispatch reply
+        # 3. `NAMED_TICK` from the bridge's `ANGRIFF eingereiht Tick <T>:` dispatch reply
+        #    (guarding against legacy test stubs hardcoding dummy `Tick 9` while GAME_TICK starts at 1000)
+        begun = None
+        reply_tick = None
+        if dispatch_tick is not None:
+            begun = int(dispatch_tick)
+        else:
+            dispatch_read = read_back(reply_lines)
+            if GAME_TICK in dispatch_read:
+                begun = int.from_bytes(dispatch_read[GAME_TICK], "little")
+            else:
+                named = NAMED_TICK.findall(text)
+                if named:
+                    reply_tick = int(named[-1])
+        stopped = None  # the tick at which all of them had heard it
+        tick = 0
         for _ in range(QUESTIONS):
-            tick, found = self.look(units, (SENT_AT, WALKS, STATE, WHO, DYING))
-            begun = tick if begun is None else begun
+            looked = None
+            tried_snap = self._should_use_snap(len(unit_list))
+            if tried_snap:
+                looked = self._look_via_snap(unit_list, with_tick=True)
+            if looked is None:
+                tick, found = self.look(unit_list, (SENT_AT, WALKS, STATE, WHO, DYING))
+                if tried_snap and self._snap_supported is None:
+                    self._note_snap_supported(False)
+            else:
+                tick, found = looked
+            if begun is None:
+                if reply_tick is not None and not (reply_tick < 50 and tick - reply_tick >= 500):
+                    begun = reply_tick
+                else:
+                    begun = tick
+            if tick < begun or tick - begun >= HALT_MAX_TICKS:
+                break
             there = [his for his in found.values() if his[WHO] and not his[DYING]]
             if any(his[SENT_AT] == AT_A_UNIT for his in there):
                 continue
             stopped = tick if stopped is None else stopped
             # who is at blows with somebody goes on with it
             walks = any(his[WALKS] and his[STATE] not in (FIGHTS, *HANGS) for his in there)
-            if not walks or tick - stopped >= LONGEST_STEP:
+            if not walks or tick < stopped or tick - stopped >= LONGEST_STEP:
                 break
-        self.stopped = list(units), tick - begun
+        self.stopped = unit_list, max(0, tick - begun) if begun is not None else 0
 
     def order(self, orders):
         """Her orders for units, all in one list: [(units, what, aim)] - what is "walk" or "run" to a tile, attack a "unit", "storm" - go at
@@ -1093,17 +1870,25 @@ class Hands:
         self.logs = logs(text)
         return trees(text)
 
+    def tree_logs(self, read_file):
+        """[((x, y), rest), ...] of every fellable tree with remaining logs from one baeume.txt read."""
+        self.ask({"rohstoffkarte": {"x0": 0, "y0": 0, "x1": 0, "y1": 0}}, "ROHSTOFFKARTE")
+        text = read_file("baeume.txt")
+        self.logs = logs(text)
+        return list(self.logs.items())
+
 
 class Goal(typing.NamedTuple):
     """Whom or what a man of hers has been sent at: `what` - "unit" or "building" -, its number, and `past` - whether he leaves
     an enemy who still stands for it. Without that he goes on only when the one he fights has fallen. `to`: the tile where it is,
     for a man who runs there and has not heard yet that he is to strike (RALLIES): he hears it AT_HIM tiles before it, or as
-    soon as somebody holds him up."""
+    soon as somebody holds him up. `own_lord`: True when her own lord is allowed to attack an enemy lord (OWN_LORD)."""
 
     what: str
     number: int
     past: bool
     to: tuple | None = None
+    own_lord: bool = False
 
 
 class Levy(typing.NamedTuple):
@@ -1132,6 +1917,77 @@ class Raised(typing.NamedTuple):
     missing: int
 
 
+class _DispatchGuard:
+    """Atomic enter/exit transport guard bound to a single `Press` epoch.
+
+    - `wire.Line` invokes `enter()` inside `Line.free` immediately before dispatch and ALWAYS
+      invokes `exit()` in a `finally:` block right after `_sent()` completes (both solo `ride()`
+      and `ask()` piggyback drain), preserving strict lock ordering `Line.free -> Press._state`
+      with NO locks held during transport `send()`.
+    - Also callable (`__call__`) as a pure read-only check for legacy custom `send(..., guard=...)`
+      wrappers that invoke `guard()` directly without the enter/exit protocol.
+    """
+
+    def __init__(self, press, epoch):
+        self._press = press
+        self._epoch = epoch
+        self._entered_tid = None
+
+    def __call__(self):
+        with self._press._state:
+            return self._press.epoch == self._epoch and not self._press.unstamped
+
+    def enter(self):
+        tid = threading.get_ident()
+        with self._press._state:
+            if self._press.epoch != self._epoch or self._press.unstamped:
+                return False
+            self._press._in_flight += 1
+            key = (self._epoch, tid)
+            self._press._in_flight_by_epoch_tid[key] = (
+                self._press._in_flight_by_epoch_tid.get(key, 0) + 1
+            )
+            self._entered_tid = tid
+            return True
+
+    def exit(self):
+        tid = self._entered_tid
+        if tid is None:
+            return
+        self._entered_tid = None
+        with self._press._state:
+            self._press._in_flight = max(0, self._press._in_flight - 1)
+            key = (self._epoch, tid)
+            left = self._press._in_flight_by_epoch_tid.get(key, 0) - 1
+            if left > 0:
+                self._press._in_flight_by_epoch_tid[key] = left
+            else:
+                self._press._in_flight_by_epoch_tid.pop(key, None)
+            self._press._drained.notify_all()
+
+
+class _SnapRead:
+    """Per-seat parsed `SNAP` unit rows keyed by `place -> {unit_id: row}`."""
+
+    __slots__ = ("by_place",)
+
+    def __init__(self, by_place):
+        self.by_place = by_place
+
+
+class _SnapCache:
+    """Per-(epoch, tick) owner-filtered SNAP cache reused across same-tick Press passes."""
+
+    __slots__ = ("epoch", "tick", "by_place", "requested", "has_strikes")
+
+    def __init__(self, epoch, tick, by_place, requested, has_strikes):
+        self.epoch = epoch
+        self.tick = tick
+        self.by_place = by_place
+        self.requested = requested
+        self.has_strikes = has_strikes
+
+
 class Press:
     """Her quick hand: it keeps her men going while her brain thinks, and raises whoever comes to her fire meanwhile (raise_men).
 
@@ -1145,8 +2001,17 @@ class Press:
     every few ticks; it decides nothing else. It runs beside the brain in a thread of its own (work); `send` must let one
     question through at a time."""
 
-    def __init__(self, send):
+    def __init__(self, send, *, use_snap=None):
         self.send = send
+        self.use_snap = (
+            use_snap  # None: auto when len(men) >= SNAP_THRESHOLD; True: always; False: PEEK only
+        )
+        self._snap_supported = (
+            None  # None: unknown, True: verified, False: legacy bridge without SNAP
+        )
+        self._snap_has_strikes = (
+            None  # None: unknown, True: >=14-field SNAP, False: legacy 13-field SNAP
+        )
         self.out = {}  # place -> {number of a man: Goal}; her brain puts a whole new table there at every look
         self.held = {}  # number -> (place, Goal): who was held up at the last look
         self.heard = {}  # number -> the tick at which he last heard his order again
@@ -1156,12 +2021,22 @@ class Press:
         self.again = {}  # place -> {number: how often he has heard his order again since her brain asked last}
         self.unstamped = self.trouble = None  # what ended it, what went wrong: her brain says it
         # place -> {number: tile}: who is to walk to a tile or to wait on it; her brain puts a new table there at every look
-        self.stays, self.sending = {}, threading.Lock()
+        # Lock ordering when both are needed: ALWAYS `self.sending` THEN `self._state` (`self._state` is NEVER held across `self.send()`).
+        self.stays, self.sending, self._state = {}, threading.Lock(), threading.Lock()
         self.kept = None  # the tick at which it last looked whether they are there
         # place -> {number: the tiles on which he turns on his way out of fire}; her brain puts a new table there at every look
         self.weaves = {}
         self.turned = {}  # number -> (these tiles, how many of them he has been sent to)
-        self.anew = set()  # whom her brain has sent somewhere since then: he goes on at the turn nearest to him
+        self._waypoint_retries = {}  # number -> (target_tile, anchor_here, attempts)
+        self.stuck_weaves = {}  # place -> set of unit IDs dropped after MAX_WAYPOINT_RETRIES
+        self._stuck_weave_sigs: dict[
+            int, tuple[tuple[int, int], ...]
+        ] = {}  # number -> dropped weave tile tuple suppressed against identical refreshes
+        self._snap_cache = None  # _SnapCache for current (epoch, tick)
+        self._prefetch_snap = None  # (epoch, tick, {place: set(unit_ids)}) from work()
+        self.anew = (
+            set()
+        )  # whom her brain has sent somewhere since then: he goes on at the turn nearest to him
         self.wove = None  # the tick at which it last looked how far they are
         self.astray = {}  # number -> (the tile he stands on instead, for how many looks)
         self.kinds = {}  # number -> what kind of unit he was when it first looked whether he is there
@@ -1178,29 +2053,211 @@ class Press:
             None,
             threading.Lock(),
         )  # the tick of the last count; for raised and total
+        self.epoch = 0  # monotonic match/load epoch; incremented on reset_epoch() or tick rewind
+        self._drained = threading.Condition(self._state)
+        self._in_flight = 0
+        self._in_flight_by_epoch_tid = {}  # (epoch, tid) -> active in-flight transport dispatches
+        self._view_sig = None  # (seed, map) last observed by work()
+        self._view_tick = None  # last match tick observed by work() or published by brain
+        self._view_kept = None  # cumulative seats_kept counter last observed by work()
 
-    def send_out(self, place, goals):
+    def _in_flight_other_threads(self, before_epoch=None):
+        """Active in-flight dispatches owned by other threads (optionally restricted to epochs
+        strictly before `before_epoch`). Caller must hold `self._state`."""
+        me = threading.get_ident()
+        total = 0
+        for (ep, tid), cnt in self._in_flight_by_epoch_tid.items():
+            if tid == me:
+                continue
+            if before_epoch is not None and ep >= before_epoch:
+                continue
+            total += cnt
+        return total
+
+    @staticmethod
+    def _can_guard(send):
+        if getattr(send, "_supports_guard", False):
+            return True
+        try:
+            params = inspect.signature(send).parameters
+        except (TypeError, ValueError):
+            return False
+        return "guard" in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+
+    def _send_guarded(self, commands, epoch):
+        """Send `commands` only while `self.epoch == epoch` and not `self.unstamped`.
+
+        When `self.send` accepts `guard=` (such as `wire.Line.ride`), passes an enter/exit
+        `_DispatchGuard` so epoch validation and in-flight registration happen atomically inside
+        the transport lock right before dispatch and `exit()` runs in `finally:` right after
+        `_sent()` completes. Immediately records `self.unstamped` and raises `NotStamped` if ANY
+        transport response (including PEEK) contains `UNSTAMPED`. Returns `None` if cancelled."""
+        guard = _DispatchGuard(self, epoch)
+        if self._can_guard(self.send):
+            lines = self.send(commands, guard=guard)
+        else:
+            if not guard.enter():
+                return None
+            try:
+                lines = self.send(commands)
+            finally:
+                guard.exit()
+        if lines is None:
+            return None
+        if any(UNSTAMPED in line for line in lines):
+            message = " ".join(lines)
+            with self._state:
+                self.unstamped = message
+            raise NotStamped(message)
+        return lines
+
+    def _reset_epoch_locked(self):
+        """Drop all pending match-scoped orders/state under `self._state` and bump `self.epoch`."""
+        self.epoch += 1
+        self.out.clear()
+        self.held.clear()
+        self.stays.clear()
+        self.weaves.clear()
+        self.turned.clear()
+        self._waypoint_retries.clear()
+        self.stuck_weaves.clear()
+        self._stuck_weave_sigs.clear()
+        self._snap_cache = None
+        self._prefetch_snap = None
+        self.anew.clear()
+        self.astray.clear()
+        self.kinds.clear()
+        self.levies.clear()
+        self.calls.clear()
+        self.heard.clear()
+        self.at_work.clear()
+        self.blows.clear()
+        self.again.clear()
+        with self.books:
+            self.raised.clear()
+            self.total.clear()
+            self.in_vain.clear()
+        self.looked = self.counted = self.kept = self.wove = None
+        self.somebody.clear()
+
+    def reset_epoch(self):
+        """Atomically fence and discard all pending quick-hand work when a match or save changes.
+        Waits until every in-flight prior-epoch transport dispatch on other threads completes before
+        returning, guaranteeing ZERO stale-epoch commands hit transport after `reset_epoch()`."""
+        with self.sending:
+            with self._state:
+                self._reset_epoch_locked()
+                self._view_sig = None
+                self._view_tick = None
+                self._view_kept = None
+                target_epoch = self.epoch
+        with self._state:
+            while self._in_flight_other_threads(before_epoch=target_epoch) > 0:
+                self._drained.wait()
+
+    def _sync_view(self, view):
+        """Detect match/save-load boundaries in `work()` before emitting any quick-hand command.
+        Returns False when stale pre-boundary work was discarded on this view."""
+        if view is None or view.get("view") != MATCH_VIEW:
+            return False
+        sig = (view.get("seed"), view.get("map"))
+        tick = view.get("tick")
+        kept = view.get("seats_kept", 0)
+        with self._state:
+            changed = (
+                (self._view_sig is not None and sig != self._view_sig)
+                or (self._view_kept is not None and kept != self._view_kept)
+                or (self._view_tick is not None and tick is not None and tick < self._view_tick)
+            )
+            target_epoch = None
+            if changed:
+                self._reset_epoch_locked()
+                target_epoch = self.epoch
+            self._view_sig = sig
+            self._view_tick = tick
+            self._view_kept = kept
+            if target_epoch is not None:
+                while self._in_flight_other_threads(before_epoch=target_epoch) > 0:
+                    self._drained.wait()
+        return not changed
+
+    def send_out(self, place, goals, epoch=None, tick=None):
         """Her brain tells who of this place is out for what, at every look anew."""
-        self.out[place] = goals
-        self._wake()
+        with self._state:
+            if epoch is not None and epoch != self.epoch:
+                return False
+            if tick is not None and (self._view_tick is None or tick > self._view_tick):
+                self._view_tick = tick
+            self.out[place] = dict(goals)
+            self._wake_locked()
+            return True
 
-    def enlist(self, place, levy):
+    def enlist(self, place, levy, epoch=None, tick=None):
         """Her brain tells whom to raise for this place from now on, at every look anew; None: nobody."""
-        self.levies[place] = levy
-        self._wake()
+        with self._state:
+            if epoch is not None and epoch != self.epoch:
+                return False
+            if tick is not None and (self._view_tick is None or tick > self._view_tick):
+                self._view_tick = tick
+            self.levies[place] = levy
+            self._wake_locked()
+            return True
 
-    def stay(self, place, tiles):
+    def stay(self, place, tiles, epoch=None, tick=None):
         """Her brain tells who of this place is to walk to a tile or to wait on it, {number: tile}, at every look anew: they stay
         together."""
         with self.sending:
-            self.stays[place] = dict(tiles)
-        self._wake()
+            with self._state:
+                if epoch is not None and epoch != self.epoch:
+                    return False
+                if tick is not None and (self._view_tick is None or tick > self._view_tick):
+                    self._view_tick = tick
+                self.stays[place] = dict(tiles)
+                self._wake_locked()
+                return True
 
-    def weave(self, place, turns):
+    def weave(self, place, turns, epoch=None, tick=None):
         """Her brain tells who of this place leaves under fire and on which tiles he turns, {number: tiles}, at every look anew."""
         with self.sending:
-            self.weaves[place] = {nr: tuple(map(tuple, tiles)) for nr, tiles in turns.items()}
-        self._wake()
+            with self._state:
+                if epoch is not None and epoch != self.epoch:
+                    return False
+                if tick is not None and (self._view_tick is None or tick > self._view_tick):
+                    self._view_tick = tick
+                prev_weaves = self.weaves.get(place, {})
+                raw_weaves = {nr: tuple(map(tuple, tiles)) for nr, tiles in turns.items()}
+                stuck = self.stuck_weaves.get(place)
+                for nr in prev_weaves:
+                    if nr not in raw_weaves:
+                        self._waypoint_retries.pop(nr, None)
+                if stuck is not None:
+                    for nr in list(stuck):
+                        if nr not in raw_weaves:
+                            stuck.discard(nr)
+                            self._stuck_weave_sigs.pop(nr, None)
+                new_weaves = {}
+                for nr, tiles in raw_weaves.items():
+                    stuck_sig = self._stuck_weave_sigs.get(nr)
+                    if stuck_sig is not None:
+                        if tiles == stuck_sig:
+                            # Identical weave republished after MAX_WAYPOINT_RETRIES drop:
+                            # keep suppressed instead of restarting waypoint retries!
+                            self.stuck_weaves.setdefault(place, set()).add(nr)
+                            continue
+                        self._stuck_weave_sigs.pop(nr, None)
+                        if stuck is not None:
+                            stuck.discard(nr)
+                        self._waypoint_retries.pop(nr, None)
+                    elif prev_weaves.get(nr) != tiles:
+                        self._waypoint_retries.pop(nr, None)
+                        if stuck is not None:
+                            stuck.discard(nr)
+                    new_weaves[nr] = tiles
+                self.weaves[place] = new_weaves
+                self._wake_locked()
+                return True
 
     def let_be(self, place, units):
         """Before her brain gives these of a place other orders: once this has returned, no order of this hand reaches them after those.
@@ -1209,20 +2266,35 @@ class Press:
         last look, he heard behind that call that he was to go at the lord. In 40 of 40 calls back played with a stand-in for the
         game somebody did (repro1_attack_after_walk.py in belege/2026-12-27_klicken/pruefer14)."""
         with self.sending:
-            self.stays[place] = {}
-            turns = self.weaves.get(place, {})
-            self.weaves[place] = {nr: tiles for nr, tiles in turns.items() if nr not in units}
-            self.anew.update(nr for nr in units if nr in turns)
-            goals = self.out.get(place, {})
-            self.out[place] = {nr: goal for nr, goal in goals.items() if nr not in units}
-        self._wake()
+            with self._state:
+                self.stays[place] = {}
+                turns = self.weaves.get(place, {})
+                self.weaves[place] = {nr: tiles for nr, tiles in turns.items() if nr not in units}
+                self.anew.update(nr for nr in units if nr in turns)
+                stuck = self.stuck_weaves.get(place)
+                for nr in units:
+                    self._waypoint_retries.pop(nr, None)
+                    self._stuck_weave_sigs.pop(nr, None)
+                    if stuck is not None:
+                        stuck.discard(nr)
+                goals = self.out.get(place, {})
+                self.out[place] = {nr: goal for nr, goal in goals.items() if nr not in units}
+                self._wake_locked()
 
-    def _wake(self):
-        """Its loop sleeps while nobody is out, nobody waits anywhere and nobody is to be raised."""
-        if any(any(those.values()) for those in (self.out, self.levies, self.stays, self.weaves)):
+    def _wake_locked(self):
+        """Its loop sleeps while nobody is out, nobody waits anywhere and nobody is to be raised. Caller holds `self._state`."""
+        if (
+            any(any(those.values()) for those in (self.out, self.levies, self.stays, self.weaves))
+            or self.calls
+        ):
             self.somebody.set()
         else:
             self.somebody.clear()
+
+    def _wake(self):
+        """Its loop sleeps while nobody is out, nobody waits anywhere and nobody is to be raised."""
+        with self._state:
+            self._wake_locked()
 
     def recruits(self, place):
         """([Raised] since it was asked last, how many it has raised there in all): for her brain's books, before it gives the next
@@ -1232,7 +2304,14 @@ class Press:
 
     def told(self, place):
         """{number: how often he has heard his order again} since it was asked last, for the record of the match."""
-        return self.again.pop(place, {})
+        with self._state:
+            return dict(self.again.pop(place, {}))
+
+    def pop_trouble(self):
+        """Return and clear the last trouble recorded by work(), thread-safely."""
+        with self._state:
+            trouble, self.trouble = self.trouble, None
+            return trouble
 
     def struck(self, place):
         """{the number of whom her men of this place strike: for how many ticks, all of them together} since it was asked last. Her brain
@@ -1256,70 +2335,345 @@ class Press:
         with self.sending:  # nobody whom her brain is just giving another order (let_be)
             told = self._again(tick)
         if told:
-            self._held_up(tick, *told)
+            men, since, read, epoch = told
+            self._held_up(tick, men, since, read, epoch=epoch)
+
+    def _note_snap_supported(self, supported):
+        self._snap_supported = supported
+        if supported is not None:
+            line = _shared_line(self.send)
+            if line is not None:
+                try:
+                    _LINE_SNAP_SUPPORTED[line] = supported
+                except TypeError:
+                    pass
+
+    def _should_use_snap(self, unit_count, *, need_strikes=False):
+        if unit_count <= 0 or self.use_snap is False or self._snap_supported is False:
+            return False
+        if need_strikes and self._snap_has_strikes is False:
+            return False
+        if self.use_snap is True:
+            return unit_count >= SNAP_THRESHOLD
+        known = self._snap_supported
+        if known is None:
+            line = _shared_line(self.send)
+            if line is not None:
+                try:
+                    known = _LINE_SNAP_SUPPORTED.get(line)
+                except TypeError:
+                    known = None
+        if known is True:
+            return unit_count >= SNAP_THRESHOLD
+        if known is False:
+            return False
+        return unit_count >= SNAP_PROBE_THRESHOLD
+
+    def _merge_prefetch(self, grouped, epoch, tick):
+        """Merge same-(epoch, tick) per-seat prefetch unit IDs into `grouped` (never mixing seats)."""
+        pf = self._prefetch_snap
+        if tick is None or pf is None or pf[0] != epoch or pf[1] != tick:
+            return grouped
+        merged = {place: set(ids) for place, ids in grouped}
+        for place, extra_ids in pf[2].items():
+            if extra_ids:
+                merged.setdefault(place, set()).update(extra_ids)
+        return [(place, sorted(ids)) for place, ids in sorted(merged.items())]
+
+    def _cache_missing(self, grouped, epoch, tick, *, need_strikes=False):
+        """Return `(cached_read_or_None, missing_grouped)` against the per-(epoch, tick) SNAP cache."""
+        if tick is None:
+            return None, grouped
+        cache = self._snap_cache
+        if (
+            cache is None
+            or cache.epoch != epoch
+            or cache.tick != tick
+            or (need_strikes and not cache.has_strikes)
+        ):
+            return None, grouped
+        missing = []
+        for place, ids in grouped:
+            seen = cache.requested.get(place)
+            if not seen:
+                missing.append((place, ids))
+            else:
+                miss = [nr for nr in ids if nr not in seen]
+                if miss:
+                    missing.append((place, miss))
+        if not missing:
+            return _SnapRead({p: dict(rows) for p, rows in cache.by_place.items()}), []
+        return None, missing
+
+    def _store_snap_cache(self, epoch, tick, grouped, snap_by_place, *, has_strikes):
+        """Merge newly fetched per-seat SNAP rows into `_snap_cache` if `epoch` is still current."""
+        with self._state:
+            if self.epoch != epoch:
+                return None
+            if tick is None:
+                return _SnapRead(snap_by_place)
+            cache = self._snap_cache
+            if (
+                cache is None
+                or cache.epoch != epoch
+                or cache.tick != tick
+                or (has_strikes and not cache.has_strikes)
+            ):
+                by_place = {place: dict(rows) for place, rows in snap_by_place.items()}
+                requested = {place: set(ids) for place, ids in grouped}
+                cache = _SnapCache(epoch, tick, by_place, requested, has_strikes)
+                self._snap_cache = cache
+            else:
+                for place, ids in grouped:
+                    cache.requested.setdefault(place, set()).update(ids)
+                    cache.by_place.setdefault(place, {}).update(snap_by_place.get(place, {}))
+                if not has_strikes:
+                    cache.has_strikes = False
+            return _SnapRead({p: dict(rows) for p, rows in cache.by_place.items()})
+
+    @staticmethod
+    def _group_by_place(men):
+        """Group `{unit_id: (place, ...)}` into sorted `[(place, [sorted_unit_ids])]` (never mixing seats)."""
+        by_place = {}
+        for nr, info in men.items():
+            by_place.setdefault(info[0], []).append(nr)
+        return [(place, sorted(ids)) for place, ids in sorted(by_place.items())]
+
+    @staticmethod
+    def _snap_commands(grouped):
+        return [{"player": place, "snap": ids} for place, ids in grouped]
+
+    @staticmethod
+    def _again_peek_cmds(men):
+        peek_go = []
+        for nr, (_place, goal) in men.items():
+            at = UNITS + nr * UNIT_SIZE
+            peek_go.append({"peek": at + WHO, "worte": 3})
+            peek_go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, STRIKES_AT)]
+            if goal.to is not None:
+                peek_go.append({"peek": at + PLACE, "worte": 1})
+        return peek_go
+
+    @staticmethod
+    def _tile_peek_cmds(men):
+        go = []
+        for nr in men:
+            at = UNITS + nr * UNIT_SIZE
+            go += [{"peek": at + WHO, "worte": 3}, {"peek": at + TILE, "worte": 2}]
+            go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, WALKS)]
+        return go
+
+    def _parse_snap_response(self, lines, grouped, *, need_strikes=False):
+        snap_lines = [line for line in lines if SNAP_LINE.search(line)]
+        if len(snap_lines) == len(grouped):
+            snap_by_place = {
+                place: parse_unit_snap([line], extended=True)
+                for (place, _ids), line in zip(grouped, snap_lines, strict=True)
+            }
+            own_rows = [
+                row
+                for place, rows in snap_by_place.items()
+                for row in rows.values()
+                if row["owner"] == place
+            ]
+            has_strikes = False
+            if own_rows:
+                if any("strikes_at" not in row for row in own_rows):
+                    self._note_snap_supported(True)
+                    self._snap_has_strikes = False
+                    if need_strikes:
+                        return "fallback_peek", snap_by_place, False
+                else:
+                    self._snap_has_strikes = True
+                    has_strikes = True
+            elif self._snap_has_strikes is True:
+                has_strikes = True
+            self._note_snap_supported(True)
+            return "ok", snap_by_place, has_strikes
+        if len(snap_lines) == 0 and self._snap_supported is None:
+            return "fallback_peek", None, False
+        raise NoAnswer("SNAP")
+
+    def _read_unit_tiles(self, men, epoch, tick=None):
+        """Fetch `(WHO, OWNER, KIND, DYING, STATE, WALKS, x, y, gx, gy)` for `men` via batched
+        per-seat `SNAP` (reusing same-`(epoch, tick)` `_snap_cache` when available) or legacy `PEEK`.
+        Returns `_SnapRead`, `PEEK` dict, or None if cancelled."""
+        grouped = self._merge_prefetch(self._group_by_place(men), epoch, tick)
+        total_units = sum(len(ids) for _, ids in grouped)
+        if self._should_use_snap(total_units):
+            cached, missing = self._cache_missing(grouped, epoch, tick, need_strikes=False)
+            if cached is not None:
+                return cached
+            raw_lines = self._send_guarded(self._snap_commands(missing), epoch)
+            if raw_lines is None:
+                return None
+            status, snap_by_place, has_strikes = self._parse_snap_response(raw_lines, missing)
+            if status == "ok":
+                return self._store_snap_cache(
+                    epoch, tick, missing, snap_by_place, has_strikes=has_strikes
+                )
+            peek_go = self._tile_peek_cmds(men)
+            peek_lines = self._send_guarded(peek_go, epoch)
+            if peek_lines is None:
+                return None
+            read = read_back(peek_lines)
+            if any(one["peek"] not in read for one in peek_go):
+                raise NoAnswer("PEEK")
+            if self._snap_supported is None:
+                self._note_snap_supported(False)
+            return read
+        go = self._tile_peek_cmds(men)
+        raw_lines = self._send_guarded(go, epoch)
+        if raw_lines is None:
+            return None
+        read = read_back(raw_lines)
+        if any(one["peek"] not in read for one in go):
+            raise NoAnswer("PEEK")
+        return read
 
     def _again(self, tick):
         """(who is out, the ticks since the last look, what the game shows of them) after that one question; None when nobody is out."""
-        since = 0 if self.looked is None else tick - self.looked
+        rewound = self.looked is not None and tick < self.looked
+        since = 0 if self.looked is None or rewound else tick - self.looked
         self.looked = tick
-        men = {
-            nr: (place, goal)
-            for place, goals in list(self.out.items())
-            for nr, goal in goals.items()
-        }
-        groups = {}
-        for nr, goal in self.held.items():
-            if men.get(nr) == goal:  # he may have fallen or have been sent elsewhere since
-                groups.setdefault(goal, []).append(nr)
+        with self._state:
+            epoch = self.epoch
+            if rewound:
+                # Tick rewound (new match or earlier save loaded): NEVER emit stale queued attacks (incl. OWN_LORD)
+                # before live ownership/state is re-verified!
+                self.held.clear()
+                self.heard.clear()
+                self.at_work.clear()
+                self._snap_cache = None
+            men = {
+                nr: (place, goal) for place, goals in self.out.items() for nr, goal in goals.items()
+            }
+            groups = {}
+            for nr, goal in self.held.items():
+                if men.get(nr) == goal:  # he may have fallen or have been sent elsewhere since
+                    groups.setdefault(goal, []).append(nr)
+            self.held = {}
         self.heard = {nr: at for nr, at in self.heard.items() if nr in men}
-        self.held, go = {}, []
+        go = []
         for (place, goal), units in groups.items():
             for part in in_parts(units) if goal.what == "unit" else [units]:
                 order = {"einheiten": part, AIMS[goal.what]: goal.number}
+                if goal.own_lord:
+                    order[OWN_LORD] = True
                 go.append({"player": place, "angriff": order})
-        for nr, (_place, goal) in men.items():
-            at = UNITS + nr * UNIT_SIZE
-            go.append({"peek": at + WHO, "worte": 3})
-            go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, STRIKES_AT)]
-            if goal.to is not None:
-                go.append({"peek": at + PLACE, "worte": 1})
-        if not go:
+        if not men and not go:
             return None
-        lines = self.send(go)
+        base_grouped = self._group_by_place(men)
+        snap_grouped = self._merge_prefetch(base_grouped, epoch, tick) if men else ()
+        snap_count = sum(len(ids) for _, ids in snap_grouped)
+        use_snap = self._should_use_snap(snap_count, need_strikes=True)
+        cached_snap = None
+        missing_snap = ()
+        if use_snap:
+            cached_snap, missing_snap = self._cache_missing(
+                snap_grouped, epoch, tick, need_strikes=True
+            )
+            if missing_snap:
+                go += self._snap_commands(missing_snap)
+        else:
+            go += self._again_peek_cmds(men)
+        if not go:
+            if cached_snap is not None:
+                return men, since, cached_snap, epoch
+            return None
+        lines = self._send_guarded(go, epoch)
+        if lines is None:
+            return None
         if any(UNSTAMPED in line for line in lines):
             raise NotStamped(" ".join(lines))
-        for (place, _goal), units in groups.items():
-            count = self.again.setdefault(place, {})
-            for nr in units:
-                self.heard[nr], count[nr] = tick, count.get(nr, 0) + 1
-        return men, since, read_back(lines)
+        with self._state:
+            if self.epoch != epoch:
+                return None
+            for (place, _goal), units in groups.items():
+                count = self.again.setdefault(place, {})
+                for nr in units:
+                    self.heard[nr], count[nr] = tick, count.get(nr, 0) + 1
+        if not use_snap:
+            return men, since, read_back(lines), epoch
+        if cached_snap is not None:
+            return men, since, cached_snap, epoch
+        status, snap_by_place, has_strikes = self._parse_snap_response(
+            lines, missing_snap, need_strikes=True
+        )
+        if status == "ok":
+            merged_read = self._store_snap_cache(
+                epoch, tick, missing_snap, snap_by_place, has_strikes=has_strikes
+            )
+            if merged_read is None:
+                return None
+            return men, since, merged_read, epoch
+        if snap_by_place is not None:
+            # 13-field SNAP still valid for keep_together/lead_out at this tick (no strikes_at).
+            self._store_snap_cache(epoch, tick, missing_snap, snap_by_place, has_strikes=False)
+        # Fallback to PEEK without re-sending already-queued `angriff` orders
+        peek_go = self._again_peek_cmds(men)
+        peek_lines = self._send_guarded(peek_go, epoch)
+        if peek_lines is None:
+            return None
+        with self._state:
+            if self.epoch != epoch:
+                return None
+        read = read_back(peek_lines)
+        if self._snap_supported is None and all(one["peek"] in read for one in peek_go):
+            self._note_snap_supported(False)
+        return men, since, read, epoch
 
-    def _held_up(self, tick, men, since, read):
+    def _held_up(self, tick, men, since, read, epoch=None):
         """Who of these is held up now, and who strikes the one he was sent at."""
-        before, self.at_work = self.at_work, {}
+        with self._state:
+            if epoch is not None and self.epoch != epoch:
+                return
+            heard = dict(self.heard)
+        at_work_now, held_now = {}, {}
+        is_snap = isinstance(read, _SnapRead)
         for nr, (place, goal) in men.items():
-            at = UNITS + nr * UNIT_SIZE
-            fields = (WHO, DYING, STATE, STRIKES_AT) + ((PLACE,) if goal.to is not None else ())
-            if any(at + field not in read for field in fields):
-                raise NoAnswer("PEEK")
-            hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
-            if not hers or short(read, at + DYING):
-                continue
-            state, foe = short(read, at + STATE), short(read, at + STRIKES_AT)
-            if goal.to is not None and nr not in self.heard:
-                here = [short(read, at + PLACE, byte) // EIGHTHS for byte in (0, 2)]
+            if is_snap:
+                row = read.by_place.get(place, {}).get(nr)
+                if row is None:
+                    continue
+                hers = row.get("who", 1) > 0 and row["owner"] == place
+                if not hers or row["dying"]:
+                    continue
+                state, foe = row["state"], row["strikes_at"]
+                here = (row["x"], row["y"]) if goal.to is not None else None
+            else:
+                at = UNITS + nr * UNIT_SIZE
+                fields = (WHO, DYING, STATE, STRIKES_AT) + ((PLACE,) if goal.to is not None else ())
+                if any(at + field not in read for field in fields):
+                    raise NoAnswer("PEEK")
+                hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
+                if not hers or short(read, at + DYING):
+                    continue
+                state, foe = short(read, at + STATE), short(read, at + STRIKES_AT)
+                here = (
+                    [short(read, at + PLACE, byte) // EIGHTHS for byte in (0, 2)]
+                    if goal.to is not None
+                    else None
+                )
+            if goal.to is not None and nr not in heard:
                 if state != RALLIES or distance(here, goal.to) <= AT_HIM:
-                    self.held[nr] = place, goal
+                    held_now[nr] = place, goal
                 continue
             if state != FIGHTS:
                 continue
             at_work = goal.what == "unit" and foe == goal.number
             if at_work:
-                self.at_work[nr] = place, foe
-            if at_work or (foe and not goal.past) or tick - self.heard.get(nr, -EVERY) < EVERY:
+                at_work_now[nr] = place, foe
+            if at_work or (foe and not goal.past) or tick - heard.get(nr, -EVERY) < EVERY:
                 continue
-            self.held[nr] = place, goal
-        self._count_blows(before, since)
+            held_now[nr] = place, goal
+        with self._state:
+            if epoch is not None and self.epoch != epoch:
+                return
+            before, self.at_work = self.at_work, at_work_now
+            if held_now:
+                self.held.update(held_now)
+            self._count_blows(before, since)
 
     def keep_together(self, tick):
         """Whoever stands on another tile than the one he is to share with others hears the order to walk there again.
@@ -1335,72 +2689,128 @@ class Press:
         step an order leads him one tile beside it (Hands.order). Who is to go there already may wait for those before him to
         set off, and hears it only when he has not moved since the last look. Who does not get there hears it less and less often."""
         self.kept, before, self.astray = tick, self.astray, {}
-        men = {
-            nr: (place, tuple(tile))
-            for place, tiles in list(self.stays.items())
-            for nr, tile in tiles.items()
-        }
+        with self._state:
+            epoch = self.epoch
+            men = {
+                nr: (place, tuple(tile))
+                for place, tiles in self.stays.items()
+                for nr, tile in tiles.items()
+            }
         self.kinds = {nr: kind for nr, kind in self.kinds.items() if nr in men}
         if not men:
             return
-        go = []
-        for nr in men:
-            at = UNITS + nr * UNIT_SIZE
-            go += [{"peek": at + WHO, "worte": 3}, {"peek": at + TILE, "worte": 2}]
-            go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, WALKS)]
-        read, back = read_back(self.send(go)), {}
-        if any(one["peek"] not in read for one in go):
-            raise NoAnswer("PEEK")
+        read = self._read_unit_tiles(men, epoch, tick)
+        if read is None:
+            return
+        is_snap = isinstance(read, _SnapRead)
+        back = {}
         for nr, (place, tile) in men.items():
-            at = UNITS + nr * UNIT_SIZE
-            hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
-            if not hers or short(read, at + DYING) or short(read, at + WALKS):
-                continue
-            kind = short(read, at + WHO, KIND - WHO)
+            if is_snap:
+                row = read.by_place.get(place, {}).get(nr)
+                if row is None:
+                    continue
+                hers = row.get("who", 1) > 0 and row["owner"] == place
+                if not hers or row["dying"] or row["walks"]:
+                    continue
+                kind = row["type"]
+                here, goes = (row["x"], row["y"]), (row["gx"], row["gy"])
+                state = row["state"]
+            else:
+                at = UNITS + nr * UNIT_SIZE
+                hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
+                if not hers or short(read, at + DYING) or short(read, at + WALKS):
+                    continue
+                kind = short(read, at + WHO, KIND - WHO)
+                x, y, *gxy = (short(read, at + TILE, byte) for byte in (0, 2, 4, 6))
+                here, goes = (x, y), tuple(gxy)
+                state = short(read, at + STATE)
             if self.kinds.setdefault(nr, kind) != kind:
                 continue  # that one has fallen, and his number has gone to another one of hers
-            x, y, *goes = (short(read, at + TILE, byte) for byte in (0, 2, 4, 6))
-            here = x, y
-            if here == tile or short(read, at + STATE) not in FREE:
+            if here == tile or state not in FREE:
                 continue
             stood, looks = before.get(nr, (None, 0))
             looks = looks + 1 if stood == here else 1
             self.astray[nr] = here, looks
             # at the first of these looks, the second, the fourth, the eighth
-            if looks & (looks - 1) == 0 and (looks > 1 or tuple(goes) != tile):
+            if looks & (looks - 1) == 0 and (looks > 1 or goes != tile):
                 back.setdefault((place, tile), []).append(nr)
         with self.sending:  # nobody whom her brain is just giving another order
-            go = []
-            for (place, tile), units in back.items():
-                still = [nr for nr in units if tuple(self.stays.get(place, {}).get(nr, ())) == tile]
-                if still:
-                    order = {"einheiten": still, "lauf": list(tile)}
-                    go.append({"player": place, "angriff": order})
-            lines = self.send([{"laufDirekt": True}, *go]) if go else []
+            with self._state:
+                if self.epoch != epoch:
+                    return
+                go = []
+                for (place, tile), units in back.items():
+                    still = [
+                        nr for nr in units if tuple(self.stays.get(place, {}).get(nr, ())) == tile
+                    ]
+                    if still:
+                        order = {"einheiten": still, "lauf": list(tile)}
+                        go.append({"player": place, "angriff": order})
+            lines = self._send_guarded([{"laufDirekt": True}, *go], epoch) if go else []
+        if lines is None:
+            return
         if any(UNSTAMPED in line for line in lines):
             raise NotStamped(" ".join(lines))
 
-    def raise_men(self, tick):
+    def raise_men(self, tick, view=None):
         """Whoever has come to her fires since the last count, for every place with a levy: one question how many sit there and what
-        gold she has, and the order to raise them right after it.
+        gold she has, and the order to raise them right after it. When `view` already reports `at_fire` for every place with a levy
+        and no in-flight call needs reconciling, skips the PEEK round-trip if no place can raise right now.
 
         READ in the game's code: a new peasant walks to the fire and stretches there for some 150 ticks before he can be raised
         (UpdatePeasant 0x0053EAA0, states 4 and 5), and at the next hand-out of work, once in 200 ticks, he goes to a workplace. In the
         first 1500 ticks of the probes 25, 36 and 37 (27.12.2026) her brain raised 12 to 23 men at its looks; it never lacked
         gold for more, only peasants (belege/2026-12-26_raubzug/was_das_anwerben_bremst.txt)."""
         self.counted = tick
-        places = sorted(
-            {place for place, levy in list(self.levies.items()) if levy} | {*self.calls}
-        )
+        with self._state:
+            epoch = self.epoch
+            levies = {place: levy for place, levy in self.levies.items() if levy}
+            has_calls = bool(self.calls)
+            places = sorted({*levies} | {*self.calls})
         if not places:
             return
+        if view is not None and not has_calls and isinstance(view.get("players"), list):
+            by_slot = {
+                p.get("slot"): p for p in view["players"] if isinstance(p, dict) and "slot" in p
+            }
+            if all(place in by_slot and "at_fire" in by_slot[place] for place in levies):
+                need_peek = False
+                for place, levy in levies.items():
+                    p = by_slot[place]
+                    fire = p["at_fire"]
+                    goods = p.get("goods")
+                    gold = (
+                        goods[14]
+                        if isinstance(goods, (list, tuple)) and len(goods) > 14
+                        else p.get("gold")
+                    )
+                    if gold is None:
+                        need_peek = True
+                        break
+                    with self.books:
+                        raised_so_far = self.total.get(place, 0)
+                        vain_state = self.in_vain.get(place)
+                    missing = levy.number - (raised_so_far - levy.after)
+                    if (
+                        missing > 0
+                        and fire > levy.leaves
+                        and gold >= levy.keeps + max(1, levy.price)
+                        and vain_state != (gold, fire)
+                    ):
+                        need_peek = True
+                        break
+                if not need_peek:
+                    return
         go = [{"peek": GAME_TICK, "worte": 1}]
         for place in places:
             record = PLACES + place * PLACE_SIZE
             go += [{"peek": record + field, "worte": 1} for field in (AT_FIRE, GOLD)]
+        raw_lines = self._send_guarded(go, epoch)
+        if raw_lines is None:
+            return
         read = {
             int(address, 16): peeked(words)[0]
-            for line in self.send(go)
+            for line in raw_lines
             for address, words in PEEKED.findall(line)
         }
         if len(read) < len(go):
@@ -1408,39 +2818,60 @@ class Press:
         now, orders = read[GAME_TICK], []
         for place in places:
             fire, gold = (read[PLACES + place * PLACE_SIZE + field] for field in (AT_FIRE, GOLD))
-            call = self.calls.get(place)
-            if call:
-                if 0 <= now - call.tick < WORKED_OFF:
-                    continue
-                self._booked(place, self.calls.pop(place), now, gold, fire)
-            levy = self.levies.get(place)
-            if not levy or self.in_vain.get(place) == (gold, fire):
+            with self._state:
+                if self.epoch != epoch:
+                    return
+                call = self.calls.get(place)
+                if call and not (0 <= now - call.tick < WORKED_OFF):
+                    done_call = self.calls.pop(place)
+                else:
+                    done_call = None
+                waiting_call = call is not None and done_call is None
+            if waiting_call:
                 continue
-            missing = levy.number - (self.total.get(place, 0) - levy.after)
-            number = min(
-                AT_ONCE, missing, fire - levy.leaves, (gold - levy.keeps) // max(1, levy.price)
-            )
-            if number > 0:
-                self.calls[place] = Raised(now, number, levy, gold, fire, missing)
-                order = {"player": place, "werbe": {"typ": levy.kind, "gebaeude": 0}}
-                orders += [dict(order) for _ in range(number)]
+            if done_call is not None:
+                self._booked(place, done_call, now, gold, fire, epoch=epoch)
+            with self._state:
+                if self.epoch != epoch:
+                    return
+                levy = self.levies.get(place)
+                with self.books:
+                    if not levy or self.in_vain.get(place) == (gold, fire):
+                        continue
+                    raised_so_far = self.total.get(place, 0)
+                missing = levy.number - (raised_so_far - levy.after)
+                number = min(
+                    AT_ONCE,
+                    missing,
+                    fire - levy.leaves,
+                    (gold - levy.keeps) // max(1, levy.price),
+                )
+                if number > 0:
+                    self.calls[place] = Raised(now, number, levy, gold, fire, missing)
+                    order = {"player": place, "werbe": {"typ": levy.kind, "gebaeude": 0}}
+                    orders += [dict(order) for _ in range(number)]
         if orders:
-            lines = self.send(orders)
+            lines = self._send_guarded(orders, epoch)
+            if lines is None:
+                return
             if any(UNSTAMPED in line for line in lines):
                 raise NotStamped(" ".join(lines))
 
-    def _booked(self, place, call, now, gold, fire):
+    def _booked(self, place, call, now, gold, fire, *, epoch=None):
         """What the game has taken of this order, from her gold and from the peasants gone from her fire, whichever says more. After a
-        load of an earlier match nobody can tell."""
+        load of an earlier match nobody can tell. Validates `epoch` atomically under `_state -> books`."""
         paid = round((call.gold - gold) / max(1, call.levy.price))
         taken = min(call.number, max(0, paid, call.fire - fire)) if now >= call.tick else 0
-        self.in_vain.pop(place, None)
-        if not taken:
-            self.in_vain[place] = gold, fire
-            return
-        with self.books:
-            self.raised.setdefault(place, []).append(call._replace(number=taken))
-            self.total[place] = self.total.get(place, 0) + taken
+        with self._state:
+            if epoch is not None and self.epoch != epoch:
+                return
+            with self.books:
+                self.in_vain.pop(place, None)
+                if not taken:
+                    self.in_vain[place] = gold, fire
+                    return
+                self.raised.setdefault(place, []).append(call._replace(number=taken))
+                self.total[place] = self.total.get(place, 0) + taken
 
     def lead_out(self, tick):
         """Whoever leaves under fire is sent to the tile of his next turn as soon as he is one tile before this one: the game reads a new
@@ -1448,37 +2879,68 @@ class Press:
         he stands: so no more orders go out than there are turns.
         Whoever is at blows on his way out is taken out of it, as often as somebody holds him up (Hands.broken_off): called back from
         right before a lord on 29.12.2026, 14 men came to blows only then, heard nothing more, and stood there until most of them had
-        fallen (belege/2026-12-29_partie-zickzack, am_lord_zurueckgerufen.txt)."""
-        self.wove, go, fights = tick, [], set()
+        fallen (belege/2026-12-29_partie-zickzack, am_lord_zurueckgerufen.txt).
+        A stationary unit whose waypoint is reissued `MAX_WAYPOINT_RETRIES` times without moving
+        (`distance(here, last_here) <= 1`) is dropped from `self.weaves[place]` and recorded in
+        `self.stuck_weaves[place]` so Press stops spamming duplicate move commands."""
+        rewound = self.wove is not None and tick < self.wove
+        self.wove, fights = tick, set()
         with self.sending:
-            anew, self.anew = self.anew, set()
-        men = {
-            nr: (place, tiles)
-            for place, those in list(self.weaves.items())
-            for nr, tiles in those.items()
-            if tiles
-        }
+            with self._state:
+                epoch = self.epoch
+                if rewound:
+                    self._waypoint_retries.clear()
+                    self.stuck_weaves.clear()
+                    self._stuck_weave_sigs.clear()
+                    self._snap_cache = None
+                anew, self.anew = self.anew, set()
+                men = {
+                    nr: (place, tiles)
+                    for place, those in self.weaves.items()
+                    for nr, tiles in those.items()
+                    if tiles
+                }
         self.turned = {
             nr: one
             for nr, one in self.turned.items()
             if nr in men and men[nr][1] == one[0] and nr not in anew
         }
-        for nr in men:
-            at = UNITS + nr * UNIT_SIZE
-            go += [{"peek": at + WHO, "worte": 3}, {"peek": at + TILE, "worte": 2}]
-            go += [{"peek": at + field, "worte": 1} for field in (DYING, STATE, WALKS)]
-        if not go:
+        self._waypoint_retries = {
+            nr: rec for nr, rec in self._waypoint_retries.items() if nr in men and nr not in anew
+        }
+        if not men:
             return
-        read, next_ones = read_back(self.send(go)), {}
-        if any(one["peek"] not in read for one in go):
-            raise NoAnswer("PEEK")
+        read = self._read_unit_tiles(men, epoch, tick)
+        if read is None:
+            return
+        is_snap = isinstance(read, _SnapRead)
+        next_ones = {}
+        stuck_now = []  # [(place, nr, tiles)]
         for nr, (place, tiles) in men.items():
-            at = UNITS + nr * UNIT_SIZE
-            hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
-            held = short(read, at + STATE) == FIGHTS
-            if not hers or short(read, at + DYING) or not (held or short(read, at + STATE) in FREE):
+            if is_snap:
+                row = read.by_place.get(place, {}).get(nr)
+                if row is None:
+                    continue
+                hers = row.get("who", 1) > 0 and row["owner"] == place
+                dying = row["dying"]
+                state = row["state"]
+                walks = row["walks"]
+                here, goes = (row["x"], row["y"]), (row["gx"], row["gy"])
+            else:
+                at = UNITS + nr * UNIT_SIZE
+                hers = short(read, at + WHO) and short(read, at + WHO, OWNER - WHO) == place
+                dying = short(read, at + DYING)
+                state = short(read, at + STATE)
+                walks = short(read, at + WALKS)
+                x, y, *gxy = (short(read, at + TILE, byte) for byte in (0, 2, 4, 6))
+                here, goes = (x, y), tuple(gxy)
+            held = state == FIGHTS
+            if not hers or dying or not (held or state in FREE):
                 continue
-            x, y, *goes = (short(read, at + TILE, byte) for byte in (0, 2, 4, 6))
+            prev_retry = self._waypoint_retries.get(nr)
+            if prev_retry is not None and distance(here, prev_retry[1]) > 1:
+                self._waypoint_retries.pop(nr, None)
+                prev_retry = None
             told = self.turned.get(nr, (tiles, None))[1]
             if held:
                 fights.add(nr)
@@ -1486,41 +2948,74 @@ class Press:
             if told is None:
                 # He may be on his way for long: her brain has sent him straight on, and that order leads him past his turns. Until
                 # 29.12.2026 he was waited for at the turn told last, and turned no more (ucp3_2324.log, tick 2353)
-                told = min(range(len(tiles)), key=lambda n: (distance((x, y), tiles[n]), -n))
-                told += distance((x, y), tiles[told]) <= 1
-            elif told and distance((x, y), tiles[told - 1]) > 1:
-                if short(read, at + WALKS) or tuple(goes) == tiles[told - 1]:
+                told = min(range(len(tiles)), key=lambda n: (distance(here, tiles[n]), -n))
+                told += distance(here, tiles[told]) <= 1
+            elif told and distance(here, tiles[told - 1]) > 1:
+                if walks or goes == tiles[told - 1]:
                     continue  # he is on his way to it
                 told -= 1
             if told < len(tiles):
+                target = tiles[told]
+                if (
+                    prev_retry is not None
+                    and prev_retry[0] == target
+                    and distance(here, prev_retry[1]) <= 1
+                ):
+                    if prev_retry[2] >= MAX_WAYPOINT_RETRIES:
+                        stuck_now.append((place, nr, tiles))
+                        continue
+                    self._waypoint_retries[nr] = (target, prev_retry[1], prev_retry[2] + 1)
+                else:
+                    self._waypoint_retries[nr] = (target, here, 1)
                 self.turned[nr] = tiles, told + 1
-                next_ones.setdefault((place, tiles[told]), []).append(nr)
+                next_ones.setdefault((place, target), []).append(nr)
         with self.sending:  # nobody whom her brain is just giving another order
-            go = []
-            for (place, tile), units in next_ones.items():
-                still = [nr for nr in units if nr in self.weaves.get(place, {})]
-                if still:
-                    order = {"einheiten": still, "lauf": list(tile)}
-                    held = [nr for nr in still if nr in fights]
-                    if held:
-                        away = {**order, "einheiten": held, AS_A_CLICK: True}
-                        go.append({"player": place, "angriff": away})
-                    go.append({"player": place, "angriff": order})
-            lines = self.send([{"laufDirekt": True}, *go]) if go else []
+            with self._state:
+                if self.epoch != epoch:
+                    return
+                if stuck_now:
+                    for place, nr, tiles in stuck_now:
+                        place_weaves = self.weaves.get(place)
+                        if place_weaves is not None and place_weaves.get(nr) == tiles:
+                            place_weaves.pop(nr, None)
+                            self.stuck_weaves.setdefault(place, set()).add(nr)
+                            self._stuck_weave_sigs[nr] = tuple(tiles)
+                            self.turned.pop(nr, None)
+                            self._waypoint_retries.pop(nr, None)
+                    self._wake_locked()
+                go = []
+                for (place, tile), units in next_ones.items():
+                    still = [nr for nr in units if nr in self.weaves.get(place, {})]
+                    if still:
+                        order = {"einheiten": still, "lauf": list(tile)}
+                        held = [nr for nr in still if nr in fights]
+                        if held:
+                            away = {**order, "einheiten": held, AS_A_CLICK: True}
+                            go.append({"player": place, "angriff": away})
+                        go.append({"player": place, "angriff": order})
+            lines = self._send_guarded([{"laufDirekt": True}, *go], epoch) if go else []
+        if lines is None:
+            return
         if any(UNSTAMPED in line for line in lines):
             raise NotStamped(" ".join(lines))
 
     def bends(self, view):
         """The tick of this view when it is time to look how far those are who leave under fire, else None."""
-        return self._time(view, any(self.weaves.values()), self.wove, EVERY // 2)
+        with self._state:
+            wanted = any(self.weaves.values())
+        return self._time(view, wanted, self.wove, EVERY // 2)
 
     def counts(self, view):
         """The tick of this view when it is time to count the peasants at her fires again, else None."""
-        return self._time(view, self.calls or any(self.levies.values()), self.counted, COUNTS)
+        with self._state:
+            wanted = bool(self.calls or any(self.levies.values()))
+        return self._time(view, wanted, self.counted, COUNTS)
 
     def parts(self, view):
         """The tick of this view when it is time to look whether those who share a tile are there, else None."""
-        return self._time(view, any(self.stays.values()), self.kept, ASIDE)
+        with self._state:
+            wanted = any(self.stays.values())
+        return self._time(view, wanted, self.kept, ASIDE)
 
     @staticmethod
     def _time(view, wanted, last, every):
@@ -1536,11 +3031,15 @@ class Press:
         when it has gone on far enough since the last look."""
         if view is None or view.get("view") != MATCH_VIEW:
             return None
+        with self._state:
+            if not any(self.out.values()):
+                return None
+            has_held = bool(self.held)
         tick = view["tick"]
         since = None if self.looked is None else tick - self.looked
         # a tick before the last look is another match, or a saved game that was loaded
         soon = since is None or since < 0 or since >= EVERY // 2
-        return tick if soon or (self.held and since) else None
+        return tick if soon or (has_held and since) else None
 
     def work(self, next_view):
         """The loop of her quick hand, for a thread of its own, until close(). `next_view()` sleeps until the eye shows something new
@@ -1550,24 +3049,61 @@ class Press:
         try:
             while self.somebody.wait() and not self.over:
                 view = next_view()
+                if not self._sync_view(view):
+                    continue
                 try:
-                    for due, turn in (
-                        (self.due, self.turn),
-                        (self.counts, self.raise_men),
-                        (self.parts, self.keep_together),
-                        (self.bends, self.lead_out),
-                    ):
-                        tick = due(view)
-                        if tick is not None:
-                            turn(tick)
+                    due_tick = self.due(view)
+                    counts_tick = self.counts(view)
+                    parts_tick = self.parts(view)
+                    bends_tick = self.bends(view)
+                    due_passes = sum(t is not None for t in (due_tick, parts_tick, bends_tick))
+                    if due_passes >= 2:
+                        view_tick = view["tick"]
+                        with self._state:
+                            ep = self.epoch
+                            by_place = {}
+                            if due_tick is not None:
+                                for place, goals in self.out.items():
+                                    if goals:
+                                        by_place.setdefault(place, set()).update(goals)
+                            if parts_tick is not None:
+                                for place, stays in self.stays.items():
+                                    if stays:
+                                        by_place.setdefault(place, set()).update(stays)
+                            if bends_tick is not None:
+                                for place, weaves in self.weaves.items():
+                                    for nr, tiles in weaves.items():
+                                        if tiles:
+                                            by_place.setdefault(place, set()).add(nr)
+                            self._prefetch_snap = (ep, view_tick, by_place) if by_place else None
+                    else:
+                        self._prefetch_snap = None
+                    try:
+                        if due_tick is not None:
+                            self.turn(due_tick)
+                        if counts_tick is not None:
+                            self.raise_men(counts_tick, view)
+                        if parts_tick is not None:
+                            self.keep_together(parts_tick)
+                        if bends_tick is not None:
+                            self.lead_out(bends_tick)
+                    finally:
+                        self._prefetch_snap = None
                 except NotStamped as error:
-                    self.unstamped = str(error)
+                    with self._state:
+                        self.unstamped = str(error)
                     return
                 except Exception as error:  # her brain says it and goes on without this hand
-                    self.trouble = "%s: %s" % (type(error).__name__, error)
-                    self.out, self.held, self.levies, self.calls = {}, {}, {}, {}
-                    self.stays, self.weaves = {}, {}
-                    self.somebody.clear()
+                    with self.sending:
+                        with self._state:
+                            self.trouble = "%s: %s" % (type(error).__name__, error)
+                            self.out, self.held, self.levies = {}, {}, {}
+                            self.stays, self.weaves = {}, {}
+                            self._waypoint_retries.clear()
+                            self.stuck_weaves.clear()
+                            self._snap_cache = None
+                            self._prefetch_snap = None
+                            self.somebody.clear()
         finally:
             self.works = False
 

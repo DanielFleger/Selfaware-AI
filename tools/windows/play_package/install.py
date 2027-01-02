@@ -26,11 +26,17 @@ LOADED = (
 
 
 def ask():
-    from tkinter import Tk, filedialog
+    try:
+        from tkinter import Tk, filedialog
 
-    window = Tk()
-    window.withdraw()
-    return filedialog.askdirectory(title="Folder with " + EXE)
+        window = Tk()
+        window.withdraw()
+        try:
+            return filedialog.askdirectory(title="Folder with " + EXE)
+        finally:
+            window.destroy()
+    except Exception:
+        return input("Path to folder with %s: " % EXE).strip().strip('"')
 
 
 def character():
@@ -73,9 +79,9 @@ def put_in(game, hers):
     root, folder = os.path.split(os.path.abspath(game))
     one = {"nummer": 6, "name": "vanilla", "ordner": folder, "mod": "", "rolle": ""}
     lists = {"stamm": root, "vorgabe": "vanilla", "instanzen": [one], "archiv": []}
-    with open(
-        os.path.join(HERE, "VillageStudio", "lib", "instanzen.json"), "w", encoding="utf-8"
-    ) as file:
+    lib_dir = os.path.join(HERE, "VillageStudio", "lib")
+    os.makedirs(lib_dir, exist_ok=True)
+    with open(os.path.join(lib_dir, "instanzen.json"), "w", encoding="utf-8") as file:
         json.dump(lists, file, ensure_ascii=False, indent=1)
 
 

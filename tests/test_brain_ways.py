@@ -3369,3 +3369,78 @@ def test_a_moat_at_the_edge_of_the_map_leads_nobody_out_of_it():
     beyond = [ways.cell((first - 1, y)) for y in (TOP - 1, TOP, TOP + 1)]
     assert [dry.link[place] for place in beyond] == [0, 0, 0]
     assert dry.link[ways.cell((first + 1, TOP))] >> 6 & 1  # from the grass beside it one steps west
+
+
+def test_gate_drawbridge_and_moat_passage_cache_invalidation():
+    """Wave 14B Astra P2 / OpenSHC removeMoat fidelity:
+    1. Partial `read()` closing a gate or raising a drawbridge/digging moat MUST invalidate stale
+       `passage` bits on both read cells AND adjoining rim cells outside the read rectangle.
+    2. `_shut()` must remove zeroed keys from `passage` (no stale `0` residue).
+    3. Laying a closed building/gate via `build()` must not resurrect stale passage bits via `_relink`.
+    4. `filled()` (OpenSHC `removeMoat 0x005113F0`) must deep-copy `passage`, set `height=8`,
+       clear `MOAT`, relink all 8 directions, and clear climbing/wet caches."""
+    # --- 1 & 2. Drawbridge before a gate: partial read closing gate / turning drawbridge to moat ---
+    m = real("a drawbridge before a gate")
+    gate_tile = spot(9, 8)
+    bridge_tile = spot(8, 8)
+    gate_c = ways.cell(gate_tile)
+    bridge_c = ways.cell(bridge_tile)
+    assert bridge_c in m.passage and gate_c in m.passage
+    assert m.link[bridge_c] & (1 << 2)  # east onto gate
+
+    # Populate climbing & wet caches first to verify invalidation on read()/build()/filled()
+    _ = m.steep(back=False)
+    _ = m._wet(back=False)
+    assert m.climbing and m._wet_cache
+
+    # Partial read covering ONLY the gate tile (9, 8) closing it (link=00, same logic/height/kind!)
+    closed_gate_word = f"00:28:1:{m.logic[gate_c]:x}:{m.height[gate_c]}:{m.kind[gate_c]}"
+    gx, gy = gate_tile
+    m.read(f"tick 200 x0={gx} y0={gy} x1={gx} y1={gy}\n{closed_gate_word}\n")
+    assert not (m.link[bridge_c] & (1 << 2)), "outside bridge tile must lose step into closed gate"
+    assert not (m.passage.get(bridge_c, 0) & (1 << 2)), "outside passage bit must be cleared"
+    assert all(v != 0 for v in m.passage.values()), "passage must not keep 0-valued entries"
+    assert not m.climbing and not m._wet_cache
+
+    # --- 2b. Removing a drawbridge via build() restores MOAT and clears passage without 0 residue ---
+    m2 = real("a drawbridge before a gate")
+    b_all, _ = standing("a drawbridge before a gate")
+    # Drop drawbridge building #196 from building table
+    cols = b_all["columns"]
+    nr_col = cols.index("number")
+    without_bridge = {
+        "columns": cols,
+        "rows": [row for row in b_all["rows"] if row[nr_col] != 196],
+    }
+    _new, gone = m2.build(without_bridge)
+    assert 196 in gone
+    assert bridge_c not in m2.passage
+    assert all(v != 0 for v in m2.passage.values())
+    assert not (m2.link[gate_c] & (1 << 6)), "gate tile must lose west step onto removed drawbridge"
+
+    # --- 3. Laying a closed building onto a tile bordering an open gate clears stale passage ---
+    m3 = real("a drawbridge before a gate")
+    # Place a granary/hovel (kind 1 = 2x2 BUILT) overlapping (8, 8)
+    cols3 = b_all["columns"]
+    with_blocker = {
+        "columns": cols3,
+        "rows": [*b_all["rows"], [999, 2, 1, bridge_tile[0], bridge_tile[1], 0, 0, 0]],
+    }
+    m3.build(with_blocker)
+    assert not (m3.link[gate_c] & (1 << 6)), "new closed building must clear incoming passage bit"
+    assert not (m3.passage.get(gate_c, 0) & (1 << 6))
+
+    # --- 4. filled() isolates `passage` copy, sets height=8, clears MOAT, relinks 8 neighbors ---
+    m4, at4 = board("A.m.B", high={(2, 0): 0})
+    moat_c = ways.cell(spot(2, 0))
+    m4.passage[ways.cell(at4["A"])] = 1 << 2
+    rev_before = m4._rev
+    dry = m4.filled([moat_c])
+    assert dry.passage is not m4.passage
+    dry.passage[moat_c] = 1
+    assert moat_c not in m4.passage, "mutating filled() passage must not mutate original map"
+    assert dry.height[moat_c] == ways.LEVEL == 8
+    assert not (dry.logic[moat_c] & ways.MOAT)
+    assert dry._rev > rev_before
+    assert dry.way(SLAVE, at4["A"], at4["B"]) is not None
+    assert m4.way(SLAVE, at4["A"], at4["B"]) is None

@@ -31,6 +31,8 @@ install.PROGRAM = str(FOLDER.parents[2])  # in the package her program lies besi
         ("g = [[ -- none ]] -- one", "g = [[ -- none ]]"),
         ("h = t[i] - -1", "h = t[i] - -1"),
         ("--[ a line only\ni = 4", "\ni = 4"),
+        ("return--[[c]]1", "return 1"),
+        ("a--[[c]]--[[d]]b", "a b"),
     ],
 )
 def test_the_bridge_loses_its_comments_and_nothing_else(before, after):
@@ -92,6 +94,43 @@ def test_she_is_put_into_the_game_and_finds_it(game, tmp_path, monkeypatch):
     lists = json.loads((package / "VillageStudio/lib/instanzen.json").read_text(encoding="utf-8"))
     (one,) = lists["instanzen"]
     assert Path(lists["stamm"]) / one["ordner"] == game and one["name"] == lists["vorgabe"]
+
+
+def test_installer_creates_missing_lib_dir_and_falls_back_without_tkinter(
+    game, tmp_path, monkeypatch
+):
+    package = tmp_path / "fresh_pkg"
+    bridge = package / "game" / "ucp" / "villagestudio"
+    bridge.mkdir(parents=True)
+    (bridge / "logik.lua").write_text("bridge", encoding="utf-8")
+    (package / "game" / install.CONFIG).write_text("hers", encoding="utf-8")
+    monkeypatch.setattr(install, "HERE", str(package))
+    # VillageStudio/lib does NOT exist yet: put_in creates it cleanly
+    assert install.main([str(game)]) == 0
+    assert (package / "VillageStudio" / "lib" / "instanzen.json").is_file()
+
+    # Without tkinter, ask() falls back to input()
+    import builtins
+
+    real_import = builtins.__import__
+
+    def no_tk(name, *args, **kwargs):
+        if name == "tkinter":
+            raise ImportError("no tkinter")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_tk)
+    monkeypatch.setattr(builtins, "input", lambda _prompt: '  "C:/Games/SHC"  ')
+    assert install.ask() == "C:/Games/SHC"
+
+
+def test_cmd_launchers_isolate_env_and_check_installation():
+    play_cmd = (FOLDER / "Play.cmd").read_text(encoding="utf-8")
+    install_cmd = (FOLDER / "Install.cmd").read_text(encoding="utf-8")
+    assert "setlocal" in play_cmd.lower()
+    assert 'set "SAMURAI_LOGS=%~dp0logs"' in play_cmd
+    assert "instanzen.json" in play_cmd and "Install.cmd" in play_cmd
+    assert "setlocal" in install_cmd.lower()
 
 
 def test_the_settings_load_only_what_the_installer_asks_for():

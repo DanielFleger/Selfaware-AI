@@ -1,0 +1,59 @@
+{
+  "schema_version": 2,
+  "id": "sovereign",
+  "name": "Sovereign",
+  "lobby_slot": "richard",
+  "fairness_profile": "fair_human_strict",
+  "difficulty": "tactician",
+  "abilities": "all",
+  "portfolio": {
+    "primary_strategy": "mil.raid_race",
+    "aces": [
+      { "id": "balanced_crown", "strategy": "mil.raid_race", "weight": 1.40 },
+      { "id": "tempo_skirmish", "strategy": "eco.growth_first", "weight": 1.15 },
+      { "id": "fortified_push", "strategy": "mil.turtle_then_strike", "weight": 1.00 }
+    ],
+    "switch_hysteresis": 0.16,
+    "min_phase_dwell_ticks": 1000
+  },
+  "economy": {
+    "growth_horizon_ticks": 6400,
+    "payback_max_months": 10,
+    "wood_reserve_months": 2.90,
+    "food_reserve_units": 16,
+    "relocate_stockpile": true,
+    "retool_fletchers": false,
+    "weapon_prod_vs_merc_bias": 0.50,
+    "fear_factor_eco_target": -4,
+    "fear_factor_combat_target": 3,
+    "pop_buffer": 54
+  },
+  "military": {
+    "role_affinity": {
+      "stealth_strike": 0.30,
+      "fire_raider": 0.30,
+      "ranged_dps": 0.30,
+      "heavy_melee": 0.35,
+      "siege_breach": 0.30,
+      "mobile_skirmish": 2.00
+    },
+    "risk_quantile": 0.52,
+    "counter_adaptation_weight": 0.98,
+    "multi_front_split_bias": 0.95,
+    "defence_chest_coverage": 0.90,
+    "spare_peasant_raid_floor": 14,
+    "lord_sortie_min_hp_frac": 0.60
+  },
+  "castle": {
+    "target_phase": "SECURE_FRONT",
+    "granary_ring_priority": 0.05,
+    "moat_roi_multiplier": 0.25,
+    "tower_investment_bias": 0.10,
+    "enclose_perimeter_max_tiles": 80
+  },
+  "team": {
+    "ally_defense_priority": 0.50,
+    "tribute_surplus_share": 0.05,
+    "joint_strike_bias": 0.85
+  }
+}

@@ -17,6 +17,7 @@ import ast
 import json
 import subprocess
 import sys
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -25,6 +26,7 @@ BASELINE = Path(__file__).resolve().with_name("time_values_baseline.json")
 PAUSE_NAMES = {"sleep"}
 CHANNEL_NAMES = {"senden", "sende", "lesen", "befehl", "warte_ansicht"}
 CLOCK_NAMES = {"time", "monotonic", "perf_counter"}
+_ALL_TIME_TOKENS = tuple(sorted(PAUSE_NAMES | CHANNEL_NAMES | CLOCK_NAMES))
 
 
 def area(path):
@@ -49,12 +51,18 @@ def is_clock_call(node):
 
 def bare_values(source):
     """(line, kind) of every bare time value in one file's code."""
+    norm = source if source.isascii() else unicodedata.normalize("NFKC", source)
+    if not any(tok in norm for tok in _ALL_TIME_TOKENS):
+        return []
     found = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call):
             f = node.func
             name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
-            if name in PAUSE_NAMES and node.args and is_number(node.args[0]):
+            kw_vals = [kw.value for kw in node.keywords]
+            if name in PAUSE_NAMES and (
+                (node.args and is_number(node.args[0])) or any(is_number(v) for v in kw_vals)
+            ):
                 found.append((node.lineno, "pause"))
             elif name in CHANNEL_NAMES and any(
                 is_number(a, decimal_only=True) for a in node.args[1:]
@@ -134,6 +142,9 @@ def test_the_counter_sees_each_kind():
         .replace("DEADLINE_NUMBER", "5")
     )
     assert bare_values(code) == [(4, "pause"), (5, "channel"), (6, "deadline")]
+    # Differential checks: parenthesized call & NFKC Unicode identifier must still be detected
+    assert bare_values("import time\ndef g():\n    (time.sleep)(1)\n") == [(3, "pause")]
+    assert bare_values("import time\ndef h():\n    time.\uff53leep(1)\n") == [(3, "pause")]
 
 
 if __name__ == "__main__" and "--write-baseline" in sys.argv:

@@ -19,16 +19,19 @@ audit = ["lupa>=2,<3", "capstone>=5,<6"]
 selfaware = "selfaware.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/selfaware"]
+only-include = ["src/selfaware", "ai", "tools/ucp_series"]
+
+[tool.hatch.build.targets.wheel.sources]
+"src" = ""
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "audit", "configs", "docs", "bridge", "tools", "crates", "research", "assets", "README.md", "AGENTS.md", "pyproject.toml", "uv.lock"]
+include = ["src", "ai", "tests", "audit", "configs", "docs", "bridge", "tools", "crates", "research", "assets", "README.md", "AGENTS.md", "pyproject.toml", "uv.lock"]
 exclude = ["/data/**", "**/target/**", "**/__pycache__/**", "*.pyc", "/audit/results.json", "/audit/lint.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # pytest finds the code itself; no caller has to set PYTHONPATH (tests/conftest.py hands it on to helper processes)
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 addopts = "-ra --strict-markers"
 # Limit per test, the one place. A test ended by it is "hung, not measured"; on Windows the add-on ends the whole run.
 timeout = 10  # time: Daniel 22.12.2026: "Wenn der test 2 sekunden hat dann reichen mir komplett 10 sekunden" # source: his answer in the SAI chat
@@ -226,7 +229,7 @@ extend-exclude = [
     "src/selfaware/tools/setup/spiel.py",
     "src/selfaware/tools/setup/spielmodus.py",
 ]
-include = ["src/**/*.py", "tests/**/*.py", "tools/**/*.py"]
+include = ["src/**/*.py", "ai/**/*.py", "tests/**/*.py", "tools/**/*.py"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "B"]
