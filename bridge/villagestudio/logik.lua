@@ -1302,17 +1302,32 @@ local function beobachteteTurmHoehe(tileIdx, b)
   return core.readSmallInteger(b + 0x100) or 0
 end
 
+local FIELD_SIEGE_TYPES = {
+  [39] = true, -- Catapult
+  [40] = true, -- Trebuchet
+  [58] = true, -- Siege Tower
+  [59] = true, -- Battering Ram
+  [60] = true, -- Portable Shield
+  [77] = true, -- Fire Ballista
+}
+
+local function istKanonischeMikrokoordinate(v)
+  if type(v) ~= "number" or v ~= math.floor(v) or v < 0 then return false end
+  local rem = v % 8
+  return rem == 0 or rem == 4
+end
+
 local function pruefeTurmGeraet(p1, p2, p3, p4, ich, expectedTower)
   if ich == nil or ich ~= math.floor(ich) or ich < 1 or ich > 8 then
     return nil, "ungueltiger Spieler-Slot"
   end
-  if type(p4) ~= "number" or p4 ~= math.floor(p4) or (p4 ~= 41 and p4 ~= 61) then
-    return nil, string.format("nur Turm-Balliste (61) oder Mange (41) erlaubt, nicht Typ %s", tostring(p4))
+  local istTurm = (p4 == 41 or p4 == 61)
+  local istFeld = (expectedTower == nil and FIELD_SIEGE_TYPES[p4] == true)
+  if type(p4) ~= "number" or p4 ~= math.floor(p4) or (not istTurm and not istFeld) then
+    return nil, string.format("nur Belagerungsgeraete (39,40,41,58,59,60,61,77) erlaubt, nicht Typ %s", tostring(p4))
   end
-  if type(p1) ~= "number" or type(p2) ~= "number"
-     or p1 ~= math.floor(p1) or p2 ~= math.floor(p2)
-     or p1 < 0 or p2 < 0 or (p1 % 8) ~= 0 or (p2 % 8) ~= 0 then
-    return nil, string.format("nicht-kanonische Mikrokoordinaten (%s,%s) (Vielfaches von 8 erforderlich)", tostring(p1), tostring(p2))
+  if not istKanonischeMikrokoordinate(p1) or not istKanonischeMikrokoordinate(p2) then
+    return nil, string.format("nicht-kanonische Mikrokoordinaten (%s,%s) (Kachel-Ursprung oder -Mitte erforderlich)", tostring(p1), tostring(p2))
   end
   local tx, ty = p1 // 8, p2 // 8
   if not aufKarte(tx, ty) then
@@ -1322,6 +1337,12 @@ local function pruefeTurmGeraet(p1, p2, p3, p4, ich, expectedTower)
   local tileIdx = rowBase + tx
   if tileIdx < 0 or tileIdx >= KACHELGRENZE then
     return nil, "Kachel ausserhalb Kachelgrenze"
+  end
+  if istFeld then
+    if type(p3) ~= "number" or p3 ~= math.floor(p3) or p3 < 0 or p3 > 255 then
+      return nil, string.format("ungueltige Feldhoehe %s", tostring(p3))
+    end
+    return { bId = 0, tileIdx = tileIdx, b = 0, tx = tx, ty = ty, height = p3, field = true }, nil
   end
   local bId = core.readSmallInteger(0x01C95BB8 + tileIdx * 2) or 0
   if bId < 1 or bId > MAX_BUILDING_ID then
