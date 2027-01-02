@@ -240,9 +240,7 @@ BT_BALLISTA = 87
 WEAPON_WORKSHOP_BT_IDS: frozenset[int] = frozenset(
     {BT_FLETCHER, BT_BLACKSMITH, BT_POLETURNER, BT_ARMOURER, BT_TANNER}
 )
-TOWER_BT_IDS: frozenset[int] = frozenset(
-    {BT_TOWER1, BT_TOWER2, BT_TOWER3, BT_TOWER4, BT_TOWER5}
-)
+TOWER_BT_IDS: frozenset[int] = frozenset({BT_TOWER1, BT_TOWER2, BT_TOWER3, BT_TOWER4, BT_TOWER5})
 HEAVY_TOWER_BT_IDS: frozenset[int] = frozenset({BT_TOWER4, BT_TOWER5})
 GATEHOUSE_BT_IDS: frozenset[int] = frozenset({BT_GATEHOUSELARGE, BT_GATEHOUSESMALL})
 KEEP_BT_IDS: frozenset[int] = frozenset({BT_MANORHOUSE, BT_STONEKEEP, BT_STRONGHOLD})
@@ -670,7 +668,9 @@ _SETUPS_BY_ID: dict[int, CouncilSetup] = {s.setup_id: s for s in COUNCIL_SETUPS}
 def get_setup(setup_id: int) -> CouncilSetup:
     """Return the exact `CouncilSetup` for ID `1..20`."""
     if setup_id not in _SETUPS_BY_ID:
-        raise ValueError(f"Unknown council setup_id {setup_id!r}; expected 1..{len(COUNCIL_SETUPS)}")
+        raise ValueError(
+            f"Unknown council setup_id {setup_id!r}; expected 1..{len(COUNCIL_SETUPS)}"
+        )
     return _SETUPS_BY_ID[setup_id]
 
 
@@ -1201,11 +1201,7 @@ def check_competence_floors(profile: Mapping[str, Any]) -> list[str]:
     else:
         for rkey, (lo, hi) in ROLE_AFFINITY_BOUNDS.items():
             raw = ra.get(rkey)
-            if (
-                not isinstance(raw, (int, float))
-                or isinstance(raw, bool)
-                or not math.isfinite(raw)
-            ):
+            if not isinstance(raw, (int, float)) or isinstance(raw, bool) or not math.isfinite(raw):
                 violations.append(f"role_affinity.{rkey} missing/non-finite")
             elif not (lo <= float(raw) <= hi):
                 violations.append(f"role_affinity.{rkey}={raw} outside [{lo}, {hi}]")
@@ -1473,6 +1469,7 @@ def _index_eye_players(eye: Mapping[str, Any]) -> dict[int, Mapping[str, Any]]:
 
 def _detect_primary_slot(players: Mapping[int, Mapping[str, Any]]) -> int:
     """Pick the most likely active contender slot when `--slot` is omitted."""
+
     def _is_active(row: Mapping[str, Any]) -> bool:
         return (
             int(row.get("population", 0)) > 0
@@ -1559,7 +1556,9 @@ def compute_live_scorecard(
     elim_ratio = (enemies_eliminated / enemies_total) if enemies_total > 0 else 0.0
 
     # 1. Win / Survival
-    won = bool(winning_team or (not own_dead and enemies_total > 0 and enemies_eliminated == enemies_total))
+    won = bool(
+        winning_team or (not own_dead and enemies_total > 0 and enemies_eliminated == enemies_total)
+    )
     tick_prog = min(1.0, tick / 24000.0)
     if won:
         outcome = "WIN"
@@ -1591,9 +1590,7 @@ def compute_live_scorecard(
     euro_share = (euro_troops / max(1, live_combat_units)) if live_combat_units > 0 else 0.0
     euro_score = min(
         100.0,
-        (peak_euro / 40.0) * 80.0
-        + (10.0 if has_barracks else 0.0)
-        + (10.0 if has_armory else 0.0),
+        (peak_euro / 40.0) * 80.0 + (10.0 if has_barracks else 0.0) + (10.0 if has_armory else 0.0),
     )
 
     # 4. Weapon Workshops
@@ -2031,10 +2028,7 @@ def _evaluate_contender_offline_proxy(profile: Mapping[str, Any]) -> dict[str, A
             100.0,
             float(castle.get("target_defense_turrets", 0)) * 12.0
             + float(castle.get("target_heavy_towers", 0)) * 18.0
-            + (
-                float(castle.get("target_ballistas", 0))
-                + float(castle.get("target_mangonels", 0))
-            )
+            + (float(castle.get("target_ballistas", 0)) + float(castle.get("target_mangonels", 0)))
             * 14.0,
         )
         siege_s = min(
@@ -2155,9 +2149,7 @@ def _aggregate_live_standings(
         rows = by_id[cid]
         matches = len(rows)
         wins = sum(
-            1
-            for r in rows
-            if r.get("won") is True or str(r.get("outcome", "")).upper() == "WIN"
+            1 for r in rows if r.get("won") is True or str(r.get("outcome", "")).upper() == "WIN"
         )
         win_rate = round(wins / matches, 4) if matches else 0.0
         scorecards: list[float] = []
@@ -3059,7 +3051,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_list.add_argument("--round", type=int, default=0, help="Tournament map rotation round index")
     p_list.add_argument("--json", action="store_true", help="Output machine-readable JSON")
 
-    p_seed = sub.add_parser("seed-gen", help="Seed 16 diverse, Rust-validated ai.json v2 contenders")
+    p_seed = sub.add_parser(
+        "seed-gen", help="Seed 16 diverse, Rust-validated ai.json v2 contenders"
+    )
     p_seed.add_argument("--gen", type=int, default=0, help="Generation index to seed (default 0)")
     p_seed.add_argument("--council-dir", type=Path, default=DEFAULT_COUNCIL_DIR)
     p_seed.add_argument("--seed", type=int, default=20270102)
