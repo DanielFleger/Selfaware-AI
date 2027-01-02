@@ -4,6 +4,7 @@ import ctypes
 import io
 import os
 import sys
+import time
 from ctypes import wintypes
 
 GENERIC_READ = 0x80000000  # source: WinNT.h GENERIC_READ
@@ -11,6 +12,12 @@ SHARE_ALL = (
     0x1 | 0x2 | 0x4
 )  # source: WinNT.h FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
 OPEN_EXISTING = 3  # source: fileapi.h OPEN_EXISTING
+FILE_NOTIFY_REPLY = 0x01 | 0x08 | 0x10  # source: WinNT.h FILE_NAME | SIZE | LAST_WRITE
+CREATE_WAITABLE_TIMER_HIGH_RESOLUTION = 0x00000002  # source: synchapi.h
+TIMER_ALL_ACCESS = 0x1F0003  # source: WinNT.h
+WAIT_INFINITE = 0xFFFFFFFF  # source: WinBase.h INFINITE
+BAD_HANDLE = ctypes.c_void_p(-1).value  # source: WinBase.h INVALID_HANDLE_VALUE
+HUNDRED_NS_PER_SECOND = 10_000_000
 _kernel = []  # kernel32 with CreateFileW declared, made at the first use
 
 
@@ -28,6 +35,36 @@ def kernel():
             wintypes.HANDLE,
         ]
         k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.FindFirstChangeNotificationW.restype = wintypes.HANDLE
+        k32.FindFirstChangeNotificationW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.BOOL,
+            wintypes.DWORD,
+        ]
+        k32.FindNextChangeNotification.argtypes = [wintypes.HANDLE]
+        k32.FindCloseChangeNotification.argtypes = [wintypes.HANDLE]
+        k32.WaitForMultipleObjects.restype = wintypes.DWORD
+        k32.WaitForMultipleObjects.argtypes = [
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.HANDLE),
+            wintypes.BOOL,
+            wintypes.DWORD,
+        ]
+        k32.CreateWaitableTimerExW.restype = wintypes.HANDLE
+        k32.CreateWaitableTimerExW.argtypes = [
+            ctypes.c_void_p,
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+        ]
+        k32.SetWaitableTimer.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(ctypes.c_int64),
+            wintypes.LONG,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            wintypes.BOOL,
+        ]
         _kernel.append(k32)
     return _kernel[0]
 
@@ -88,13 +125,83 @@ class Growing:
     def __init__(self):
         self.file = None
 
-    def from_here_on(self, path):
-        """The file, to be read from its present end on: read() then gives what has been added since the last call."""
+    def from_here_on(self, path, from_end=True):
+        """The file, to be read from its present end (or byte 0 if `from_end=False`) on."""
         now = os.stat(path)
         if self.file is not None and not os.path.samestat(now, os.fstat(self.file.fileno())):
             self.file.close()
             self.file = None
         if self.file is None:
             self.file = open_shared(path)
-        self.file.seek(0, os.SEEK_END)
+        self.file.seek(0, os.SEEK_END if from_end else os.SEEK_SET)
         return self.file
+
+    def read_new(self):
+        """Read bytes appended since the last read, recovering cleanly if the file was truncated in place."""
+        if self.file is None:
+            return b""
+        if os.fstat(self.file.fileno()).st_size < self.file.tell():
+            self.file.seek(0, os.SEEK_SET)
+        return self.file.read()
+
+    def close(self):
+        if self.file is not None:
+            self.file.close()
+            self.file = None
+
+
+class ReplyWaiter:
+    """Low-latency non-busy Windows waiter for bridge IPC replies.
+
+    Combines FindFirstChangeNotificationW on the bridge folder (instant ~10 us wake whenever a
+    file is created or renamed, such as eye.wake or first creation of antwort.log) with a
+    Windows 10+ high-resolution waitable timer (0.5 ms bounded kernel wait with 0% CPU, avoiding
+    Windows' default 15.6 ms sleep granularity when NTFS delays directory notifications for an
+    open handle)."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.change = None
+        self.timer = None
+        self._handles = None
+        if sys.platform == "win32" and folder and os.path.isdir(folder):
+            k32 = kernel()
+            change = k32.FindFirstChangeNotificationW(folder, False, FILE_NOTIFY_REPLY)
+            if change not in (None, BAD_HANDLE):
+                self.change = change
+            timer = k32.CreateWaitableTimerExW(
+                None, None, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS
+            ) or k32.CreateWaitableTimerExW(None, None, 0, TIMER_ALL_ACCESS)
+            if timer:
+                self.timer = timer
+                items = [h for h in (self.change, self.timer) if h]
+                self._handles = (wintypes.HANDLE * len(items))(*items)
+            elif self.change:
+                k32.FindCloseChangeNotification(self.change)
+                self.change = None
+
+    def wait(self, seconds):
+        """Wait until a folder change arrives or `seconds` elapses."""
+        if not self._handles or not self.timer:
+            time.sleep(seconds)
+            return
+        k32 = kernel()
+        due = ctypes.c_int64(-max(1, int(seconds * HUNDRED_NS_PER_SECOND)))
+        if not k32.SetWaitableTimer(self.timer, ctypes.byref(due), 0, None, None, False):
+            time.sleep(seconds)
+            return
+        woke = k32.WaitForMultipleObjects(len(self._handles), self._handles, False, WAIT_INFINITE)
+        if self.change and woke == 0:
+            k32.FindNextChangeNotification(self.change)
+
+    def close(self):
+        if sys.platform != "win32":
+            return
+        k32 = kernel()
+        if self.change:
+            k32.FindCloseChangeNotification(self.change)
+            self.change = None
+        if self.timer:
+            k32.CloseHandle(self.timer)
+            self.timer = None
+        self._handles = None

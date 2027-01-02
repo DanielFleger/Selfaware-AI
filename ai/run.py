@@ -14,6 +14,8 @@ The aim of 22.12.2026: whoever plays starts her alone, without help, and plays a
     py -3.11 ai/run.py --without strike,raid,riders,host   she attacks nobody and recruits nobody for it; she builds, trades and
                                          defends herself as always - for a match that is to show her economy
     py -3.11 ai/run.py --instance NAME   another game than the base game (a name from VillageStudio/lib/instanzen.json)
+    py -3.11 ai/run.py --quiet           suppress stdout status lines (still written to the log file; also SAMURAI_QUIET=1)
+    py -3.11 ai/run.py --verbose         always print stdout status lines (overrides --quiet and SAMURAI_QUIET)
 
 Which game: --instance, else the instance in SHC_INSTANZ, else the base game "vanilla" (Daniel 20.12.2026: tests in the
 base game). Before she starts or changes anything in a game she looks whether its bridge knows every command her hands
@@ -7578,12 +7580,14 @@ def refresh_eye(bridge):
 # one at a time: a question to the game, whichever of her two threads asks it, and a line for Daniel - while a question is on its way what
 # the command channel prints goes into its log (main, send)
 SAYING = threading.Lock()
+QUIET = os.environ.get("SAMURAI_QUIET", "").strip().lower() in ("1", "true", "yes")
 
 
 def say(text):
     line = "%s  %s" % (datetime.datetime.now().strftime("%d.%m.%Y %H:%M:%S"), text)
     with SAYING:
-        print(line, flush=True)
+        if not QUIET:
+            print(line, flush=True)
         try:
             os.makedirs(os.path.dirname(LOG), exist_ok=True)
             with io.open(LOG, "a", encoding="utf-8") as f:
@@ -7804,6 +7808,11 @@ def commit():
 
 
 def main(argv):
+    global QUIET
+    if "--quiet" in argv or "-q" in argv:
+        QUIET = True
+    if "--verbose" in argv or "-v" in argv:
+        QUIET = False
     since = int(
         time.time()
     )  # what the game marks a match with is this clock's second (Player, `since`)
