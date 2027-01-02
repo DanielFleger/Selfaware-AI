@@ -3039,7 +3039,8 @@ class Press:
         since = None if self.looked is None else tick - self.looked
         # a tick before the last look is another match, or a saved game that was loaded
         soon = since is None or since < 0 or since >= EVERY // 2
-        return tick if soon or (has_held and since) else None
+        held_due = has_held and (since is None or since < 0 or since >= max(4, EVERY // 4))
+        return tick if soon or held_due else None
 
     def work(self, next_view):
         """The loop of her quick hand, for a thread of its own, until close(). `next_view()` sleeps until the eye shows something new

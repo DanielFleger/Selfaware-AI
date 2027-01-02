@@ -1294,41 +1294,147 @@ local ABSENDER_STUB_PRAEFIX = {
   (ABSENDER_KENNUNG >> 24) & 0xFF,
 }
 
-local function absenderAktiv()
-  if core.readByte(ABSENDER_STELLE) ~= 0xE8 then return false end
-  local r = core.readInteger(ABSENDER_STELLE + 1)
+ABSENDER_ZUSTAND.nachProtocolStelle = ABSENDER_STELLE + 7
+ABSENDER_ZUSTAND.nachProtocolOriginal = { 0xFF, 0xD0, 0x8B, 0x8E, 0x24, 0xD8, 0x02, 0x00 }
+ABSENDER_ZUSTAND.nachProtocolPraefix = {
+  0x53,
+  0x8B, 0x9C, 0x31, 0x80, 0xC6, 0x03, 0x00,
+  0x53,
+  0x81, 0xE3, 0x00, 0xFF, 0xFF, 0xFF,
+  0x81, 0xFB,
+  ABSENDER_KENNUNG & 0xFF,
+  (ABSENDER_KENNUNG >> 8) & 0xFF,
+  (ABSENDER_KENNUNG >> 16) & 0xFF,
+  (ABSENDER_KENNUNG >> 24) & 0xFF,
+}
+ABSENDER_ZUSTAND.translateStelle = 0x0047EAF0
+ABSENDER_ZUSTAND.translateOriginal = { 0x8B, 0x91, 0x18, 0x06, 0x00, 0x00 }
+ABSENDER_ZUSTAND.translatePraefix = {
+  0x8B, 0x44, 0x24, 0x04,
+  0x89, 0xC2,
+  0x81, 0xE2, 0x00, 0xFF, 0xFF, 0xFF,
+  0x81, 0xFA,
+  ABSENDER_KENNUNG & 0xFF,
+  (ABSENDER_KENNUNG >> 8) & 0xFF,
+  (ABSENDER_KENNUNG >> 16) & 0xFF,
+  (ABSENDER_KENNUNG >> 24) & 0xFF,
+}
+
+function ABSENDER_ZUSTAND.aktivBei(stelle, nopEnde, praefix)
+  if core.readByte(stelle) ~= 0xE8 then return false end
+  local r = core.readInteger(stelle + 1)
   if r == nil then return false end
-  local ziel = (ABSENDER_STELLE + 5 + r) % 0x100000000
-  if ABSENDER_ZUSTAND.code ~= nil then
+  local ziel = (stelle + 5 + r) % 0x100000000
+  if ABSENDER_ZUSTAND.code ~= nil and ABSENDER_ZUSTAND.stelle == stelle then
     return ziel == (ABSENDER_ZUSTAND.code % 0x100000000)
   end
-  for i = 5, 8 do
-    if core.readByte(ABSENDER_STELLE + i) ~= 0x90 then return false end
+  for i = 5, nopEnde do
+    if core.readByte(stelle + i) ~= 0x90 then return false end
   end
   if ziel < 0x10000 then return false end
-  for i, v in ipairs(ABSENDER_STUB_PRAEFIX) do
+  for i, v in ipairs(praefix) do
     if core.readByte(ziel + i - 1) ~= v then return false end
   end
   return true
 end
 
-local function absenderEinbauen()
-  if absenderAktiv() then
-    local r = core.readInteger(ABSENDER_STELLE + 1) or 0
-    return true, string.format("schon eingebaut (Code 0x%X)", (ABSENDER_STELLE + 5 + r) % 0x100000000)
+function ABSENDER_ZUSTAND.translateAktiv()
+  local st = ABSENDER_ZUSTAND.translateStelle
+  if core.readByte(st) ~= 0xE9 then return false end
+  if core.readByte(st + 5) ~= 0x90 then return false end
+  local r = core.readInteger(st + 1)
+  if r == nil then return false end
+  local ziel = (st + 5 + r) % 0x100000000
+  if ziel < 0x10000 then return false end
+  for i, v in ipairs(ABSENDER_ZUSTAND.translatePraefix) do
+    if core.readByte(ziel + i - 1) ~= v then return false end
   end
-  for i, v in ipairs(ABSENDER_ORIGINAL) do
-    if core.readByte(ABSENDER_STELLE + i - 1) ~= v then
-      return false, string.format("unerwartetes Byte bei 0x%X - nichts geaendert", ABSENDER_STELLE + i - 1)
+  return true
+end
+
+function ABSENDER_ZUSTAND.translateEinbauen()
+  local z = ABSENDER_ZUSTAND
+  local st = z.translateStelle
+  if z.translateAktiv() then
+    return true, "translate schon eingebaut"
+  end
+  for i, v in ipairs(z.translateOriginal) do
+    if core.readByte(st + i - 1) ~= v then
+      return false, string.format("translate unerwartetes Byte bei 0x%X", st + i - 1)
     end
   end
+  if z.translateCode == nil then
+    local tc = {}
+    local function b(...) for _, v in ipairs({ ... }) do tc[#tc + 1] = v end end
+    local function d(x) for _, v in ipairs(le32(x)) do tc[#tc + 1] = v end end
+    b(0x8B, 0x44, 0x24, 0x04)
+    b(0x89, 0xC2)
+    b(0x81, 0xE2) d(0xFFFFFF00)
+    b(0x81, 0xFA) d(ABSENDER_KENNUNG)
+    b(0x75, 0x08)
+    b(0x25, 0xFF, 0x00, 0x00, 0x00)
+    b(0xC2, 0x04, 0x00)
+    b(0x8B, 0x91, 0x18, 0x06, 0x00, 0x00)
+    local jmpAt = #tc
+    b(0xE9, 0, 0, 0, 0)
+    z.translateCode = core.allocateCode(tc)
+    local back = le32((st + 6) - (z.translateCode + jmpAt + 5))
+    core.writeCode(z.translateCode + jmpAt + 1, back)
+  end
+  local rel = le32(z.translateCode - (st + 5))
+  core.writeCode(st, { 0xE9, rel[1], rel[2], rel[3], rel[4], 0x90 })
+  return z.translateAktiv(), string.format("translate 0x%X -> 0x%X", st, z.translateCode)
+end
+
+local function absenderAktiv()
+  return ABSENDER_ZUSTAND.aktivBei(ABSENDER_STELLE, 8, ABSENDER_STUB_PRAEFIX)
+    or ABSENDER_ZUSTAND.aktivBei(
+      ABSENDER_ZUSTAND.nachProtocolStelle,
+      7,
+      ABSENDER_ZUSTAND.nachProtocolPraefix
+    )
+end
+
+local function absenderEinbauen()
+  if absenderAktiv() then
+    local tok, tmsg = ABSENDER_ZUSTAND.translateEinbauen()
+    local st = ABSENDER_ZUSTAND.stelle or ABSENDER_STELLE
+    local r = core.readInteger(st + 1) or 0
+    return tok, string.format("schon eingebaut (Code 0x%X, %s)", (st + 5 + r) % 0x100000000, tmsg)
+  end
+  local origOk = true
+  local badAt = ABSENDER_STELLE
+  for i, v in ipairs(ABSENDER_ORIGINAL) do
+    if core.readByte(ABSENDER_STELLE + i - 1) ~= v then
+      origOk = false
+      badAt = ABSENDER_STELLE + i - 1
+      break
+    end
+  end
+  local afterProtoOk = false
+  if not origOk then
+    afterProtoOk = true
+    for i, v in ipairs(ABSENDER_ZUSTAND.nachProtocolOriginal) do
+      if core.readByte(ABSENDER_ZUSTAND.nachProtocolStelle + i - 1) ~= v then
+        afterProtoOk = false
+        break
+      end
+    end
+  end
+  if not origOk and not afterProtoOk then
+    return false, string.format("unerwartetes Byte bei 0x%X - nichts geaendert", badAt)
+  end
+  local stelle = origOk and ABSENDER_STELLE or ABSENDER_ZUSTAND.nachProtocolStelle
   local z = ABSENDER_ZUSTAND
-  if z.code == nil then
-    z.sicher = core.allocate(400)
+  if z.code == nil or z.stelle ~= stelle then
+    z.sicher = z.sicher or core.allocate(400)
+    z.stelle = stelle
     local c = {}
     local function b(...) for _, v in ipairs({ ... }) do c[#c + 1] = v end end
     local function d(x) for _, v in ipairs(le32(x)) do c[#c + 1] = v end end
-    b(0x8B, 0x04, 0x95, 0x10, 0x8E, 0xB3, 0x00)
+    if origOk then
+      b(0x8B, 0x04, 0x95, 0x10, 0x8E, 0xB3, 0x00)
+    end
     b(0x53)
     b(0x8B, 0x9C, 0x31, 0x80, 0xC6, 0x03, 0x00)
     b(0x53)
@@ -1355,17 +1461,30 @@ local function absenderEinbauen()
     b(0xB9) d(100)
     b(0xF3, 0xA5)
     b(0x5F, 0x5E)
-    b(0x5B, 0xC3)
+    if afterProtoOk then
+      b(0x5B, 0x8B, 0x8E, 0x24, 0xD8, 0x02, 0x00, 0xC3)
+    else
+      b(0x5B, 0xC3)
+    end
     local weit = le32(#c - (sprung + 6))
     for i = 1, 4 do c[sprung + 2 + i] = weit[i] end
-    b(0x5B, 0xFF, 0xD0, 0xC3)
+    if afterProtoOk then
+      b(0x5B, 0xFF, 0xD0, 0x8B, 0x8E, 0x24, 0xD8, 0x02, 0x00, 0xC3)
+    else
+      b(0x5B, 0xFF, 0xD0, 0xC3)
+    end
     z.code = core.allocateCode(c)
     z.laenge = #c
   end
-  local r = le32(z.code - (ABSENDER_STELLE + 5))
-  core.writeCode(ABSENDER_STELLE, { 0xE8, r[1], r[2], r[3], r[4], 0x90, 0x90, 0x90, 0x90 })
-  return absenderAktiv(), string.format("eingebaut: Sprung bei 0x%X -> Code 0x%X (%d Bytes), Auswahl-Sicherung 0x%X",
-    ABSENDER_STELLE, z.code, z.laenge, z.sicher)
+  local r = le32(z.code - (stelle + 5))
+  if origOk then
+    core.writeCode(stelle, { 0xE8, r[1], r[2], r[3], r[4], 0x90, 0x90, 0x90, 0x90 })
+  else
+    core.writeCode(stelle, { 0xE8, r[1], r[2], r[3], r[4], 0x90, 0x90, 0x90 })
+  end
+  local tok, tmsg = ABSENDER_ZUSTAND.translateEinbauen()
+  return (absenderAktiv() and tok), string.format("eingebaut: Sprung bei 0x%X -> Code 0x%X (%d Bytes), Auswahl-Sicherung 0x%X, %s",
+    stelle, z.code, z.laenge, z.sicher, tmsg)
 end
 
 
@@ -4019,6 +4138,46 @@ local function einzelbefehl(cmd)
 
   if cmd.baue ~= nil and type(cmd.baue) == "table" then
     local b = cmd.baue
+    if tonumber(b.mapper) == 105 then
+      local ich = core.readInteger(SLOT_ICH) or -1
+      local bx, by = tonumber(b.x) or -1, tonumber(b.y) or -1
+      local hatTor = false
+      if ich >= 1 and ich <= 8 and bx >= 1 and by >= 1 and bx <= 394 and by <= 394 then
+        for dy = -1, 5 do
+          local ry = by + dy
+          if ry >= 0 and ry < 400 then
+            local rowBase = core.readInteger(0x02337300 + ry * 12) or -1
+            if rowBase >= 0 then
+              for dx = -1, 5 do
+                local rx = bx + dx
+                if rx >= 0 and rx < 400 then
+                  local ti = rowBase + rx
+                  if ti >= 0 and ti < KACHELGRENZE then
+                    local bId = core.readSmallInteger(0x01C95BB8 + ti * 2) or 0
+                    if bId >= 1 and bId <= MAX_BUILDING_ID then
+                      local gb = GEBAEUDE + bId * G_SCHRITT
+                      local gz = core.readSmallInteger(gb + G_ZUSTAND) or 0
+                      local gt = core.readSmallInteger(gb + G_TYP) or 0
+                      local go = core.readSmallInteger(gb + G_BESITZER) or -1
+                      if gz == BLS_NORMAL and go == ich and (gt == 45 or gt == 46 or gt == 47 or gt == 48) then
+                        hatTor = true
+                        break
+                      end
+                    end
+                  end
+                end
+              end
+            end
+          end
+          if hatTor then break end
+        end
+      end
+      if not hatTor then
+        log(INFO, string.format("BAUE Tick %d: Mapper 105 bei (%s,%s), Groesse %s, Drehung %s - abgesetzt=false - Zugbruecke ohne eigenes Torhaus",
+          tick(), tostring(b.x), tostring(b.y), tostring(b.groesse), tostring(b.richtung or 0)))
+        return true
+      end
+    end
     local ok, err = befehlAbsetzen(28, { b.x, b.y, b.mapper, b.groesse, b.richtung or 0, b.trupp or 0 })
     log(INFO, string.format("BAUE Tick %d: Mapper %s bei (%s,%s), Groesse %s, Drehung %s - abgesetzt=%s%s",
       tick(), tostring(b.mapper), tostring(b.x), tostring(b.y), tostring(b.groesse), tostring(b.richtung or 0),

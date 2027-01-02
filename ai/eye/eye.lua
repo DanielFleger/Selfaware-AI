@@ -173,6 +173,11 @@ local BLD_ENTRY_FMT  = "<i2i2xxi2"
 local lastTick, lastView, lastGameOver, lastSeed = -1, -1, -1, nil
 local costSeed, costLastTick = nil, -1
 local lastStep = -1
+local SNAPSHOT_STEP = 1  -- optional tick cadence (overridden by ucp/villagestudio/eye_cadence.txt)
+local cadenceFile = "ucp/villagestudio/eye_cadence.txt"
+local cadenceChecked = false
+local lastKept = 0
+local prevExists = false
 local hers = {}          -- the places a running starter's order names (keep_seats & sidestep)
 local dodge_failed = 0   -- how often sidestep broke off with an error; every view shows it
 local dodged = 0         -- how often one of her men has stepped aside (sidestep) since the game started; every view shows it
@@ -503,7 +508,7 @@ local function snapshot_json(tick, view, gameOver, seed, writeNum)
   end
 
   if seed == nil then seed = readInt(SEED) or 0 end
-  if get_bulk_reader() ~= nil or not mapCacheValid or seed ~= cachedMapSeed or view ~= cachedMapView or tick < lastTick or lastTick < 0 then
+  if not mapCacheValid or seed ~= cachedMapSeed or view ~= cachedMapView or tick < lastTick or lastTick < 0 then
     cachedMapJson = read_map_json()
     cachedMapSeed = seed
     cachedMapView = view
@@ -899,19 +904,35 @@ local function sidestep()
   flying = now
   if #new > 0 then
     local unitHi = unit_scan_upper(int(UNITS_STATE))
-    for nr = 1, unitHi do
-      local kind, owner = sunpack("<I2xxxxxxI2", rs(UNITS + nr * UNIT_SIZE + 0x8E, 10))
-      if hers[owner] and STEPS_ASIDE[kind] ~= nil and not aside[nr] then
-        local m = man(nr, rs)
-        if m and not m.fights and (m.walks or not STEPS_ASIDE[kind]) then
-          for _, shot in ipairs(new) do
-            if shot.team ~= teams[owner + 1] and meets(shot, m) then
-              aside[nr] = { uid = m.uid, shot = shot }
-              break
+    local sStart = 1
+    while sStart <= unitHi do
+      local sStop = sStart + UNIT_SLAB - 1
+      if sStop > unitHi then sStop = unitHi end
+      local sBatch = sStop - sStart + 1
+      local sSpan = (sBatch - 1) * UNIT_SIZE + 12
+      local sBlob = read_chunk(UNITS + sStart * UNIT_SIZE + 0x8C, sSpan)
+      for k = 0, sBatch - 1 do
+        local nr = sStart + k
+        local st, kind, owner
+        if sBlob ~= nil then
+          st, kind, owner = sunpack(UNIT_ENTRY_FMT, sBlob, k * UNIT_SIZE + 1)
+        else
+          st = 1
+          kind, owner = sunpack("<I2xxxxxxI2", rs(UNITS + nr * UNIT_SIZE + 0x8E, 10))
+        end
+        if st ~= 0 and hers[owner] and STEPS_ASIDE[kind] ~= nil and not aside[nr] then
+          local m = man(nr, rs)
+          if m and not m.fights and (m.walks or not STEPS_ASIDE[kind]) then
+            for _, shot in ipairs(new) do
+              if shot.team ~= teams[owner + 1] and meets(shot, m) then
+                aside[nr] = { uid = m.uid, shot = shot }
+                break
+              end
             end
           end
         end
       end
+      sStart = sStop + 1
     end
   end
   for nr, his in pairs(aside) do
@@ -1072,7 +1093,9 @@ local function persist_snapshot(encoded)
         outDirty = false
         lastGoodBytes = stillValid
       elseif lastGoodBytes ~= nil then
+        prevExists = true
         if atomic_replace_out(lastGoodBytes, remove_fn) then
+          prevExists = false
           outDirty = false
           outLongest = #lastGoodBytes
         end
@@ -1081,7 +1104,7 @@ local function persist_snapshot(encoded)
     end
     outDirty = false
     lastGoodBytes = encoded
-    if remove_fn then pcall(remove_fn, prev) end
+    if prevExists and remove_fn then pcall(remove_fn, prev); prevExists = false end
     local rCalled, renamed = pcall(os.rename, wakeAsleep, wakeAwake)
     if rCalled and renamed then
       wakeAsleep, wakeAwake = wakeAwake, wakeAsleep
@@ -1166,10 +1189,23 @@ function M.tick()
     lastStep = t
     if not pcall(sidestep) then dodge_failed = dodge_failed + 1 end
   end
-  -- every game tick, whenever the screen changes while the tick stands, whenever game_over flips
-  -- (checkSkirmishGameDefeat can flip gameOver 0 -> 1 at unchanged tick and view), and whenever
-  -- the match seed changes (e.g. a new match starting at identical tick/view/game_over)
-  if t == lastTick and view == lastView and gameOver == lastGameOver and seed == lastSeed then return end
+  if not cadenceChecked then
+    cadenceChecked = true
+    local cf = io.open(cadenceFile, "rb")
+    if cf then
+      local raw = cf:read("*a")
+      cf:close()
+      local n = tonumber(raw and raw:match("%d+"))
+      if n and n >= 1 and n <= 50 then SNAPSHOT_STEP = mfloor(n) end
+    end
+  end
+  -- every game tick (or every SNAPSHOT_STEP ticks when configured for fast multi-AI play),
+  -- flushing immediately on screen/gameOver/seed/seat changes or tick rewind
+  local edge = (view ~= lastView) or (gameOver ~= lastGameOver) or (seed ~= lastSeed) or (kept ~= lastKept) or (t < lastTick) or (lastTick < 0) or (t <= 20)
+  if not edge then
+    if t == lastTick then return end
+    if SNAPSHOT_STEP > 1 and view == MATCH and (t - lastTick) < SNAPSHOT_STEP then return end
+  end
   -- Reset per-match latency stats whenever match seed changes or tick rewinds so cost.max
   -- reflects the current match rather than keeping an old spike across subsequent matches.
   if costSeed ~= nil and (seed ~= costSeed or t < costLastTick) then
@@ -1192,7 +1228,7 @@ function M.tick()
     return
   end
   writeSeq = nextWrite
-  lastTick, lastView, lastGameOver, lastSeed = t, view, gameOver, seed
+  lastTick, lastView, lastGameOver, lastSeed, lastKept = t, view, gameOver, seed, kept
   costSeed, costLastTick = seed, t
   if clock then  -- cost of this write in microseconds, shown with the next one
     local us = mfloor((clock() - t0) * 1000000)
