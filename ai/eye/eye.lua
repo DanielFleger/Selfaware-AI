@@ -109,7 +109,6 @@ local P_PENDING_START_STONE = 1148  -- 0x46C + RT_STONE(4)*4
 local P_PENDING_START_BREAD = 1172  -- 0x46C + RT_BREAD(10)*4 (OpenSHC ResourceType.hpp: RT_BREAD=10, RT_CHEESE=11)
 local P_PENDING_START_GOLD  = 1192  -- 0x46C + RT_GOLD(15)*4
 local SEAT_PROBE_EVERY = 50  -- periodic re-probe interval in ticks (~1s) to detect starter exit/crash when seat memory is unchanged
-local SEAT_PROBE_SECONDS = 2.0  -- wall-clock fallback so paused games still detect starter exit/crash
 local UNIT_SLAB = 64  -- bulk chunk slab size for unit scanning (64 * 1168 = ~73 KB per readString call)
 local BLD_SLAB  = 64  -- bulk chunk slab size for building scanning (64 * 812 = ~51 KB per readString call)
 
@@ -227,7 +226,6 @@ local curKind   = { 0, 0, 0, 0, 0, 0, 0, 0 }
 local seatInMatch    = false
 local seatProbed     = false
 local seatProbeTick  = -1
-local seatProbeClock = -1
 
 -- Cached JSON-escaped map name (invalidated on seed/view change, tick reset, or failed write/swap)
 local mapCacheValid = false
@@ -749,17 +747,13 @@ local function keep_seats(t, view)
     seatProbed = false
     return
   end
-  -- Zero-syscall fast path: skip probing seats.txt when seat memory is unchanged within both tick and wall-clock windows
-  local clockFn = type(os) == "table" and os.clock or nil
-  local nowClock = clockFn and clockFn() or 0
-  local wallDue = clockFn ~= nil and (seatProbeClock < 0 or nowClock < seatProbeClock or (nowClock - seatProbeClock) >= SEAT_PROBE_SECONDS)
-  if not entered and seatProbed and not changed and not wallDue and t >= seatProbeTick and (t - seatProbeTick) < SEAT_PROBE_EVERY then
+  -- Zero-syscall fast path: skip probing seats.txt when seat memory is unchanged within the tick window; a paused game looks again with its next tick
+  if not entered and seatProbed and not changed and t >= seatProbeTick and (t - seatProbeTick) < SEAT_PROBE_EVERY then
     hers = prevHers
     return
   end
   seatProbed = true
   seatProbeTick = t
-  seatProbeClock = nowClock
   local text = order() or ""
   local named_by_her = hers
   for place, kind in text:gmatch("([%*%d]+):([%*%d]+)") do
