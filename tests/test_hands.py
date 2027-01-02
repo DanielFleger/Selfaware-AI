@@ -996,8 +996,28 @@ def test_a_build_is_taken_refused_unanswered_or_without_her_stamp():
 
     assert hands.Hands(taken, 2).build(HUT, (339, 200)) is True
     assert sent[-1] == [
-        {"player": 2, "baue": {"mapper": 51, "x": 339, "y": 200, "groesse": 3, "richtung": 0}}
+        {"player": 2, "baue": {"mapper": 51, "x": 339, "y": 200, "groesse": 3, "richtung": 15}}
     ]
+    # Rotated-map building orientations (#443): normal=15 (MO_NONE), 7 workshops=8 (CD_UPPER_LIMIT), gates/drawbridge explicit
+    for mapper, expected in (
+        (51, 15),   # Woodcutter
+        (54, 15),   # Hovel
+        (112, 15),  # Defense Turret
+        (114, 15),  # Round Tower
+        (50, 8),    # Fletcher (wall-hugging workshop)
+        (82, 8),    # Poleturner
+        (83, 8),    # Blacksmith
+        (84, 8),    # Armourer
+        (85, 8),    # Tanner
+        (144, 0x51),
+        (145, 0x50),
+        (140, 0),
+        (141, 2),
+        (142, 4),
+        (143, 6),
+    ):
+        hands.Hands(taken, 2).build({"mapper": mapper, "b": 4}, (200, 200))
+        assert sent[-1][0]["baue"]["richtung"] == expected, f"mapper {mapper} expected {expected}"
     assert (
         hands.Hands(lambda c: [QUEUED.replace("=true", "=false")], 2).build(HUT, (339, 200))
         is False

@@ -8,8 +8,12 @@ drei Drehungen zieht das Spiel fremde Bilder. Eigene Werte haben nur Tore und Zu
 (setBuildingInitialEntryTileTry rechnet fuer beide Richtung 4).
 """
 
-NORMAL = 15
+NORMAL = 15  # OpenSHC MO_NONE (0x0F): zero sprite offset in all 4 map orientations
+FREISTEHENDE_WERKSTATT = 8  # OpenSHC CD_UPPER_LIMIT: matches aiPlaceAIVBuilding.cpp:201-206
+WERKSTAETTEN_AN_MAUER = frozenset({50, 75, 76, 82, 83, 84, 85})  # Fletcher..Tanner
 EIGENER_WERT = {
+    101: 0x50,
+    102: 0x50,
     105: 0,  # Zugbruecke: Beim Klick rechnet checkDrawbridgePlacement die Richtung aus dem Torhaus, ohne Torhaus bleibt 0
     140: 0,
     141: 2,
@@ -22,5 +26,14 @@ EIGENER_WERT = {
 }
 
 
-def drehwert(mapper):
-    return EIGENER_WERT.get(mapper, NORMAL)
+def drehwert(mapper, richtung=None):
+    """Return engine-valid Command-28 orientation for `mapper` (fixes rotated-map texture corruption #443)."""
+    if mapper in (101, 102):
+        return richtung if richtung in (0x50, 0x51) else EIGENER_WERT[mapper]
+    if mapper == 105:
+        return richtung if richtung in (0, 2, 4, 6) else 0
+    if mapper in EIGENER_WERT:
+        return EIGENER_WERT[mapper]
+    if mapper in WERKSTAETTEN_AN_MAUER:
+        return FREISTEHENDE_WERKSTATT
+    return NORMAL
