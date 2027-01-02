@@ -20,7 +20,7 @@ nie einen eigenen Pfad - sonst liest ein Lauf still die Lagebilder einer anderen
 import contextlib, io, json, os, re, sys, time
 
 from selfaware.game.ucp import instanzen as _instanzen
-from selfaware.game.ucp.shared_file import Growing
+from selfaware.game.ucp.shared_file import Growing, ReplyWaiter
 
 # B-192 (15.11.2026): SHC_SPIELORDNER ersetzt den Spielordner - nur fuer Tests auf Rechnern ohne Spiel (CI auf GitHub, siehe
 # tests/conftest.py); der echte Ablauf setzt es nie, dort bricht ein fehlender Ordner weiter sofort ab.
@@ -35,6 +35,8 @@ if not os.path.isdir(SPIEL):
 _ENDUNG = "" if INSTANZ == 1 else str(INSTANZ)
 BEFEHL = os.path.join(SPIEL, "ucp", "villagestudio", "befehl.json")
 LOG    = os.path.join(SPIEL, "ucp3.log")
+REPLY_LOG_NAME = "antwort.log"
+REPLY_LOG = None  # optional override; when None, derived beside BEFEHL as ucp/villagestudio/antwort.log
 # S172 (15.11.2026): das Modul, das die Befehlsdatei liest, heisst je Instanz villagestudio oder selfaware-runtime (Instanz 5, seit
 # Partie 34 auch Instanz 2) - seine Antwortzeilen tragen den Modulnamen; beide zaehlen
 MODUL_NAMEN = ("villagestudio", "selfaware-runtime")
@@ -243,7 +245,41 @@ def _als_spieler(befehl):
 # source: own choice SAI 26.12.2026 - seconds between two looks for the answer. A look reads what the log has grown by; until then
 # the log's size was asked for every 20 ms and the file opened anew twice
 LOOK_AGAIN = 0.001
-_LOG = Growing()   # the game's log, held open from one question to the next
+FAST_WAIT = 0.0005  # high-res kernel wait ceiling when waiting for antwort.log / ucp3.log replies
+_LOG = Growing()        # legacy ucp3.log, held open from one question to the next
+_REPLY_LOG = Growing()  # fast zero-console antwort.log, held open from one question to the next
+_REPLY_WAITER = None
+_REAL_SLEEP = time.sleep
+
+
+def reply_log_path():
+    """Fast zero-console IPC reply log beside BEFEHL (ucp/villagestudio/antwort.log)."""
+    return REPLY_LOG or os.path.join(os.path.dirname(BEFEHL), REPLY_LOG_NAME)
+
+
+def _try_open_growing(holder, path, from_end=True):
+    if not path:
+        holder.close()
+        return None
+    try:
+        return holder.from_here_on(path, from_end=from_end)
+    except OSError:
+        holder.close()
+        return None
+
+
+def _wait_reply_step(folder):
+    """Low-latency non-busy wait (FindFirstChangeNotificationW + high-res timer on Windows).
+    Honors monkeypatched time.sleep in offline unit tests."""
+    global _REPLY_WAITER
+    if time.sleep is not _REAL_SLEEP:
+        time.sleep(LOOK_AGAIN)
+        return
+    if _REPLY_WAITER is None or _REPLY_WAITER.folder != folder:
+        if _REPLY_WAITER is not None:
+            _REPLY_WAITER.close()
+        _REPLY_WAITER = ReplyWaiter(folder)
+    _REPLY_WAITER.wait(FAST_WAIT)
 
 
 def _note(text):
@@ -293,7 +329,9 @@ def sende(befehl, warte=3.0, bis=None, nummer=None):
         # Modul diesen Befehl gelesen hat (die Quittung ist die letzte Zeile eines Befehls, nach allen Antwortzeilen)
         bis = receipt
     try:
-        log = _LOG.from_here_on(LOG)
+        reply_path = reply_log_path()
+        reply_stream = _try_open_growing(_REPLY_LOG, reply_path, from_end=True)
+        legacy_stream = _try_open_growing(_LOG, LOG, from_end=True)
         with io.open(BEFEHL, "wb") as f:
             f.write(json.dumps(befehl).encode("utf-8"))
         # Daniel 05.10. 23:01: "loesch das feste Zeit-Warten - Sekunden sind Killer". Die Logik quittiert jeden Befehl mit
@@ -301,10 +339,29 @@ def sende(befehl, warte=3.0, bis=None, nummer=None):
         awaited = (bis or receipt).encode("utf-8")
         # 19.10. (1v1-Probe 2: "keine Antwort auf peek" - der andere Lenker hielt das Modul mit einer Karte mehrere Sekunden)
         ende = time.time() + (max(warte, 20.0) if PARTNER else warte)
-        grown = b""
-        while awaited not in grown and time.time() < ende:
-            time.sleep(LOOK_AGAIN)
-            grown += log.read()
+        reply_grown = b""
+        legacy_grown = b""
+        folder = os.path.dirname(BEFEHL)
+        while True:
+            if reply_stream is None:
+                reply_stream = _try_open_growing(_REPLY_LOG, reply_path, from_end=False)
+            if reply_stream is not None:
+                reply_grown += _REPLY_LOG.read_new()
+                if awaited in reply_grown:
+                    break
+            if legacy_stream is None:
+                legacy_stream = _try_open_growing(_LOG, LOG, from_end=False)
+            if legacy_stream is not None:
+                legacy_grown += _LOG.read_new()
+                if awaited in legacy_grown:
+                    break
+            if time.time() >= ende:
+                break
+            _wait_reply_step(folder)
+        if awaited in reply_grown or (reply_grown and awaited not in legacy_grown):
+            grown = reply_grown
+        else:
+            grown = legacy_grown
         neu = grown.decode("utf-8", errors="replace")
     finally:
         if PARTNER:

@@ -149,27 +149,187 @@ SAVES = "  if cmd.sichern ~= nil then"
 BEFORE_SAVES = "  if cmd.dialogJa ~= nil then"  # the branch before which ours goes
 SAVE = (
     SAVES + "  -- SamurAI (ai/hands/install.py): save the match, without the dialog",
-    "    local name = tostring(cmd.sichern):match(\"^[%w%.%- ]+$\")",
+    '    local name = tostring(cmd.sichern):match("^[%w%.%- ]+$")',
     "    local view, mode = core.readInteger(0x01FE7D1C), core.readInteger(0x0191DD80)",
-    "    local ok, err = false, \"keine Partie am eigenen Rechner\"",
+    '    local ok, err = false, "keine Partie am eigenen Rechner"',
     "    if not name or #name > 32 then  -- source: the text field of the save dialog takes 32 signs",
-    "      err = \"kein Name\"",
+    '      err = "kein Name"',
     "    elseif (view == 14 or view == 16) and (mode == 0 or mode == 99) then  -- source: eye.lua MATCHES, ALONE",
-    "      local file = name .. \".sav\"",
-    "      file = file .. (\"\\0\"):rep(4 - #file % 4)",
+    '      local file = name .. ".sav"',
+    '      file = file .. ("\\0"):rep(4 - #file % 4)',
     "      local at = core.allocate(#file)",
-    "      for n = 1, #file, 4 do core.writeInteger(at + n - 1, ((\"<i4\"):unpack(file, n))) end",
+    '      for n = 1, #file, 4 do core.writeInteger(at + n - 1, (("<i4"):unpack(file, n))) end',
     "      ok, err = pcall(function()",
     "        -- source: OpenSHC ResourceManager::resolveResourceFileName(FRT_SAVES, file), FilePackager::writeMapOrSaveFile(sections)",
     "        core.exposeCode(0x00478360, 3, 1)(0x011BF130, 1, at)",
     "        core.exposeCode(0x00474480, 2, 1)(0x00F2B3D0, 0x00B92A58)",
     "      end)",
     "    end",
-    "    log(INFO, \"GESICHERT \" .. tostring(cmd.sichern) .. \": ok=\" .. tostring(ok) .. (ok and \"\" or \" - \" .. tostring(err)))",
+    '    log(INFO, "GESICHERT " .. tostring(cmd.sichern) .. ": ok=" .. tostring(ok) .. (ok and "" or " - " .. tostring(err)))',
     "    return true",
     "  end",
     "",
 )
+
+
+# Zero-console fast IPC reply channel (#417 / #429): route machine-to-machine replies to ONE persistent open
+# file handle (ucp/villagestudio/antwort.log) with one flush per command batch, bypassing Win32 UCP Console stalls
+# unless opt-in file ucp/villagestudio/console_ipc.txt exists.
+FAST_IPC_MARK = "ucp/villagestudio/antwort.log"
+FAST_IPC_HELPER = """-- SamurAI (ai/hands/install.py): zero-console fast IPC reply channel (antwort.log)
+local IPC = {
+  replyPath = "ucp/villagestudio/antwort.log",
+  consoleOptIn = "ucp/villagestudio/console_ipc.txt",
+  bufSize = 1 << 16,
+  file = nil,
+  pending = {},
+  pendingN = 0,
+  batchDepth = 0,
+  mirror = nil,
+}
+function IPC.consoleEnabled()
+  if IPC.mirror == nil then
+    local f = io.open(IPC.consoleOptIn, "r")
+    if f then f:close(); IPC.mirror = true else IPC.mirror = false end
+  end
+  return IPC.mirror
+end
+function IPC.open()
+  if IPC.file ~= nil then return IPC.file end
+  local f = io.open(IPC.replyPath, "wb")
+  if not f then return nil end
+  if f.setvbuf then pcall(f.setvbuf, f, "full", IPC.bufSize) end
+  IPC.file = f
+  return f
+end
+function IPC.flush()
+  local count = IPC.pendingN
+  if count == 0 then return true end
+  local rawLines = IPC.pending
+  local payload = table.concat(rawLines, "\\n", 1, count) .. "\\n"
+  IPC.pending, IPC.pendingN = {}, 0
+  local f = IPC.open()
+  if not f then
+    if not IPC.consoleEnabled() then
+      for i = 1, count do log(INFO, (rawLines[i]:gsub("^%[villagestudio%]: ", "", 1))) end
+    end
+    return false
+  end
+  local okW = f:write(payload)
+  local okF = okW and (f.flush == nil or f:flush())
+  if not (okW and okF) then
+    pcall(f.close, f); IPC.file = nil
+    f = io.open(IPC.replyPath, "ab")
+    if not f then return false end
+    if f.setvbuf then pcall(f.setvbuf, f, "full", IPC.bufSize) end
+    IPC.file = f
+    okW = f:write(payload)
+    okF = okW and (f.flush == nil or f:flush())
+    return not not (okW and okF)
+  end
+  return true
+end
+function IPC.reply(line)
+  local text = tostring(line)
+  if IPC.consoleEnabled() then log(INFO, text) end
+  local n = IPC.pendingN + 1
+  IPC.pendingN, IPC.pending[n] = n, "[villagestudio]: " .. text
+  if IPC.batchDepth <= 0 then IPC.flush() end
+end
+function IPC.warn(line)
+  local text = tostring(line)
+  log(WARNING, text)
+  local n = IPC.pendingN + 1
+  IPC.pendingN, IPC.pending[n] = n, "[villagestudio]: " .. text
+  if IPC.batchDepth <= 0 then IPC.flush() end
+end
+function IPC.beginBatch() IPC.batchDepth = IPC.batchDepth + 1 end
+function IPC.endBatch()
+  if IPC.batchDepth > 0 then IPC.batchDepth = IPC.batchDepth - 1 end
+  if IPC.batchDepth <= 0 then IPC.batchDepth = 0; IPC.flush() end
+end"""
+
+FAST_IPC_WARN_PREFIXES = (
+    '"ABSENDER:',
+    '"logik:',
+    '"FAIRNESS',
+    '"KNOPF:',
+)
+
+FAST_IPC_PREFIXES = (
+    '"PEEK',
+    '"SNAP',
+    '"QUITTUNG',
+    '"ANGRIFF',
+    '"WEGTEST',
+    '"PLATZSUCHE',
+    '"LAGEBILD',
+    '"DISPATCH_RESULT',
+    '"LAUFDIREKT',
+    '"BAUE',
+    '"SPIELBEFEHL',
+    '"HALTEN',
+    '"KOSTEN',
+    '"GEBAEUDE',
+    '"GESICHERT',
+    '"ROHSTOFFKARTE',
+    '"WEGKARTE',
+    '"PLATZKARTE',
+    '"ABREISSEN',
+    '"POKE',
+    '"WERBE',
+    '"AUFLOESEN',
+    '"logik: %d von %d',
+    'table.concat(gelesen, " ")',
+    "text)",
+    "ANGRIFF_DISPATCH.format(",
+)
+
+
+def fast_ipc(bridge):
+    """Route machine-to-machine IPC replies in logik.lua to antwort.log with single-flush batching."""
+    if FAST_IPC_MARK in bridge:
+        return bridge.replace('log(INFO, "GESICHERT ', 'IPC.reply("GESICHERT ')
+    anchor = "local function einzelbefehl(cmd)"
+    hc = "local function handleCommand(cmd)"
+    if bridge.count(anchor) != 1 or bridge.count(hc) != 1:
+        raise ValueError("this logik.lua does not handle commands as expected, nothing changed")
+    end = "\r\n" if "\r\n" in bridge else "\n"
+    helper = FAST_IPC_HELPER.replace("\n", end)
+    if "local gelesen, zeichen = {}, 0" in bridge:
+        bridge = bridge.replace(
+            "local gelesen, zeichen = {}, 0",
+            helper + end + "local gelesen, zeichen = {}, 0",
+            1,
+        )
+    else:
+        bridge = bridge.replace(anchor, helper + end + end + anchor, 1)
+    lines = bridge.split(end)
+    updated = []
+    for idx, line in enumerate(lines):
+        if "log(INFO, " in line and "IPC.consoleEnabled" not in line and "rawLines[i]" not in line:
+            nxt = lines[idx + 1].strip() if idx + 1 < len(lines) else ""
+            probe = line + " " + nxt
+            if any(prefix in probe for prefix in FAST_IPC_PREFIXES):
+                line = line.replace("log(INFO, ", "IPC.reply(", 1)
+        elif "log(WARNING, " in line and "IPC.warn" not in line:
+            nxt = lines[idx + 1].strip() if idx + 1 < len(lines) else ""
+            probe = line + " " + nxt
+            if any(prefix in probe for prefix in FAST_IPC_WARN_PREFIXES):
+                line = line.replace("log(WARNING, ", "IPC.warn(", 1)
+        updated.append(line)
+    bridge = end.join(updated)
+    hc_guard = hc + end + '  if type(cmd) ~= "table" then return end'
+    if hc_guard in bridge:
+        bridge = bridge.replace(hc_guard, hc_guard + end + "  IPC.beginBatch()", 1)
+    else:
+        bridge = bridge.replace(hc, hc + end + "  IPC.beginBatch()", 1)
+    receipt = '  if cmd.id ~= nil then IPC.reply("QUITTUNG " .. tostring(cmd.id)) end'
+    if receipt in bridge:
+        bridge = bridge.replace(receipt, receipt + end + "  IPC.endBatch()", 1)
+    else:
+        bridge = bridge.replace("  zusammen()", "  zusammen()" + end + "  IPC.endBatch()", 1)
+    return bridge
 
 
 def engine_order(word, kind, names):
@@ -248,7 +408,7 @@ def put(bridge, lines):
 def main(path):
     with io.open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
         before = f.read()
-    after = with_save(in_one_line(forgetful(with_orders(before))))
+    after = fast_ipc(with_save(in_one_line(forgetful(with_orders(before)))))
     if after == before:
         return "the orders are already there"
     with io.open(path, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:

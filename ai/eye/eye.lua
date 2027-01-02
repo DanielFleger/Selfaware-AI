@@ -140,6 +140,59 @@ local cost = { n = 0, last = 0, max = 0, sum = 0, read = 0 }
 
 local function int(a) return core.readInteger(a) or 0 end
 local unpack = string.unpack
+-- Single perf/cache table (1 local slot out of Lua's 200-local limit):
+-- pre-localized stdlib helpers, reusable flat buffers, bulk-read blob sharing between look_over()/counted()/tell_everything(),
+-- zero-syscall seat-memory signature cache, map-name escape cache, and optional eye_quiet/eye_cadence knobs.
+local PERF = {
+  sfmt = string.format,
+  srep = string.rep,
+  sbyte = string.byte,
+  tconcat = table.concat,
+  mfloor = math.floor,
+  mmax = math.max,
+  mmin = math.min,
+  goodsFmt = "<" .. ("i4"):rep(24),
+  livingHeadFmt = "<i4xxxxxxxxi4xxxxi4",
+  moodTailFmt = "<i4xxxxi4i4",
+  mood3Fmt = "<i4i4i4",
+  pairKey = {},
+  uCounts = {},
+  uKeys = {},
+  uText = {},
+  bCounts = {},
+  bKeys = {},
+  bText = {},
+  unitBlob = nil,
+  unitBlobCount = 0,
+  unitsDirty = false,
+  bldBlob = nil,
+  bldBlobCount = 0,
+  mapRaw = nil,
+  mapEscaped = "",
+  seatAi = { 0, 0, 0, 0, 0, 0, 0, 0 },
+  seatEntry = { 0, 0, 0, 0, 0, 0, 0, 0 },
+  seatKind = { 0, 0, 0, 0, 0, 0, 0, 0 },
+  curAi = { 0, 0, 0, 0, 0, 0, 0, 0 },
+  curEntry = { 0, 0, 0, 0, 0, 0, 0, 0 },
+  curKind = { 0, 0, 0, 0, 0, 0, 0, 0 },
+  seatInMatch = false,
+  seatProbed = false,
+  seatProbeTick = -1,
+  seatProbeClock = -1,
+  seatProbeEvery = 50,
+  seatProbeSeconds = 2.0,
+  seatSnapEntries = nil,
+  seatSnapComputers = nil,
+  seatSnapValid = false,
+  knobsChecked = false,
+  quietNoScene = false,
+  quietNoWake = false,
+  cadence = 1,
+  lastSeed = nil,
+  lastKept = 0,
+  allRoom = 1 << 21,
+  emptyPlayerTail = nil,
+}
 
 -- The game's thread stands still while the eye reads and writes. Until 30.12.2026 it asked for every number by itself, and
 -- that was about as dear as the file (belege/2026-12-30_ruckeln). Now one call takes a whole piece of the game's memory as
@@ -189,76 +242,217 @@ local DEED = cut({ { 0x2A0, "i2" }, { 0x2C0, "i2" }, { 0x336, "i2" }, { 0x33E, "
 local HOUSE = cut({ { 208, "I2I2" }, { 214, "I2I4" }, { 0xEE, "i2i2" }, { 0x10C, "i2" } })  -- # source: logik.lua G_ZUSTAND, G_LEBEN and the list of buildings, less the 20 bytes its base lies before BUILDINGS
 local ON_FIRE = 0x2BE  -- # source: logik.lua, the list of buildings ("feuer"), less the same 20 bytes
 
-local function player(sp, entries, computers, teams)
-  local base = PLAYERS + sp * PLAYER_SIZE
-  local living, mood = core.readString(base + LIVING.from, LIVING.size), core.readString(base + MOOD.from, MOOD.size)
-  return PLACE:format(sp, entries[sp + 1], computers[sp + 1], teams[sp + 1], unpack(LIVING.form, living))
-    .. MOOD.text:format(unpack(MOOD.form, mood)) .. "}"
+-- Precompute exact empty-slot JSON tail from LIVING + MOOD specs (DRY, 100% schema-identical).
+do
+  local zLiving, zMood = {}, {}
+  for i = 1, #LIVING.names do zLiving[i] = 0 end
+  for i = 1, #MOOD.names do zMood[i] = 0 end
+  PERF.emptyPlayerTail = LIVING.text:format(table.unpack(zLiving)) .. "," .. MOOD.text:format(table.unpack(zMood))
 end
 
 local function places(address) return { unpack(PLACES, core.readString(address, 9 * 4)) } end
 
--- how many buildings of each owner and type there are, as text: "owner:type": number. A state of 0 is an empty place, 3 one whose
--- building is destroyed (logik.lua G_ZUSTAND).
-local function counted(last)
-  local count, text = {}, {}
-  for i = 1, last do
-    local is, kind, owner = unpack("<I2I2xxI2", core.readString(BUILDINGS + i * BUILDING_SIZE + 208, 8))
-    if is ~= 0 and is ~= 3 then
-      local key = owner << 16 | kind
-      count[key] = (count[key] or 0) + 1
-    end
-  end
-  for key, n in pairs(count) do text[#text + 1] = ('"%d:%d":%d'):format(key >> 16, key & 0xFFFF, n) end
-  return "{" .. table.concat(text, ",") .. "}"
+-- Direct-offset unpack for LIVING and MOOD (avoids Lua 5.4 string.unpack scanning ~1,650 "x" padding chars per player).
+-- Offsets match P and GOODS definitions above (LIVING.from = 96, MOOD.from = 8356).
+local function unpack_living(blob)
+  local pop, clk, house = unpack(PERF.livingHeadFmt, blob, 1)
+  local g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14, g15, g16, g17, g18, g19, g20, g21, g22, g23, g24 =
+    unpack(PERF.goodsFmt, blob, (GOODS + 4) - LIVING.from + 1)
+  local army = unpack("<i4", blob, P.army - LIVING.from + 1)
+  return pop, clk, house, g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14, g15, g16, g17, g18, g19, g20, g21, g22, g23, g24, army
 end
 
--- Everybody on the map, read once a tick for all who ask (31.12.2026): how many there are for the view, who gives way to whom (keep_clear),
--- and the track. Until then each of the three read the whole list by itself.
+local function unpack_mood(blob)
+  local wnf = unpack("<i4", blob, 1)
+  local ale, rel, pfear = unpack(PERF.mood3Fmt, blob, P.pop_ale - MOOD.from + 1)
+  local flvl = unpack("<i4", blob, P.fear_level - MOOD.from + 1)
+  local ptax, pfood, pcrowd = unpack(PERF.mood3Fmt, blob, P.pop_tax - MOOD.from + 1)
+  local popn, taxl, rat = unpack(PERF.moodTailFmt, blob, P.population - MOOD.from + 1)
+  local pfair = unpack("<i4", blob, P.pop_fair - MOOD.from + 1)
+  local aitype = unpack("<i4", blob, P.ai_type - MOOD.from + 1)
+  return wnf, ale, rel, pfear, flvl, ptax, pfood, pcrowd, popn, taxl, rat, pfair, aitype
+end
+
+local function player(sp, entries, computers, teams, rs)
+  local entry, comp = entries[sp + 1], computers[sp + 1]
+  if entry == -1 and comp == 0 then
+    local kind = PERF.seatSnapValid and PERF.curKind[sp] or int(PLAYERS + sp * PLAYER_SIZE + P.ai_type)
+    if kind == 0 then
+      return PERF.sfmt('{"slot":%d,"human_entry":-1,"current_ai":0,"team":%d,%s}', sp, teams[sp + 1], PERF.emptyPlayerTail)
+    end
+  end
+  local base = PLAYERS + sp * PLAYER_SIZE
+  local living, mood = rs(base + LIVING.from, LIVING.size), rs(base + MOOD.from, MOOD.size)
+  return PLACE:format(sp, entry, comp, teams[sp + 1], unpack_living(living))
+    .. MOOD.text:format(unpack_mood(mood)) .. "}"
+end
+
+local function pair_label(key)
+  local label = PERF.pairKey[key]
+  if not label then
+    label = PERF.sfmt('"%d:%d":', key >> 16, key & 0xFFFF)
+    PERF.pairKey[key] = label
+  end
+  return label
+end
+
+-- how many buildings of each owner and type there are, as text: "owner:type": number. A state of 0 is an empty place, 3 one whose
+-- building is destroyed (logik.lua G_ZUSTAND). Reads the building array in ONE contiguous bulk read and shares it with tell_everything().
+local function counted(last, rs)
+  if last <= 0 then
+    PERF.bldBlob, PERF.bldBlobCount = "", 0
+    return "{}"
+  end
+  local blob = rs(BUILDINGS + BUILDING_SIZE, last * BUILDING_SIZE)
+  PERF.bldBlob, PERF.bldBlobCount = blob, last
+  local counts, keys, text, kCount = PERF.bCounts, PERF.bKeys, PERF.bText, 0
+  local sbyte = PERF.sbyte
+  local off = 208 + 1
+  for _ = 1, last do
+    local b0, b1, b2, b3, _, _, o0, o1 = sbyte(blob, off, off + 7)
+    off = off + BUILDING_SIZE
+    local is = b0 | (b1 << 8)
+    if is ~= 0 and is ~= 3 then
+      local key = ((o0 | (o1 << 8)) << 16) | (b2 | (b3 << 8))
+      local prev = counts[key]
+      if prev then
+        counts[key] = prev + 1
+      else
+        kCount = kCount + 1
+        keys[kCount] = key
+        counts[key] = 1
+      end
+    end
+  end
+  if kCount == 0 then return "{}" end
+  local tLen = 0
+  for i = 1, kCount do
+    local key = keys[i]
+    local n = counts[key]
+    counts[key] = nil
+    if i > 1 then tLen = tLen + 1; text[tLen] = "," end
+    tLen = tLen + 1; text[tLen] = pair_label(key)
+    tLen = tLen + 1; text[tLen] = n
+  end
+  return "{" .. PERF.tconcat(text, "", 1, tLen) .. "}"
+end
+
+-- Everybody on the map, read once a tick in ONE contiguous bulk read for all who ask:
+-- the view (folk_count), reflexes (keep_clear / sidestep), the track, and tell_everything() (unitBlob).
 local folk = {}         -- the place in the game's list -> who is there: { nr, uid, kind, owner, x, y, to_x, to_y }
 local folk_last = 0     -- how far the list goes
 local folk_count = "{}" -- how many of each owner and kind, as the view writes it
 
 local function look_over()
-  local units, count, text = int(UNITS_STATE), {}, {}
+  local units = int(UNITS_STATE)
   if units < 0 or units > 2500 then units = 0 end
-  for nr = 1, units do
-    local is, kind, owner, uid, x, y, to_x, to_y = unpack(WHO.form, core.readString(UNITS + nr * UNIT_SIZE + WHO.from, WHO.size))
-    local one = folk[nr]
-    if is ~= 0 and is ~= 12 then
-      local key = owner << 16 | kind
-      count[key] = (count[key] or 0) + 1
-      if not one then
-        one = { nr = nr }
-        folk[nr] = one
+  PERF.unitsDirty = false
+  if units == 0 then
+    for nr = 1, folk_last do folk[nr] = nil end
+    folk_last = 0
+    folk_count = "{}"
+    PERF.unitBlob, PERF.unitBlobCount = "", 0
+    return
+  end
+  local rs = core.readString
+  local blob = rs(UNITS + UNIT_SIZE, units * UNIT_SIZE)
+  PERF.unitBlob, PERF.unitBlobCount = blob, units
+  local counts, keys, text, kCount = PERF.uCounts, PERF.uKeys, PERF.uText, 0
+  local sbyte = PERF.sbyte
+  local needFolk = next(hers) ~= nil
+  local off = WHO.from + 1
+  if needFolk then
+    for nr = 1, units do
+      local b0, b1, b2, b3 = sbyte(blob, off, off + 3)
+      local is = b0 | (b1 << 8)
+      local one = folk[nr]
+      if is ~= 0 and is ~= 12 then
+        local kind = b2 | (b3 << 8)
+        local owner, uid = unpack("<I2I4", blob, off + 10)
+        local x, y = unpack("<i2i2", blob, off + 56)
+        local to_x, to_y = unpack("<i2i2", blob, off + 96)
+        local key = (owner << 16) | kind
+        local prev = counts[key]
+        if prev then
+          counts[key] = prev + 1
+        else
+          kCount = kCount + 1
+          keys[kCount] = key
+          counts[key] = 1
+        end
+        if not one then
+          one = { nr = nr }
+          folk[nr] = one
+        end
+        one.uid, one.kind, one.owner, one.x, one.y, one.to_x, one.to_y = uid, kind, owner, x, y, to_x, to_y
+      elseif one then
+        folk[nr] = nil
       end
-      one.uid, one.kind, one.owner, one.x, one.y, one.to_x, one.to_y = uid, kind, owner, x, y, to_x, to_y
-    elseif one then
-      folk[nr] = nil
+      off = off + UNIT_SIZE
+    end
+    for nr = units + 1, folk_last do folk[nr] = nil end
+  else
+    if next(folk) ~= nil then folk = {} end
+    for _ = 1, units do
+      local b0, b1, b2, b3 = sbyte(blob, off, off + 3)
+      local is = b0 | (b1 << 8)
+      if is ~= 0 and is ~= 12 then
+        local o0, o1 = sbyte(blob, off + 10, off + 11)
+        local key = ((o0 | (o1 << 8)) << 16) | (b2 | (b3 << 8))
+        local prev = counts[key]
+        if prev then
+          counts[key] = prev + 1
+        else
+          kCount = kCount + 1
+          keys[kCount] = key
+          counts[key] = 1
+        end
+      end
+      off = off + UNIT_SIZE
     end
   end
-  for nr = units + 1, folk_last do folk[nr] = nil end
   folk_last = units
-  for key, n in pairs(count) do text[#text + 1] = ('"%d:%d":%d'):format(key >> 16, key & 0xFFFF, n) end
-  folk_count = "{" .. table.concat(text, ",") .. "}"
+  if kCount == 0 then
+    folk_count = "{}"
+    return
+  end
+  local tLen = 0
+  for i = 1, kCount do
+    local key = keys[i]
+    local n = counts[key]
+    counts[key] = nil
+    if i > 1 then tLen = tLen + 1; text[tLen] = "," end
+    tLen = tLen + 1; text[tLen] = pair_label(key)
+    tLen = tLen + 1; text[tLen] = n
+  end
+  folk_count = "{" .. PERF.tconcat(text, "", 1, tLen) .. "}"
 end
 
 -- the map's name for the file. The game holds text with one byte per letter (Windows-1252), a zero at its end. A byte above
 -- 127 is written as the letter of that number, so the file stays valid JSON whatever a map is called; control letters,
 -- quotes and backslashes are left out
-local function map_name()
-  local name = core.readString(MAP_NAME, 64):match("^%Z*")
-  return (name:gsub('[%c"\\\127-\255]', function(c) return c:byte() >= 128 and ("\\u%04x"):format(c:byte()) or "" end))
+local function map_name(rs)
+  local raw = rs(MAP_NAME, 64)
+  if raw == PERF.mapRaw then return PERF.mapEscaped end
+  local name = raw:match("^%Z*")
+  local escaped = (name:gsub('[%c"\\\127-\255]', function(c) return c:byte() >= 128 and ("\\u%04x"):format(c:byte()) or "" end))
+  PERF.mapRaw, PERF.mapEscaped = raw, escaped
+  return escaped
 end
 
-local function snapshot(tick)
-  local players, entries, computers, teams = {}, places(FULL_ID), places(CURRENT_AI), places(TEAMS)
-  for sp = 1, 8 do players[sp] = player(sp, entries, computers, teams) end
+local function snapshot(tick, view, seed)
+  local rs = core.readString
+  local entries = PERF.seatSnapValid and PERF.seatSnapEntries or places(FULL_ID)
+  local computers = PERF.seatSnapValid and PERF.seatSnapComputers or places(CURRENT_AI)
+  local teams = places(TEAMS)
+  local players = {}
+  for sp = 1, 8 do players[sp] = player(sp, entries, computers, teams, rs) end
   local buildings = int(BUILDING_COUNT)
   if buildings < 0 or buildings > 2000 then buildings = 0 end
+  local week, month, year = unpack(PERF.mood3Fmt, rs(WEEK, 12))
   return ('"tick":%d,"view":%d,"map":"%s","seed":%d,"week":%d,"month":%d,"year":%d,"max_units":%d,"building_slots":%d,"seats_kept":%d,"dodged":%d,"dodge_failed":%d,"cleared":%d,"clear_failed":%d,"fell_back":%d,"split":%d,"pushed":%d,"track_failed":%d,'
-    .. '"players":[%s],"units":%s,"buildings":%s'):format(tick, int(VIEW), map_name(), int(SEED), int(WEEK), int(MONTH), int(YEAR), folk_last, buildings, kept, dodged, dodge_failed, cleared, clear_failed, fell_back, split, pushed, track_failed,
-      table.concat(players, ","), folk_count, counted(buildings))
+    .. '"players":[%s],"units":%s,"buildings":%s'):format(tick, view or int(VIEW), map_name(rs), seed or int(SEED), week, month, year, folk_last, buildings, kept, dodged, dodge_failed, cleared, clear_failed, fell_back, split, pushed, track_failed,
+      PERF.tconcat(players, ","), folk_count, counted(buildings, rs))
 end
 
 -- The one thing the eye writes into the game: the seats SamurAI holds or held.
@@ -310,19 +504,54 @@ local function order()
   return text
 end
 
-local function keep_seats()
-  if not MATCHES[int(VIEW)] then return end
-  -- is there a computer place at all that may need a write - its entry gone, or held by her? Else the file is not
-  -- even looked at
-  local look = false
+local function keep_seats(t, view)
+  PERF.seatSnapValid = false
+  if not MATCHES[view or int(VIEW)] then
+    PERF.seatInMatch = false
+    PERF.seatProbed = false
+    return
+  end
+  local computers, entries = places(CURRENT_AI), places(FULL_ID)
+  local curAi, curEntry, curKind = PERF.curAi, PERF.curEntry, PERF.curKind
+  local seatAi, seatEntry, seatKind = PERF.seatAi, PERF.seatEntry, PERF.seatKind
+  local look, changed = false, false
   for sp = 1, 8 do
-    if computer(sp) and (int(FULL_ID + sp * 4) == -1 or int(PLAYERS + sp * PLAYER_SIZE + P.ai_type) == 0) then
+    local ai, entry = computers[sp + 1] or 0, entries[sp + 1] or 0
+    local kind = int(PLAYERS + sp * PLAYER_SIZE + P.ai_type)
+    curAi[sp], curEntry[sp], curKind[sp] = ai, entry, kind
+    if ai ~= seatAi[sp] or entry ~= seatEntry[sp] or kind ~= seatKind[sp] then
+      changed = true
+    end
+    if ai >= 1 and ai <= COMPUTER_PLAYERS and (kind == ai + 1 or kind == 0) and (entry == -1 or kind == 0) then
       look = true
-      break
     end
   end
+  PERF.seatSnapEntries, PERF.seatSnapComputers, PERF.seatSnapValid = entries, computers, true
+  local entered = not PERF.seatInMatch
+  PERF.seatInMatch = true
+  local prevHers = hers
   hers = {}
-  if not look then return end
+  if not look then
+    if changed then
+      for sp = 1, 8 do seatAi[sp], seatEntry[sp], seatKind[sp] = curAi[sp], curEntry[sp], curKind[sp] end
+    end
+    PERF.seatProbed = false
+    return
+  end
+  -- Zero-syscall fast path: skip probing seats.txt when seat memory is unchanged within both tick and wall-clock windows
+  local nowTick = t or int(TICK)
+  local clockFn = type(os) == "table" and os.clock or nil
+  local nowClock = clockFn and clockFn() or 0
+  local wallDue = clockFn ~= nil
+    and (PERF.seatProbeClock < 0 or nowClock < PERF.seatProbeClock or (nowClock - PERF.seatProbeClock) >= PERF.seatProbeSeconds)
+  if not entered and PERF.seatProbed and not changed and not wallDue
+    and nowTick >= PERF.seatProbeTick and (nowTick - PERF.seatProbeTick) < PERF.seatProbeEvery then
+    hers = prevHers
+    return
+  end
+  PERF.seatProbed = true
+  PERF.seatProbeTick = nowTick
+  PERF.seatProbeClock = nowClock
   local text = order() or ""
   local named_by_her = hers  -- the computer places a running starter's order names
   for place, kind in text:gmatch("([%*%d]+):([%*%d]+)") do
@@ -331,11 +560,13 @@ local function keep_seats()
     if place == "*" and wanted then first, last = 1, 8 end   -- every place of that kind
     if first and first >= 1 and last <= 8 and (wanted or kind == "*") then
       for sp = first, last do
-        local ai = computer(sp)
-        if ai and (ai == wanted or (named and kind == "*")) then
+        local ai, k = curAi[sp], curKind[sp]
+        if ai >= 1 and ai <= COMPUTER_PLAYERS and (k == ai + 1 or k == 0) and (ai == wanted or (named and kind == "*")) then
           named_by_her[sp] = true
-          if int(FULL_ID + sp * 4) == -1 then
+          if curEntry[sp] == -1 then
             core.writeInteger(FULL_ID + sp * 4, 1)
+            curEntry[sp] = 1
+            entries[sp + 1] = 1
             kept = kept + 1
           end
         end
@@ -346,13 +577,17 @@ local function keep_seats()
   -- because her program was closed or died in the middle of a match (entry still 1). Its computer player comes back:
   -- the AI type one above it, and the entry gone.
   for sp = 1, 8 do
-    local ai = computer(sp)
-    local kind = PLAYERS + sp * PLAYER_SIZE + P.ai_type
-    local entry = int(FULL_ID + sp * 4)
-    if ai and not named_by_her[sp] and int(kind) == 0 and (entry == -1 or entry == 1) then
-      core.writeInteger(kind, ai + 1)
-      if entry == 1 then core.writeInteger(FULL_ID + sp * 4, -1) end
+    local ai, k, entry = curAi[sp], curKind[sp], curEntry[sp]
+    if ai >= 1 and ai <= COMPUTER_PLAYERS and not named_by_her[sp] and k == 0 and (entry == -1 or entry == 1) then
+      core.writeInteger(PLAYERS + sp * PLAYER_SIZE + P.ai_type, ai + 1)
+      curKind[sp] = ai + 1
+      if entry == 1 then
+        core.writeInteger(FULL_ID + sp * 4, -1)
+        curEntry[sp] = -1
+        entries[sp + 1] = -1
+      end
     end
+    seatAi[sp], seatEntry[sp], seatKind[sp] = curAi[sp], curEntry[sp], curKind[sp]
   end
 end
 
@@ -485,13 +720,17 @@ local function go(nr, x, y, why)
   say(("w %d %s %d %d"):format(nr, why, x, y))
   set_goal = set_goal or core.exposeCode(SET_GOAL, 5, 1)
   local taken = set_goal(UNITS_STATE, nr, x, y, 0)
+  PERF.unitsDirty = true
   core.writeInteger(NO_CLIMBING, 0)  -- the game does so itself on every way out of it that was read
   return taken
 end
 
-local function sidestep()
-  if not MATCHES[int(VIEW)] or not ALONE[int(GAME_MODE)] or next(hers) == nil then
-    flying, aside, burning, ablaze = {}, {}, {}, {}
+local function sidestep(view)
+  if next(hers) == nil or not MATCHES[view or int(VIEW)] or not ALONE[int(GAME_MODE)] then
+    if next(flying) ~= nil then flying = {} end
+    if next(aside) ~= nil then aside = {} end
+    if next(burning) ~= nil then burning = {} end
+    if next(ablaze) ~= nil then ablaze = {} end
     return
   end
   local many = math.max(0, math.min(int(ENTITY_COUNT), MOST_FLYING))
@@ -944,9 +1183,12 @@ local function skirmish(mine, fighters, tick)
   end
 end
 
-local function keep_clear()
-  if not MATCHES[int(VIEW)] or not ALONE[int(GAME_MODE)] or next(hers) == nil then
-    away, seat, led, trail = {}, {}, {}, {}
+local function keep_clear(t, view)
+  if next(hers) == nil or not MATCHES[view or int(VIEW)] or not ALONE[int(GAME_MODE)] then
+    if next(away) ~= nil then away = {} end
+    if next(seat) ~= nil then seat = {} end
+    if next(led) ~= nil then led = {} end
+    if next(trail) ~= nil then trail = {} end
     return
   end
   local teams, foes, mine, friends, fighters, asked = places(TEAMS), {}, {}, {}, {}, {}
@@ -996,7 +1238,7 @@ local function keep_clear()
       end
     end
   end
-  skirmish(mine, fighters, int(TICK))
+  skirmish(mine, fighters, t or int(TICK))
   local looked, first = 0, turn
   for n = 1, #mine do
     local at = (first + n - 1) % #mine + 1
@@ -1240,8 +1482,8 @@ local function ground()
   land_at = (from + PIECE) % TILES
 end
 
-function track(tick)
-  if not MATCHES[int(VIEW)] or next(hers) == nil then
+function track(tick, view)
+  if next(hers) == nil or not MATCHES[view or int(VIEW)] then
     if on then
       hand_in()
       on = false
@@ -1327,7 +1569,7 @@ local born = (type(os) == "table" and os.time and os.time() or 0) & MASK  -- whe
 
 local function open_over(path)
   local f = io.open(path, "w+b")
-  if f then f:setvbuf("full", ROOM) end
+  if f then f:setvbuf("full", PERF.allRoom) end
   return f
 end
 
@@ -1340,9 +1582,10 @@ end
 
 -- Writes the pieces of `its` file when one of them is another than the last time.
 local function pieces(its, tick)
+  local rs = core.readString
   local changed = false
   for i, piece in ipairs(its.pieces) do
-    local now = core.readString(piece[1], piece[2])
+    local now = rs(piece[1], piece[2])
     if now ~= its.held[i] then its.held[i], changed = now, true end
   end
   if not changed then return end
@@ -1351,7 +1594,7 @@ local function pieces(its, tick)
   for i, piece in ipairs(its.pieces) do sizes[i] = piece[2] end
   its.number = its.number + 1
   local head = { its.magic, tick & MASK, #sizes, born, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
-  if not write_over(its.file, its.number, head, ("<" .. ("i4"):rep(#sizes)):pack(table.unpack(sizes)), table.concat(its.held),
+  if not write_over(its.file, its.number, head, ("<" .. ("i4"):rep(#sizes)):pack(table.unpack(sizes)), PERF.tconcat(its.held),
       ("<i4"):pack(its.number)) then
     its.held = {}  -- the next view writes it again
     error(its.path)
@@ -1368,15 +1611,16 @@ local function wished(number)
   return of ~= nil and tonumber(of) == born and number <= tonumber(last)
 end
 
-local function everything(tick, view, number)
+local function everything(tick, view, number, seed)
+  local rs = core.readString
   local units, buildings, trees, things, pictures = 0, 0, 0, 0, 0
   if MATCHES[view] then
-    units = math.max(0, math.min(int(UNITS_STATE), 2499))  -- source: UnitsState.hpp units[2500], place 0 is never used
-    buildings = math.max(0, math.min(int(BUILDING_COUNT), 1999))  -- source: BuildingsState.hpp buildings[2000]
-    trees = math.max(0, math.min(int(TREE_COUNT) - 1, 1999))
+    units = PERF.mmax(0, PERF.mmin(int(UNITS_STATE), 2499))  -- source: UnitsState.hpp units[2500], place 0 is never used
+    buildings = PERF.mmax(0, PERF.mmin(int(BUILDING_COUNT), 1999))  -- source: BuildingsState.hpp buildings[2000]
+    trees = PERF.mmax(0, PERF.mmin(int(TREE_COUNT) - 1, 1999))
     pieces(land_of, tick)
     if wished(number) then
-      things = math.max(0, math.min(int(ENTITY_COUNT) - 1, 2999))  -- source: EntityState.hpp entityArray[3000], the last used place + 1
+      things = PERF.mmax(0, PERF.mmin(int(ENTITY_COUNT) - 1, 2999))  -- source: EntityState.hpp entityArray[3000], the last used place + 1
       pieces(pics_of, tick)
       pictures = pics_of.number
     else
@@ -1386,20 +1630,35 @@ local function everything(tick, view, number)
   local place = number % RING
   local all_file = all_files[place] or open_over(place == 0 and ALL or ALL .. place)
   all_files[place] = all_file
-  local head = { "EYE1", tick & MASK, view & MASK, int(SEED) & MASK, units, UNIT_SIZE, buildings, BUILDING_SIZE, land_of.number,
+  local head = { "EYE1", tick & MASK, view & MASK, (seed or int(SEED)) & MASK, units, UNIT_SIZE, buildings, BUILDING_SIZE, land_of.number,
     born, trees, TREE_SIZE, things, ENTITY_SIZE, pictures }
-  if not write_over(all_file, number, head, units > 0 and core.readString(UNITS + UNIT_SIZE, units * UNIT_SIZE) or "",
-      buildings > 0 and core.readString(BUILDINGS + BUILDING_SIZE, buildings * BUILDING_SIZE) or "",
-      trees > 0 and core.readString(TREES + TREE_SIZE, trees * TREE_SIZE) or "",
-      things > 0 and core.readString(ENTITIES + ENTITY_SIZE, things * ENTITY_SIZE) or "", ("<i4"):pack(number)) then
+  local unitBytes = ""
+  if units > 0 then
+    if not PERF.unitsDirty and PERF.unitBlob ~= nil and units <= PERF.unitBlobCount then
+      unitBytes = units == PERF.unitBlobCount and PERF.unitBlob or PERF.unitBlob:sub(1, units * UNIT_SIZE)
+    else
+      unitBytes = rs(UNITS + UNIT_SIZE, units * UNIT_SIZE)
+    end
+  end
+  local bldBytes = ""
+  if buildings > 0 then
+    if PERF.bldBlob ~= nil and buildings <= PERF.bldBlobCount then
+      bldBytes = buildings == PERF.bldBlobCount and PERF.bldBlob or PERF.bldBlob:sub(1, buildings * BUILDING_SIZE)
+    else
+      bldBytes = rs(BUILDINGS + BUILDING_SIZE, buildings * BUILDING_SIZE)
+    end
+  end
+  if not write_over(all_file, number, head, unitBytes, bldBytes,
+      trees > 0 and rs(TREES + TREE_SIZE, trees * TREE_SIZE) or "",
+      things > 0 and rs(ENTITIES + ENTITY_SIZE, things * ENTITY_SIZE) or "", ("<i4"):pack(number)) then
     error("eye.all")
   end
 end
 
-function tell_everything(tick, view, number)
+function tell_everything(tick, view, number, seed)
   local clock = type(os) == "table" and os.clock or nil
   local t0 = clock and clock() or 0
-  if not pcall(everything, tick, view, number) then
+  if not pcall(everything, tick, view, number, seed) then
     whole.failed = whole.failed + 1
     for _, f in pairs(all_files) do pcall(f.close, f) end
     for _, f in pairs({ land_of.file, pics_of.file }) do pcall(f.close, f) end
@@ -1407,8 +1666,8 @@ function tell_everything(tick, view, number)
     for _, its in ipairs({ land_of, pics_of }) do its.file, its.held = nil, {} end
   end
   if clock then
-    local us = math.floor((clock() - t0) * 1000000)
-    whole.n, whole.last, whole.max, whole.sum = whole.n + 1, us, math.max(whole.max, us), whole.sum + us
+    local us = PERF.mmax(0, PERF.mfloor((clock() - t0) * 1000000))
+    whole.n, whole.last, whole.max, whole.sum = whole.n + 1, us, PERF.mmax(whole.max, us), whole.sum + us
   end
 end
 end  -- of everything about everybody
@@ -1422,71 +1681,104 @@ end  -- of everything about everybody
 local file, longest, number = nil, 0, 0
 local asleep, awake = WAKE .. "0", WAKE .. "1"
 
+local function load_tuning_knobs()
+  if PERF.knobsChecked then return end
+  PERF.knobsChecked = true
+  local qf = io.open("ucp/villagestudio/eye_quiet.txt", "r")
+  if qf then
+    local raw = (qf:read("*a") or ""):lower()
+    qf:close()
+    PERF.quietNoScene = true
+    if raw:find("no_wake", 1, true) or raw:find("zero_rename", 1, true) then
+      PERF.quietNoWake = true
+    end
+  end
+  local cf = io.open("ucp/villagestudio/eye_cadence.txt", "r")
+  if cf then
+    local raw = cf:read("*a") or ""
+    cf:close()
+    local n = tonumber(raw:match("%d+"))
+    if n and n >= 1 and n <= 50 then PERF.cadence = PERF.mfloor(n) end
+  end
+end
+
 local function write(text)
   if not file then
     file = io.open(OUT, "w+b")
     if not file then return false end
     file:setvbuf("full", ROOM)  -- the view goes out in one piece
     longest = 0
-    local bell = io.open(asleep, "w")
-    if bell then bell:close() end
-    os.remove(awake)
+    if not PERF.quietNoWake then
+      local bell = io.open(asleep, "w")
+      if bell then bell:close() end
+      os.remove(awake)
+    end
   end
   number = number + 1
   text = ('{"write":%d,"ring":%d,"cost":{"n":%d,"last":%d,"max":%d,"sum":%d,"read":%d,"reflex":%d,"track":%d},'
     .. '"whole":{"n":%d,"last":%d,"max":%d,"sum":%d,"failed":%d},%s,"written":%d}')
     :format(number, RING, cost.n, cost.last, cost.max, cost.sum, cost.read, cost.reflex or 0, cost.track or 0, whole.n, whole.last, whole.max,
       whole.sum, whole.failed, text, number)
-  longest = math.max(longest, #text)
-  if not (file:seek("set", 0) and file:write(text, (" "):rep(longest - #text)) and file:flush()) then return false end
-  if os.rename(asleep, awake) then asleep, awake = awake, asleep end
+  local pad = longest - #text
+  if pad < 0 then longest, pad = #text, 0 end
+  local okWrite = file:seek("set", 0) and (pad > 0 and file:write(text, PERF.srep(" ", pad)) or file:write(text)) and file:flush()
+  if not okWrite then return false end
+  if not PERF.quietNoWake then
+    if os.rename(asleep, awake) then asleep, awake = awake, asleep end
+  end
   return true
 end
 
 local lastStep = -1
 
 function M.tick()
-  pcall(keep_seats)  -- first, and at every call: also while tick and screen stand
+  load_tuning_knobs()
   local t, v = int(TICK), int(VIEW)
-  if t ~= lastTick or v ~= lastView then
+  pcall(keep_seats, t, v)  -- first, and at every call: also while tick and screen stand
+  local seed = int(SEED)
+  local changed = (v ~= lastView) or (seed ~= PERF.lastSeed) or (kept ~= PERF.lastKept) or (t < lastTick) or (lastTick < 0)
+  local dueWrite = changed or (t ~= lastTick and (PERF.cadence <= 1 or not MATCHES[v] or t <= 20 or (t - lastTick) >= PERF.cadence))
+  if dueWrite or t ~= lastStep then
     -- when even that breaks off nobody is there, and no view tells of them: the last whole one stays
-    if not pcall(look_over) then folk, folk_count = {}, nil end
+    if not pcall(look_over) then folk, folk_count, PERF.unitBlob, PERF.unitBlobCount = {}, nil, nil, 0 end
   end
   if t ~= lastStep then
     lastStep, now_at = t, t
     local began = type(os) == "table" and os.clock and os.clock()
-    if not pcall(sidestep) then dodge_failed = dodge_failed + 1 end
-    if not pcall(keep_clear) then clear_failed = clear_failed + 1 end
-    if began then cost.reflex = (cost.reflex or 0) + math.floor((os.clock() - began) * 1000000) end
+    if not pcall(sidestep, v) then dodge_failed = dodge_failed + 1 end
+    if not pcall(keep_clear, t, v) then clear_failed = clear_failed + 1 end
+    if began then cost.reflex = (cost.reflex or 0) + PERF.mfloor((os.clock() - began) * 1000000) end
     began = type(os) == "table" and os.clock and os.clock()
-    if not pcall(track, t) then track_failed, on = track_failed + 1, false end
-    if began then cost.track = (cost.track or 0) + math.floor((os.clock() - began) * 1000000) end
+    if not pcall(track, t, v) then track_failed, on = track_failed + 1, false end
+    if began then cost.track = (cost.track or 0) + PERF.mfloor((os.clock() - began) * 1000000) end
   elseif not MATCHES[v] and on then
-    pcall(track, t)  -- the match is over: what is left of it goes into the file
+    pcall(track, t, v)  -- the match is over: what is left of it goes into the file
   end
-  -- every game tick, and whenever the screen changes while the tick stands: after a saved game was loaded, the one view
-  -- of that tick still said "main menu" and no other followed while the game was held (measured 23.12.2026, shc pruefe)
-  if t == lastTick and v == lastView then return end
+  -- every game tick (default cadence = 1, 0 dropped ticks for Recorder), and whenever screen/seed/seat changes while tick stands
+  if not dueWrite then return end
   local clock = type(os) == "table" and os.clock or nil
   local t0 = clock and clock() or 0
-  local ok, text = pcall(snapshot, t)
+  local ok, text = pcall(snapshot, t, v, seed)
   if not ok then return end
   local t1 = clock and clock() or 0
-  tell_everything(t, v, number + 1)  -- before eye.json, whose bell wakes who waits for both; it has a cost of its own
+  if not PERF.quietNoScene then
+    tell_everything(t, v, number + 1, seed)  -- before eye.json, whose bell wakes who waits for both; it has a cost of its own
+  end
   local t2 = clock and clock() or 0
   local called, written = pcall(write, text)
   -- a view that could not be written is NOT counted as written, and neither is the one before it: the next call writes,
   -- whatever tick and screen it finds - also when that is the first call of the next match at the same tick
   if not (called and written) then
     if file then pcall(file.close, file) end
-    file, lastTick, lastView = nil, -1, -1
+    file, lastTick, lastView, PERF.lastSeed = nil, -1, -1, nil
     return
   end
-  lastTick, lastView = t, v
+  lastTick, lastView, PERF.lastSeed, PERF.lastKept = t, v, seed, kept
   if clock then  -- cost of this view in microseconds, shown with the next one
-    local us = math.floor((clock() - t0 - (t2 - t1)) * 1000000)
+    local read_us = PERF.mmax(0, PERF.mfloor((t1 - t0) * 1000000))
+    local us = PERF.mmax(read_us, PERF.mfloor((clock() - t0 - (t2 - t1)) * 1000000))
     cost.n = cost.n + 1; cost.last = us; cost.sum = cost.sum + us
-    cost.read = cost.read + math.floor((t1 - t0) * 1000000)
+    cost.read = cost.read + read_us
     if us > cost.max then cost.max = us end
   end
 end

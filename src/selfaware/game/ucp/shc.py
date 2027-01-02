@@ -151,6 +151,17 @@ def _kanal():
     return B
 
 
+PEEK_LINE = re.compile(r"PEEK 0x([0-9A-F]{8}): ([0-9A-F ]+)")
+
+
+def reply_log_path():
+    """Path to the fast zero-console bridge reply channel (ucp/villagestudio/antwort.log)."""
+    channel = _kanal()
+    if hasattr(channel, "reply_log_path"):
+        return channel.reply_log_path()
+    return os.path.join(os.path.dirname(channel.BEFEHL), "antwort.log")
+
+
 def senden(liste, warte=None, bis=None):
     """Befehlsliste (mit ids) in EINEM Aufruf schicken - im Menue kommen Knoepfe nur als Liste an (Partie-starten.md, gemessen
     15.11.). Gibt die neuen Modul-Logzeilen zurueck. Ohne Angabe gilt die eine Obergrenze des Kanals (befehl.sende); gibt ein
@@ -171,11 +182,7 @@ def lesen(stellen, warte=None):
     z = senden(
         [{"peek": a, "worte": n} for a, n in stellen], warte, bis="PEEK 0x%08X" % stellen[-1][0]
     )
-    aus = {}
-    for zeile in z:
-        m = re.search(r"PEEK 0x([0-9A-F]{8}): ([0-9A-F ]+)", zeile)
-        if m:
-            aus[int(m.group(1), 16)] = [int(w, 16) & 0xFFFFFFFF for w in m.group(2).split()]
+    aus = peeks_in(z)
     fehlt = [hex(a) for a, _ in stellen if a not in aus]
     if fehlt:
         raise Fehler("keine Antwort auf peek %s" % ", ".join(fehlt))
@@ -1012,12 +1019,13 @@ def karten(teil=""):
 
 
 def peeks_in(lines):
-    """{address: [words]} (unsigned) from the bridge's PEEK lines."""
+    """{address: [words]} (unsigned) from the bridge's PEEK lines (supports both single and kurz-batched lines)."""
     found = {}
     for line in lines:
-        m = re.search(r"PEEK 0x([0-9A-F]{8}): ([0-9A-F ]+)", line)
-        if m:
-            found[int(m.group(1), 16)] = [int(w, 16) & 0xFFFFFFFF for w in m.group(2).split()]
+        for match in PEEK_LINE.finditer(line):
+            found[int(match.group(1), 16)] = [
+                int(word, 16) & 0xFFFFFFFF for word in match.group(2).split()
+            ]
     return found
 
 
