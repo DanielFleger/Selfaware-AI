@@ -26,6 +26,7 @@ The functions that read the bridge's lines are plain text work and are tested wi
 import re
 import threading
 import typing
+from dataclasses import dataclass
 
 # A computer place becomes hers by TWO writes: its human entry to 1 and its AI type to 0. The computer player the lobby
 # put there (currentAI) stays named. What each field does, measured in vanilla on 24.12.2026:
@@ -203,7 +204,12 @@ AIMS = {
     "ground": "boden",
     "wall": "mauerfeld",
 }
-BY_NUMBER = ("building", "tent", "man", "leave")  # the orders at something that has a number in one of the game's lists
+BY_NUMBER = (
+    "building",
+    "tent",
+    "man",
+    "leave",
+)  # the orders at something that has a number in one of the game's lists
 TO_A_TILE = ("walk", "run", "first")  # the orders that lead to a tile
 # The word that makes the bridge hand a walk to the game as the game's own move command, like a click. A bridge that does not know
 # it lets the unit walk as ever. source: logik.lua, "wieKlick"
@@ -254,6 +260,8 @@ QUEUED = re.compile(
 BARRED = re.compile(r"LORDSPERRE: Angriff auf den gegnerischen Lord (\d+)")
 KEPT = re.compile(r"HALTEN Tick \d+: \d+ Einheiten festgehalten")  # source: logik.lua, "halten"
 UNSTAMPED = "nicht gestempelt"  # source: logik.lua befehlAbsetzen, "ABSENDER: Eintrag ... - Befehl %d nicht gestempelt"
+DISPATCH_RESULT_LINE = re.compile(r"\bDISPATCH_RESULT\s+(.*)$")
+DISPATCH_TERMINAL_STATES = frozenset({"dispatched", "rejected", "superseded"})
 
 
 class Told(typing.NamedTuple):
@@ -264,6 +272,70 @@ class Told(typing.NamedTuple):
     answer: str
     spot: tuple | None = None
     place: int = 0
+
+
+@dataclass(frozen=True)
+class DispatchOutcome:
+    """Correlated per-command dispatch outcome reported by `logik.lua` after actual execution.
+
+    `ok` is True ONLY when `status == "dispatched"` and `commands > 0` (at least one engine
+    command was actually emitted). `bool(outcome)` returns `outcome.ok`.
+    """
+
+    ok: bool
+    status: str
+    reason: str
+    ref: str = ""
+    art: int = 0
+    target: int = 0
+    uid: int = 0
+    tile: int = -1
+    spot: tuple[int, int] | None = None
+    adjusted: bool = False
+    tribe: int = 0
+    commands: int = 0
+    tick: int = 0
+
+    def __bool__(self) -> bool:
+        return self.ok
+
+
+def parse_dispatch_results(lines) -> list[DispatchOutcome]:
+    """Parse structured `DISPATCH_RESULT key=value ...` lines emitted by `logik.lua`."""
+    results: list[DispatchOutcome] = []
+    for line in lines:
+        m = DISPATCH_RESULT_LINE.search(line)
+        if not m:
+            continue
+        fields = {}
+        for token in m.group(1).strip().split():
+            if "=" in token:
+                key, value = token.split("=", 1)
+                fields[key] = value
+        status = fields.get("status", "unknown")
+        reason = fields.get("reason", "unknown")
+        commands = int(fields.get("commands", 0))
+        x = int(fields.get("x", -1))
+        y = int(fields.get("y", -1))
+        spot = (x, y) if (x >= 0 and y >= 0) else None
+        results.append(
+            DispatchOutcome(
+                ok=(status == "dispatched" and commands > 0),
+                status=status,
+                reason=reason,
+                ref=fields.get("ref", ""),
+                art=int(fields.get("art", 0)),
+                target=int(fields.get("target", 0)),
+                uid=int(fields.get("uid", 0)),
+                tile=int(fields.get("tile", -1)),
+                spot=spot,
+                adjusted=(fields.get("adjusted", "false").lower() == "true"),
+                tribe=int(fields.get("tribe", 0)),
+                commands=commands,
+                tick=int(fields.get("tick", 0)),
+            )
+        )
+    return results
 
 
 def in_parts(units):
@@ -585,6 +657,8 @@ class Hands:
     def __init__(self, send, slot):
         self.send = send
         self.slot = slot
+        self._dispatch_seq = 0
+        self.last_dispatch: DispatchOutcome | None = None
         self.tick = None  # the tick at which the game took her last order, as far as the bridge named one (stamped)
         self.stopped = None  # (the men she stopped before their last orders, how many ticks that took), None when nobody
         self.logs = {}  # tree -> the logs left in it, from the last list of all trees (tree_list)
@@ -874,6 +948,276 @@ class Hands:
         """The tiles between two corners that carry a wall, read from the game's map of ways."""
         return wall_tiles(self.ground(read_file, low, high))
 
+    def _next_dispatch_ref(self) -> str:
+        self._dispatch_seq += 1
+        return f"s{self.slot}-{self._dispatch_seq}"
+
+    def dispatch_status(self, ref) -> DispatchOutcome | None:
+        """Query `logik.lua` (`cmd.dispatchStatus`) for the actual dispatch outcome of `ref`."""
+        ref_str = str(ref)
+        lines = self.send([{"player": self.slot, "dispatchStatus": {"ref": ref_str}}])
+        self.stamped(lines)
+        matched = [row for row in parse_dispatch_results(lines) if row.ref == ref_str]
+        return matched[-1] if matched else None
+
+    def await_dispatch(self, ref, *, initial_lines=(), max_polls=24) -> DispatchOutcome:
+        """Correlate delayed bridge dispatch execution for `ref` until a terminal outcome arrives.
+
+        NEVER reports `ok=True` when Lua rejected the command or emitted zero engine commands.
+        """
+        ref_str = str(ref)
+        for row in reversed(parse_dispatch_results(initial_lines)):
+            if row.ref == ref_str and row.status in DISPATCH_TERMINAL_STATES:
+                self.last_dispatch = row
+                return row
+        last_seen: DispatchOutcome | None = None
+        for _ in range(max(1, int(max_polls))):
+            row = self.dispatch_status(ref_str)
+            if row is None:
+                outcome = DispatchOutcome(
+                    ok=False,
+                    status="rejected",
+                    reason="uncorrelated_dispatch",
+                    ref=ref_str,
+                    commands=0,
+                )
+                self.last_dispatch = outcome
+                return outcome
+            last_seen = row
+            if row.status in DISPATCH_TERMINAL_STATES:
+                self.last_dispatch = row
+                return row
+            if row.status == "unknown":
+                outcome = DispatchOutcome(
+                    ok=False,
+                    status="rejected",
+                    reason=row.reason or "not_found",
+                    ref=ref_str,
+                    commands=0,
+                    tick=row.tick,
+                )
+                self.last_dispatch = outcome
+                return outcome
+        outcome = DispatchOutcome(
+            ok=False,
+            status="timeout",
+            reason="dispatch_timeout",
+            ref=ref_str,
+            commands=0,
+            tick=last_seen.tick if last_seen is not None else 0,
+        )
+        self.last_dispatch = outcome
+        return outcome
+
+    def _dispatch_correlated(self, payload, *, correlate=True, max_polls=24) -> DispatchOutcome:
+        ref = str(payload.get("ref") or self._next_dispatch_ref())
+        order_body = dict(payload)
+        order_body["ref"] = ref
+        order = {"player": self.slot, "angriff": order_body}
+        lines = self.send([order])
+        text = self.stamped(lines)
+        parsed = [row for row in parse_dispatch_results(lines) if row.ref == ref]
+        if not parsed and "ANGRIFF" not in text:
+            raise NoAnswer("ANGRIFF")
+        for row in reversed(parsed):
+            if row.status in DISPATCH_TERMINAL_STATES:
+                self.last_dispatch = row
+                return row
+        if "abgelehnt" in text:
+            outcome = DispatchOutcome(
+                ok=False,
+                status="rejected",
+                reason="bridge_rejected",
+                ref=ref,
+                commands=0,
+                tick=self.tick or 0,
+            )
+            self.last_dispatch = outcome
+            return outcome
+        if correlate:
+            return self.await_dispatch(ref, initial_lines=lines, max_polls=max_polls)
+        outcome = DispatchOutcome(
+            ok=False,
+            status="queued",
+            reason="pending_dispatch",
+            ref=ref,
+            commands=0,
+            tick=self.tick or 0,
+        )
+        self.last_dispatch = outcome
+        return outcome
+
+    def attack_wall(
+        self,
+        units,
+        tile=None,
+        owner=None,
+        *,
+        exact=True,
+        radius=0,
+        tile_index=None,
+        stance=None,
+        correlate=True,
+        max_polls=24,
+    ) -> DispatchOutcome:
+        """Order units/siege to attack an enemy wall tile (`UIT_ATTACK_WALL = 23`).
+
+        When `exact=True` (default), targets the exact `(x, y)` / `tile_index` without silent
+        redirection and correlates actual `logik.lua` dispatch outcome (`ok` is True ONLY when
+        Lua actually emitted engine commands). Preserves 32-bit terrain indices (`> 65,535`).
+        """
+        unit_ids = [int(nr) for nr in units]
+        if not unit_ids:
+            outcome = DispatchOutcome(
+                ok=False, status="rejected", reason="no_valid_units", art=23, commands=0
+            )
+            self.last_dispatch = outcome
+            return outcome
+        if tile is None and tile_index is None:
+            outcome = DispatchOutcome(
+                ok=False, status="rejected", reason="missing_wall", art=23, commands=0
+            )
+            self.last_dispatch = outcome
+            return outcome
+        wall_spec: dict[str, typing.Any] = {
+            "exact": bool(exact),
+            "radius": 0 if exact else max(0, int(radius)),
+        }
+        if tile is not None:
+            wall_spec["x"] = int(tile[0])
+            wall_spec["y"] = int(tile[1])
+        if tile_index is not None:
+            wall_spec["tile"] = int(tile_index)
+        if owner is not None:
+            wall_spec["owner"] = int(owner)
+        payload: dict[str, typing.Any] = {"einheiten": unit_ids, "mauer": wall_spec}
+        if stance is not None:
+            payload["haltung"] = stance
+        return self._dispatch_correlated(payload, correlate=correlate, max_polls=max_polls)
+
+    def attack_building(
+        self,
+        units,
+        building_id,
+        *,
+        target_uid=None,
+        target_kind=None,
+        stance=None,
+        correlate=True,
+        max_polls=24,
+    ) -> DispatchOutcome:
+        """Order units/siege to attack a building (`UIT_ATTACK_BUILDING = 9`) with optional
+        dispatch-time UID/kind verification and correlated outcome reporting."""
+        unit_ids = [int(nr) for nr in units]
+        if not unit_ids:
+            outcome = DispatchOutcome(
+                ok=False, status="rejected", reason="no_valid_units", art=9, commands=0
+            )
+            self.last_dispatch = outcome
+            return outcome
+        payload: dict[str, typing.Any] = {
+            "einheiten": unit_ids,
+            "gebaeude": int(building_id),
+        }
+        if target_uid is not None:
+            payload["ziel_uid"] = int(target_uid)
+        if target_kind is not None:
+            payload["ziel_art"] = int(target_kind)
+        if stance is not None:
+            payload["haltung"] = stance
+        return self._dispatch_correlated(payload, correlate=correlate, max_polls=max_polls)
+
+    def construct_siege(
+        self,
+        units,
+        building_id,
+        *,
+        target_uid=None,
+        target_kind=None,
+        correlate=None,
+        max_polls=24,
+    ):
+        """Order engineers to construct an own siege tent (`UIT_CONSTRUCT_SIEGE_EQUIPMENT = 15`)
+        via `cmd.angriff` with `zelt` (OpenSHC `placeSiegeTentAtAttackAngle.cpp:46-48`).
+
+        When `target_uid`, `target_kind`, or `correlate` is supplied, forwards UID/kind verification
+        and returns a correlated `DispatchOutcome` (never reporting `ok=True` when Lua emitted zero
+        engine commands). Legacy 2-argument calls keep backwards-compatible payload & `bool` return.
+        """
+        unit_ids = [int(nr) for nr in units]
+        verified = target_uid is not None or target_kind is not None or correlate is not None
+        if not unit_ids:
+            if not verified:
+                return False
+            outcome = DispatchOutcome(
+                ok=False, status="rejected", reason="no_valid_units", art=15, commands=0
+            )
+            self.last_dispatch = outcome
+            return outcome
+        payload: dict[str, typing.Any] = {"einheiten": unit_ids, "zelt": int(building_id)}
+        if not verified:
+            order = {"player": self.slot, "angriff": payload}
+            lines = self.ask(order, "ANGRIFF")
+            text = self.stamped(lines)
+            parsed = parse_dispatch_results(lines)
+            if parsed:
+                self.last_dispatch = parsed[-1]
+                return bool(parsed[-1].ok)
+            return ("eingereiht" in text or "angenommen" in text) and "abgelehnt" not in text
+        if target_uid is not None:
+            payload["ziel_uid"] = int(target_uid)
+        if target_kind is not None:
+            payload["ziel_art"] = int(target_kind)
+        do_correlate = True if correlate is None else bool(correlate)
+        return self._dispatch_correlated(payload, correlate=do_correlate, max_polls=max_polls)
+
+    def man_siege(
+        self,
+        units,
+        engine_unit_id,
+        *,
+        target_uid=None,
+        target_kind=None,
+        correlate=None,
+        max_polls=24,
+    ):
+        """Order engineers to man an own siege engine (`UIT_MAN_SIEGE_EQUIPMENT = 16`)
+        via `cmd.angriff` with `besetzen` (OpenSHC `UpdateBallista.cpp:197`, `UpdateCatapult.cpp:214`).
+
+        When `target_uid`, `target_kind`, or `correlate` is supplied, forwards UID/kind verification
+        and returns a correlated `DispatchOutcome` (never reporting `ok=True` when Lua emitted zero
+        engine commands). Legacy 2-argument calls keep backwards-compatible payload & `bool` return.
+        """
+        unit_ids = [int(nr) for nr in units]
+        verified = target_uid is not None or target_kind is not None or correlate is not None
+        if not unit_ids:
+            if not verified:
+                return False
+            outcome = DispatchOutcome(
+                ok=False, status="rejected", reason="no_valid_units", art=16, commands=0
+            )
+            self.last_dispatch = outcome
+            return outcome
+        payload: dict[str, typing.Any] = {
+            "einheiten": unit_ids,
+            "besetzen": int(engine_unit_id),
+        }
+        if not verified:
+            order = {"player": self.slot, "angriff": payload}
+            lines = self.ask(order, "ANGRIFF")
+            text = self.stamped(lines)
+            parsed = parse_dispatch_results(lines)
+            if parsed:
+                self.last_dispatch = parsed[-1]
+                return bool(parsed[-1].ok)
+            return ("eingereiht" in text or "angenommen" in text) and "abgelehnt" not in text
+        if target_uid is not None:
+            payload["ziel_uid"] = int(target_uid)
+        if target_kind is not None:
+            payload["ziel_art"] = int(target_kind)
+        do_correlate = True if correlate is None else bool(correlate)
+        return self._dispatch_correlated(payload, correlate=do_correlate, max_polls=max_polls)
+
     def targets(self, walks):
         """For each walk (units, tile) the tile nearest to `tile` that the game takes as a destination for the first of the
         units, or None when it takes none within WIDE rings. Asked of the bridge's way test, all walks in one question:
@@ -1161,7 +1505,9 @@ class Press:
         # place -> {number: the tiles on which he turns on his way out of fire}; her brain puts a new table there at every look
         self.weaves = {}
         self.turned = {}  # number -> (these tiles, how many of them he has been sent to)
-        self.anew = set()  # whom her brain has sent somewhere since then: he goes on at the turn nearest to him
+        self.anew = (
+            set()
+        )  # whom her brain has sent somewhere since then: he goes on at the turn nearest to him
         self.wove = None  # the tick at which it last looked how far they are
         self.astray = {}  # number -> (the tile he stands on instead, for how many looks)
         self.kinds = {}  # number -> what kind of unit he was when it first looked whether he is there

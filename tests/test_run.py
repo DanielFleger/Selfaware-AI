@@ -235,6 +235,8 @@ class Bridge:
     def answer(self, c):
         """reply(), with the warning in front for the words of `late_warning`: the bridge stamps an order for units
         when it works its queue off, and its warning then stands in whatever answer comes next."""
+        if "dispatchStatus" in c:
+            return self.reply(c)
         word = [w for w in hands.COMMANDS if w in c][0]
         late = [
             "[villagestudio]: ABSENDER: Eintrag 5 passt nicht (Art 28, Zustand 0) - Befehl 28 nicht gestempelt"
@@ -242,6 +244,12 @@ class Bridge:
         return (late if word in self.late_warning else []) + self.reply(c)
 
     def reply(self, c):
+        if "dispatchStatus" in c:
+            ref = c["dispatchStatus"].get("ref", "")
+            return [
+                "[villagestudio]: DISPATCH_RESULT ref=%s status=dispatched reason=ok art=9 commands=2 tick=9"
+                % ref
+            ]
         word = [w for w in hands.COMMANDS if w in c][0]
         if self.silent.get(word, 0) > 0:
             self.silent[word] -= 1
@@ -2377,7 +2385,9 @@ def test_a_match_she_plays_gives_a_record_that_reads_back(tmp_path):
     assert lines[0]["game"] == GAME and [place["place"] for place in lines[0]["places"]] == [1, 2]
 
 
-def test_what_a_match_teaches_is_kept_when_the_game_ends_and_a_broken_record_keeps_her_from_nothing(monkeypatch):
+def test_what_a_match_teaches_is_kept_when_the_game_ends_and_a_broken_record_keeps_her_from_nothing(
+    monkeypatch,
+):
     kept, said = [], []
 
     def read(path):
@@ -3610,7 +3620,9 @@ def test_she_builds_one_market_right_after_her_granary():
 @pytest.mark.usefixtures("archers_due")
 def test_food_beyond_her_cushion_is_sold_a_lot_at_a_time_and_said_once():
     # Daniel 25.12.2026: sell what lies beyond her cushion (economy.food_kept): 30 for 100 people
-    p, said, notes, bridge, world, locked = seated(first={"food": 35, "population": 100, "housing": 100})
+    p, said, notes, bridge, world, locked = seated(
+        first={"food": 35, "population": 100, "housing": 100}
+    )
     p.step(scene(3, world, food=35, population=100, housing=100, buildings=MARKET))
     assert bridge.sales() == [FRUIT]
     assert said == [
@@ -3632,7 +3644,9 @@ def test_food_beyond_her_cushion_is_sold_a_lot_at_a_time_and_said_once():
         scene(4, world, food=35, population=100, housing=100, buildings=MARKET)
     )  # the lot is not off her stock yet
     assert bridge.sales() == [FRUIT]
-    p.step(scene(5, world, food=40, population=100, housing=100, buildings=MARKET))  # another stock: the next lot
+    p.step(
+        scene(5, world, food=40, population=100, housing=100, buildings=MARKET)
+    )  # another stock: the next lot
     assert bridge.sales() == [FRUIT, FRUIT] and len(said) == 1
     p.step(
         scene(6, world, food=34, population=100, housing=100, buildings=MARKET)
@@ -5388,20 +5402,34 @@ def test_at_the_end_of_a_month_she_reckons_up_what_her_strikes_have_come_to():
     assert (note["sent"], note["lost"], note["razed"], note["worth"]) == (6, 1, [[19, 1]], worth)
     ((enemy, took, lost, ticks),) = note["book"]
     assert enemy == 1 and note["killed"] == [0, 0]
-    assert 0 < took <= run.raid.House(1, 1, 19, AT_HIS_GRANARY).razed and 0 < lost <= 60 and ticks > 0
+    assert (
+        0 < took <= run.raid.House(1, 1, 19, AT_HIS_GRANARY).razed and 0 < lost <= 60 and ticks > 0
+    )
 
 
 def test_she_raises_mounted_archers_and_has_a_name_for_everybody_she_can_raise():
     assert set(run.RECRUITS) >= set(run.army.PRICE)
     p, said, notes, bridge, world, locked = seated()
     p.council.wants_riders = lambda _s, _have: (1, 3, True)
-    p.step(scene(3, world, archers(ARCHERS_HOME), peasants=2, gold=1000, buildings=dict(AFTER_OPENING), workers=STAFF))
+    p.step(
+        scene(
+            3,
+            world,
+            archers(ARCHERS_HOME),
+            peasants=2,
+            gold=1000,
+            buildings=dict(AFTER_OPENING),
+            workers=STAFF,
+        )
+    )
     assert [sent["werbe"]["typ"] for sent in bridge.sent if "werbe" in sent] == [74, 74]
     assert sum("2 berittene Bogenschützen" in line for line in said) == 1
     # the gold of those for whom no peasant is there yet works until one is
     p.open_needs = [{"purpose": "harry", "missing": 9, "unit_type": 74}]
     rich = {"blind": True, "gold": 5000}
-    kept = p.gold_to_spare(dict(rich, idle_peasants=0)) - p.gold_to_spare(dict(rich, idle_peasants=2))
+    kept = p.gold_to_spare(dict(rich, idle_peasants=0)) - p.gold_to_spare(
+        dict(rich, idle_peasants=2)
+    )
     assert kept == 2 * run.army.PRICE[74]
 
 
@@ -5425,7 +5453,9 @@ def test_her_mounted_archers_ride_out_she_says_so_once_and_reckons_up_at_the_end
     p.step(scene(2400, world, monks(1) + there[:3] + left))
     (note,) = [event for event in notes.of("event") if event["name"] == "riders"]
     assert (note["killed"], note["lost"]) == ([1, 0], 1) and note["book"][0][0] == 1
-    assert sum("berittenen Bogenschützen bisher: Sie haben 1 Arbeiter" in line for line in said) == 1
+    assert (
+        sum("berittenen Bogenschützen bisher: Sie haben 1 Arbeiter" in line for line in said) == 1
+    )
 
 
 def test_a_worker_who_falls_beside_her_assassins_is_in_their_book():
@@ -6413,9 +6443,7 @@ def test_she_buys_the_wood_her_next_building_lacks_with_gold_she_can_spare():
     stands = dict(MARKET, **{"2:3": 1, "2:19": 1})
     idle = {"peasants": 1, "food": 50, "workers": {"2:3": 1}, "buildings": stands, **LATER}
     spare = run.army.GOLD_RESERVE + 20  # a lot of wood costs 20 gold
-    guard = archers(
-        ARCHERS_HOME
-    )  # her guard is complete: no need for fighters takes her gold
+    guard = archers(ARCHERS_HOME)  # her guard is complete: no need for fighters takes her gold
     p.step(scene(3, world, guard, wood=2, gold=spare, **idle))  # an apple farm costs 5: three short
     assert bridge.buys() == [W.WOOD] and bridge.builds() == []
     told = orders(notes, "buy")[0]
@@ -7460,7 +7488,10 @@ def test_she_says_what_the_next_peasant_is_for_whenever_that_changes():
         "Takt 4: Der nächste Bauer: Überfall (Gold je Takt: Arbeit 0.020, Überfall 0.070).",
         "Takt 6: Der nächste Bauer: Arbeit (Gold je Takt: Arbeit 0.020, Überfall 0.020).",
     ]
-    assert [e.get("aim") for e in notes.of("event") if e["name"] == "peasant_for"] == ["houses", None]
+    assert [e.get("aim") for e in notes.of("event") if e["name"] == "peasant_for"] == [
+        "houses",
+        None,
+    ]
 
 
 def test_what_her_castle_has_a_use_for_goes_there_before_men_who_bring_less():

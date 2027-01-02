@@ -20,13 +20,19 @@ FULL_ID, CURRENT_AI, TEAMS = (
     0x0191DE7C,
     0x0117D548,
 )  # source: ai/eye/eye.lua FULL_ID, CURRENT_AI, TEAMS
+PLAYER_ALIVE, PLAYER_POSITIONS = (
+    0x0117EF40,
+    0x01A275D0,
+)  # source: ai/eye/eye.lua PLAYER_ALIVE (short[9]), PLAYER_POSITIONS (byte[8])
 MAP_NAME, LETTERS = 0x01A22F9C, 64  # source: ai/eye/eye.lua MAP_NAME, map_name
 
 
 def width(address):
-    """How many bytes the number at this address has: a letter one, the eye's numbers of a unit or a building two, others four."""
-    if 0 <= address - MAP_NAME < LETTERS:
+    """How many bytes the number at this address has: a letter or spawn position one, a unit/building/alive field two, others four."""
+    if 0 <= address - MAP_NAME < LETTERS or 0 <= address - PLAYER_POSITIONS < 8:
         return 1
+    if 0 <= address - PLAYER_ALIVE < 18:
+        return 2
     of_a_unit = 0 <= address - UNITS < (MOST_UNITS + 1) * UNIT_SIZE
     of_a_building = 0 <= address - BUILDINGS < (MOST_BUILDINGS + 1) * BUILDING_SIZE
     return 2 if of_a_unit or of_a_building else 4

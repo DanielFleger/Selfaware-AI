@@ -204,6 +204,8 @@ AIM = {
     "guard": "at",
     "move": "to",
     "attack": "target",
+    "attack_ground": "to",
+    "attack_building": "building",
     "burn": "building",
     "raze": "building",
     "dig": "to",
@@ -386,12 +388,16 @@ def needs(s):
         comers = collections.Counter(kinds_of.get(place)) - both.get(place, nobody)
         # a man for each whom none of her shooters is left for: whoever wins but comes to them one after the other lets the others
         # burn and tear down meanwhile. Those at her houses her shooters at the keep do not reach
-        heads = max(0, heads_of.get(place, 0) - both.get(place, nobody).total() - ranged) + away.total()
+        heads = (
+            max(0, heads_of.get(place, 0) - both.get(place, nobody).total() - ranged) + away.total()
+        )
         # those at her houses are reckoned on their own: her shooters at the keep are no help against them
         against += [(place, comers, mine, heads - guard)] if comers or not away else []
         against += [(place, away, front, heads - guard)] if away else []
     for place, kinds, beside, least in against:
-        if not kinds and least > 0:  # of whom she knows only how many they are: a swordsman for each
+        if (
+            not kinds and least > 0
+        ):  # of whom she knows only how many they are: a swordsman for each
             wanted.append((least * PRICE[ARAB_SWORDSMAN], least, ARAB_SWORDSMAN, -place))
         elif kinds:
             has = s.get("gold", 0) - GOLD_RESERVE, s.get("idle_peasants", 0)
@@ -718,7 +724,10 @@ class Council:
         self.lookouts = lookout.Lookouts()  # her assassins at home: where each of them waits
         self.scouts = lookout.Lookouts(1)  # and her slaves without a raid
         self.ring = {}  # shooter at home -> his tile in the ring around her keep (_ring)
-        self.ring_tiles, self.ringed = [], None  # its tiles, and (how many, their reach, when) they were looked for
+        self.ring_tiles, self.ringed = (
+            [],
+            None,
+        )  # its tiles, and (how many, their reach, when) they were looked for
         self.diggers = set()  # her slaves at the moat (_dig)
         self.defending = set()  # her slaves who go at an enemy at home (_tasks)
         self.by_lord = (
@@ -792,7 +801,11 @@ class Council:
         rest = [nr for nr in rest if nr not in self.by_lord]
         plan.append((rest, self._order(s, "guard", "guard", gather, "guard_home", s["me"])))
         on_keep = [nr for nr in ranged if nr not in used]
-        plan += self._part("strike", lambda seen: self._cover(seen, [nr for nr in on_keep if nr not in self.riders.out]), s)
+        plan += self._part(
+            "strike",
+            lambda seen: self._cover(seen, [nr for nr in on_keep if nr not in self.riders.out]),
+            s,
+        )
         on_keep = [nr for nr in on_keep if nr not in self.escort.out]
         plan += self._part("riders", lambda seen: self._ride(seen, on_keep), s)
         on_keep = [nr for nr in on_keep if nr not in self.riders.out]
@@ -860,7 +873,9 @@ class Council:
         away = distance(at, home)
         if away > LORD_AT_HOME or (self.lord_out and away > KEEP_TILES):
             order = self._order(s, "guard", "guard", home, "lord_returns", s["me"])
-            return [([nr], dict(order, first=True))]  # like a click: only that takes him out of a fight
+            return [
+                ([nr], dict(order, first=True))
+            ]  # like a click: only that takes him out of a fight
         self.lord_out = False
         self.given.pop(nr, None)
         return []
@@ -893,7 +908,9 @@ class Council:
                 continue
             way = known[nr] if nr in known and known[nr][0] == goal else None
             if scene is not None:
-                way = self._way_home(scene(), s["kinds"].get(nr), tuple(here), goal, nr, way, nr in news)
+                way = self._way_home(
+                    scene(), s["kinds"].get(nr), tuple(here), goal, nr, way, nr in news
+                )
             if way:
                 self.led[nr] = way
         return []
@@ -935,7 +952,11 @@ class Council:
             self.ring = {}
             return self.ring
         now = len(men), s.get("reach", 0)
-        if self.ringed is None or self.ringed[:2] != now or not 0 <= s["tick"] - self.ringed[2] < lookout.ANEW:
+        if (
+            self.ringed is None
+            or self.ringed[:2] != now
+            or not 0 <= s["tick"] - self.ringed[2] < lookout.ANEW
+        ):
             self.ringed = *now, s["tick"]
             self.ring_tiles = [tile for tile in ground(ring(s["home"], *now)) if tile is not None]
         shooters = s.get("shooters", ())
@@ -1009,7 +1030,11 @@ class Council:
             # a shooter the game still counts as a recruit hears it as the game's own move command (hands.order, "first"): it
             # would lead him back to the post from wherever another order brings him. Two of them stood there from tick 2,400
             # to 13,277 of a match of 29.12.2026 (DD-Berichte/SAI/belege/2026-12-29_partie-1725/wer_tut_was.txt)
-            new = [nr for nr in rest if order["verb"] in ("guard", "move") and nr in s.get("recruits", ())]
+            new = [
+                nr
+                for nr in rest
+                if order["verb"] in ("guard", "move") and nr in s.get("recruits", ())
+            ]
             if new:
                 found.append((new, dict(order, first=True)))
                 rest = [nr for nr in rest if nr not in new]
@@ -1149,7 +1174,9 @@ class Council:
         threats = {place: self._targets(found) for place, found in s["threats"].items()}
         # who rides off from every man of hers keeps nobody from his work (battle.gets_at): her shooters shoot at him from where they are
         threats[s["me"]] = [
-            foe for foe in threats.get(s["me"], ()) if any(self._gets_at(s, nr, foe["type"]) for nr in self._men(s) or [None])
+            foe
+            for foe in threats.get(s["me"], ())
+            if any(self._gets_at(s, nr, foe["type"]) for nr in self._men(s) or [None])
         ]
         threats = {place: found for place, found in threats.items() if found}
         self.prey = {place: nr for place, nr in self.prey.items() if place in threats}
@@ -1263,7 +1290,9 @@ class Council:
             tiles = {nr: at for nr, at in band["tiles"].items() if nr not in self.out_of_reach}
             if not tiles or band["at_her_keep"]:
                 continue
-            if at_hers(dict(band, tiles=tiles), estate) or (band["reaches_her"] and band["heads_for"] != s["me"]):
+            if at_hers(dict(band, tiles=tiles), estate) or (
+                band["reaches_her"] and band["heads_for"] != s["me"]
+            ):
                 found.append(dict(band, tiles=tiles))
         before, self.outings = self.outings, []
         if busy:
@@ -1289,7 +1318,10 @@ class Council:
             near = [nr for nr in free if nr not in at_it and nr not in gone]
             near.sort(key=lambda nr, to=band["centre"]: (math.dist(positions[nr], to), nr))
             first = (stay or near)[:1]
-            far = min((distance(positions[nr], at) for nr in first for at in band["tiles"].values()), default=None)
+            far = min(
+                (distance(positions[nr], at) for nr in first for at in band["tiles"].values()),
+                default=None,
+            )
             squad = self._enough(s, stay, near, joined, band["heads_for"] == s["me"], far)
             if not squad or any(not harder(joined, his) for his in marching.values()):
                 continue
@@ -1472,7 +1504,9 @@ class Council:
         kind = {unit["nr"]: unit["type"] for unit in found}
         # nobody runs after those who ride off from him: each man is dealt among those he gets at
         can = {foe: {nr for nr in guard if self._gets_at(s, nr, kind[foe])} for foe in there}
-        order = sorted((foe for foe in there if can[foe]), key=lambda nr: (distance(there[nr], home), nr))
+        order = sorted(
+            (foe for foe in there if can[foe]), key=lambda nr: (distance(there[nr], home), nr)
+        )
         guard = [nr for nr in guard if any(nr in can[foe] for foe in order)]
         if not guard:
             return []
@@ -1490,13 +1524,24 @@ class Council:
 
         def give(foe, number):
             # who gets at fewer of them first: the others are needed for those only they get at
-            free.sort(key=lambda nr: (before.get(nr) != foe, choice[nr], distance(positions[nr], there[foe]), nr))
+            free.sort(
+                key=lambda nr: (
+                    before.get(nr) != foe,
+                    choice[nr],
+                    distance(positions[nr], there[foe]),
+                    nr,
+                )
+            )
             for nr in able(foe, free)[:number]:
                 at[foe].append(nr)
                 free.remove(nr)
 
         def spare(foe):
-            return {rich: min(len(at[rich]) - takes[rich], len(able(foe, at[rich]))) for rich in order if len(at[rich]) > takes[rich]}
+            return {
+                rich: min(len(at[rich]) - takes[rich], len(able(foe, at[rich])))
+                for rich in order
+                if len(at[rich]) > takes[rich]
+            }
 
         for foe in order:
             if at[foe] or len(able(foe, free)) + sum(spare(foe).values()) < takes[foe]:
@@ -1505,7 +1550,9 @@ class Council:
                 # the man farthest from his enemy first, of the enemy who has most to spare
                 left = spare(foe)
                 rich = max(left, key=lambda nr: (left[nr], -order.index(nr)))
-                gone = max(able(foe, at[rich]), key=lambda nr: (distance(positions[nr], there[rich]), nr))
+                gone = max(
+                    able(foe, at[rich]), key=lambda nr: (distance(positions[nr], there[rich]), nr)
+                )
                 at[rich].remove(gone)
                 free.append(gone)
             give(foe, takes[foe])
@@ -1542,7 +1589,9 @@ class Council:
             return True
         his = self._at_her_keep(s)
         beside = {*s["army"]["ranged"], *self.by_lord}
-        near = [nr for nr in beside if nr in positions and distance(positions[nr], home) <= HOME_RADIUS]
+        near = [
+            nr for nr in beside if nr in positions and distance(positions[nr], home) <= HOME_RADIUS
+        ]
         staying = collections.Counter(kinds[nr] for nr in near if nr in kinds)
         staying[LORD] += 1
         theirs = collections.Counter(his.values())
@@ -1619,7 +1668,9 @@ class Council:
                 his[foe["type"]] = his.get(foe["type"], 0) + 1
             keep = s["keeps"][place]
             far = min(distance((foe["x"], foe["y"]), keep) for foe in found)
-            his = battle.caught(his, ARAB_SWORDSMAN, FIGHT)  # her swordsmen are no help to him against the others
+            his = battle.caught(
+                his, ARAB_SWORDSMAN, FIGHT
+            )  # her swordsmen are no help to him against the others
             return battle.needed(his, ARAB_SWORDSMAN, FIGHT, beside=beside_him[place], far=far)
 
         short = {place: lacking(place, found) for place, found in threats.items()}
@@ -1693,7 +1744,9 @@ class Council:
             return found[enemy]
 
         busy = scene is None or self._needed(s)
-        told = self.escort.decide(s, [] if busy else strikes.squads, prey, men, lambda units: self._holds(s, units))
+        told = self.escort.decide(
+            s, [] if busy else strikes.squads, prey, men, lambda units: self._holds(s, units)
+        )
         strikes.covered, strikes.shot_at = self.escort.covers, self.escort.shoots_at
         return [
             (units, self._order(s, "strike", verb, aim, reason, enemy))
@@ -1709,7 +1762,9 @@ class Council:
         """Whether her keep holds without these."""
         home_kinds = collections.Counter(s.get("home_kinds"))
         home_kinds -= collections.Counter(
-            s["kinds"].get(nr) for nr in units if distance(s["positions"][nr], s["home"]) <= HOME_RADIUS
+            s["kinds"].get(nr)
+            for nr in units
+            if distance(s["positions"][nr], s["home"]) <= HOME_RADIUS
         )
         return not battle.outmatched_at_home(dict(s, home_kinds=home_kinds), (), FIGHT)
 

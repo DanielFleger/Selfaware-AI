@@ -1,4 +1,5 @@
-"""ai/eye/eye.lua: a view is written at every game tick and whenever the screen changes while the tick stands.
+"""ai/eye/eye.lua: a view is written at every game tick, whenever the screen or match seed changes, and whenever
+game_over flips while the tick stands.
 
 Measured in vanilla on 23.12.2026 with `shc pruefe`: after a saved game was loaded through the main menu, eye.json said
 "tick 50, screen 41 (main menu)" while the game stood at tick 50 in the match - the eye wrote once when the tick jumped,
@@ -15,6 +16,8 @@ lupa = pytest.importorskip("lupa")
 
 EYE = Path(__file__).resolve().parent.parent / "ai" / "eye" / "eye.lua"
 TICK, VIEW = 0x0117CADC, 0x01FE7D1C  # source: ai/eye/eye.lua TICK and VIEW (the same addresses)
+GAME_OVER, PLAYER_ALIVE = 0x0117D500, 0x0117EF40  # source: ai/eye/eye.lua GAME_OVER & PLAYER_ALIVE
+PLAYERS, PLAYER_SIZE, LORD_KILLED_BY = 0x0115BDF8, 0x39F4, 8720
 MAP_NAME = 0x01A22F9C  # source: ai/eye/eye.lua MAP_NAME (the same address)
 
 
@@ -36,6 +39,7 @@ io.open = function(path, mode)
   local own = {}
   function own:setvbuf(...) return file:setvbuf(...) end
   function own:seek(...) return file:seek(...) end
+  function own:read(...) return file:read(...) end
   function own:flush() return file:flush() end
   function own:close() return file:close() end
   function own:write(...)
@@ -99,6 +103,7 @@ def test_a_view_that_could_not_be_written_is_written_at_the_next_call(eye):
     memory[VIEW] = 14
     globals_of[0].fail_writes = 1
     tick()
+    assert read()["view"] == 41  # the write failed: the old view still stands untouched
     tick()  # nothing changed in the game - but the view was never written
     assert (read()["tick"], read()["view"]) == (50, 14)
 
@@ -113,6 +118,7 @@ def test_after_a_failed_write_the_next_match_at_the_same_tick_and_screen_is_writ
     memory.update({TICK: 1, VIEW: 14})
     globals_of[0].fail_writes = 1
     tick()
+    assert (read()["tick"], read()["view"], read()["map"]) == (0, 41, "A")
     name_the_map(memory, "B")  # the next match stands at the same tick on the same screen
     tick()
     assert (read()["tick"], read()["view"], read()["map"]) == (1, 14, "B")
@@ -145,12 +151,12 @@ def test_a_write_that_keeps_failing_is_tried_again_at_every_call_and_ends_when_i
     globals_of[0].fail_writes = 3
     for left in (2, 1, 0):
         tick()
-        assert globals_of[0].fail_writes == left
+        assert globals_of[0].fail_writes == left and read()["tick"] == 7
     tick()
     assert read()["tick"] == 8
 
 
-def test_the_file_stays_open_and_a_shorter_view_leaves_nothing_of_the_longer_one(eye):
+def test_the_file_stays_open_and_a_shorter_view_leaves_nothing_of_the_longer_one(eye, tmp_path):
     tick, memory, read = eye
     memory.update({TICK: 1, VIEW: 14})
     name_the_map(memory, "A map with quite a long name")
@@ -162,10 +168,12 @@ def test_the_file_stays_open_and_a_shorter_view_leaves_nothing_of_the_longer_one
     short = read()  # a rest of the longer view would make this no JSON at all
     assert (long["map"], short["map"]) == ("A map with quite a long name", "B")
     assert globals_of[0].opened == 1
+    assert not (tmp_path / "ucp" / "villagestudio" / "eye.json.tmp").exists()
+    assert not (tmp_path / "ucp" / "villagestudio" / "eye.json.prev").exists()
 
 
 def test_every_view_has_its_own_number_at_its_beginning_and_at_its_end(eye, tmp_path):
-    tick, memory, read = eye
+    tick, memory, _read = eye
     for at in (1, 2, 3):
         memory.update({TICK: at, VIEW: 14})
         tick()
@@ -185,10 +193,59 @@ def test_each_view_changes_a_name_in_the_folder_for_whoever_waits_on_it(eye, tmp
     assert names == [["eye.wake1"], ["eye.wake0"], ["eye.wake1"]]
 
 
+def test_the_eye_writes_immediately_when_game_over_flips_at_unchanged_tick_and_view(eye, tmp_path):
+    # OpenSHC checkSkirmishGameDefeat.cpp:124 can set gameOver=1 and overwrite playerIsAlive[p] = won[p]
+    # while tick and view stay unchanged; eye.lua must flush eye.json immediately and distinguish winning_team.
+    tick, memory, read = eye
+    memory.update(
+        {
+            TICK: 500,
+            VIEW: 14,
+            GAME_OVER: 0,
+            PLAYER_ALIVE + 1 * 2: 1,
+            PLAYER_ALIVE + 2 * 2: 1,
+            PLAYER_ALIVE + 3 * 2: 1,
+            PLAYERS
+            + 2 * PLAYER_SIZE
+            + LORD_KILLED_BY: 3,  # seat 2's lord fell, teammate seat 1 lives
+        }
+    )
+    tick()
+    snap0 = read()
+    assert (snap0["tick"], snap0["view"], snap0["game_over"]) == (500, 14, 0)
+    assert snap0["players"][0]["winning_team"] == 0
+    assert snap0["players"][1]["winning_team"] == 0
+
+    # Flip game_over 0 -> 1 at the EXACT same tick & view (team {1, 2} wins, seat 3 defeated)
+    memory[GAME_OVER] = 1
+    memory[PLAYER_ALIVE + 1 * 2] = 1
+    memory[PLAYER_ALIVE + 2 * 2] = (
+        1  # checkSkirmishGameDefeat sets won[2]=1 despite lord_killed_by=3
+    )
+    memory[PLAYER_ALIVE + 3 * 2] = 0
+    tick()
+    snap1 = read()
+    assert (snap1["tick"], snap1["view"], snap1["game_over"]) == (500, 14, 1)
+    assert snap1["players"][0]["alive"] == 1 and snap1["players"][0]["winning_team"] == 1
+    assert (
+        snap1["players"][1]["alive"] == 1
+        and snap1["players"][1]["winning_team"] == 1
+        and snap1["players"][1]["lord_killed_by"] == 3
+    )
+    assert snap1["players"][2]["alive"] == 0 and snap1["players"][2]["winning_team"] == 0
+
+    # Subsequent call with unchanged tick, view, and game_over writes nothing
+    file = tmp_path / "ucp" / "villagestudio" / "eye.json"
+    file.write_text("{}", encoding="utf-8")
+    tick()
+    assert read() == {}
+
+
 def test_the_view_shows_what_stands_in_the_games_memory(eye):
     tick, memory, read = eye
     him = game_memory.PLAYERS + 3 * game_memory.PLAYER_SIZE
-    memory.update({TICK: 9, VIEW: 14, game_memory.UNIT_COUNT: 4, game_memory.BUILDING_COUNT: 3})
+    # OpenSHC exclusive upper bounds: maxUnitCount=5 scans slots 1..4; maxBuildingsCount=4 scans 1..3
+    memory.update({TICK: 9, VIEW: 14, game_memory.UNIT_COUNT: 5, game_memory.BUILDING_COUNT: 4})
     memory.update({him + 96: 7500, him + 1340: 12, him + 8960: 17, him + 8584: 3})
     goods = him + 1232
     memory.update({goods + 1 * 4: 11, goods + 15 * 4: 2000, goods + 24 * 4: 5})
@@ -215,7 +272,7 @@ def test_the_view_shows_what_stands_in_the_games_memory(eye):
     assert (him["human_entry"], him["current_ai"], him["team"]) == (-1, 16, 2)
     assert seen["units"] == {"3:70": 2, "3:22": 1}
     assert seen["buildings"] == {"3:41": 1, "3:6": 1}
-    assert (seen["max_units"], seen["building_slots"], len(seen["players"])) == (4, 3, 8)
+    assert (seen["max_units"], seen["building_slots"], len(seen["players"])) == (5, 4, 8)
 
 
 def test_the_eye_says_what_reading_costs_apart_from_the_whole(eye):

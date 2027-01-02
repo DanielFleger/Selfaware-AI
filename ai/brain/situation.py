@@ -229,7 +229,9 @@ def units_seen(table, me=None):
             unit["waits"] = peasant and state in AT_THE_FIRE
             unit["busy"] = peasant and state not in AT_THE_FIRE + AT_THE_KEEP
         if own and unit["type"] == LORD:
-            unit["health"] = row[own[3]]  # of any lord: whoever points at him sees it (ai/catalog/fairness.json F12)
+            unit["health"] = row[
+                own[3]
+            ]  # of any lord: whoever points at him sees it (ai/catalog/fairness.json F12)
         seen.append(unit)
     return seen
 
@@ -400,9 +402,11 @@ def read(view, units, keeps, me, moves=None, stuck=(), lords=()):
         "hostile": {u["nr"]: spot(u) for u in hostile},
         # ... and what kind of fighter he is
         "hostile_kinds": {u["nr"]: u["type"] for u in hostile},
-        # everybody of her enemies, workers too: whose he is, what he is and his tile (takings.py)
+        # everybody of her enemies she can fairly see, workers too: whose he is, what he is and his tile (takings.py)
         "people": {
-            u["nr"]: (u["owner"], u["type"], spot(u)) for u in units or () if u["owner"] in enemies
+            u["nr"]: (u["owner"], u["type"], spot(u))
+            for u in seen
+            if u["owner"] in enemies and shows(u, soldiers)
         },
         # enemy place -> the tile his lord stands at
         "lord_tiles": {
