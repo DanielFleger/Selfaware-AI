@@ -144,6 +144,7 @@ ground = load("samurai_ground", "ai", "brain", "ground.py")
 works = load("samurai_works", "ai", "brain", "works.py")
 shops = load("samurai_shops", "ai", "brain", "shops.py")
 watch = situation.watch
+rust_bridge = load("samurai_rust_bridge", "ai", "rust_bridge.py")
 record = load("samurai_record", "ai", "record", "record.py")
 taught = load("samurai_memory", "ai", "record", "memory.py")
 track = load("samurai_track", "ai", "record", "track.py")
@@ -308,6 +309,45 @@ COMFORTS = (
     economy.CHAPEL,
 )  # what she builds for popularity, where the game's table has it
 SAFETY = (economy.WELL,)  # what she builds against fire, where the game's table has it
+RUST_BUILDINGS = (
+    "BT_BARRACKS",
+    "BT_STABLES",
+    "BT_ENGINEERSGUILD",
+    "BT_BLACKSMITH",
+    "BT_ARMOURER",
+    "BT_TANNER",
+    "BT_MAYPOLE",
+    "BT_GARDEN",
+    "BT_GALLOWS",
+    "BT_STOCKS",
+    "BT_CESSPIT",
+    "BT_DAIRYFARM",
+    "BT_WATERPOT",
+    "BT_APOTHECARY",
+)
+RUST_WORKSHOP_BT_TO_CODE = {
+    12: "BT_FLETCHER",
+    13: "BT_BLACKSMITH",
+    14: "BT_POLETURNER",
+    15: "BT_ARMOURER",
+    16: "BT_TANNER",
+}
+RUST_GOOD_FEAR_CODES = ("BT_MAYPOLE", "BT_GARDEN")
+RUST_BAD_FEAR_CODES = ("BT_GALLOWS", "BT_STOCKS", "BT_CESSPIT")
+RUST_GOOD_FEAR_BTS = (65, 66, 100, 101, 103)
+RUST_BAD_FEAR_BTS = (62, 63, 91, 92, 93, 94, 95, 97, 98)
+RUST_SOURCE_BUILDINGS = {
+    "barracks": (9,),
+    "stables": (9, 35),
+    "mercenary_post": (8,),
+    "engineers_guild": (24,),
+}
+RUST_FIELD_SIEGE = (
+    (39, "target_catapults", 2),
+    (40, "target_trebuchets", 3),
+    (60, "target_portable_shields", 1),
+    (59, "target_battering_rams", 4),
+)
 LOUDER = 1.5  # source: own choice SAI 27.12.2026 - how often she speaks, not what she does: of her lord's guard again when so many
 # times as many are to stand there (in probe 17 she said it eight times in 1,500 ticks)
 SIGHTED = 4  # source: own choice SAI 25.12.2026, not measured - Daniel's to decide: the fewest fighters in a band that
@@ -373,6 +413,11 @@ WARES = {
     works.WHEAT: ("Getreide", "Getreide"),
     works.FLOUR: ("Mehl", "Mehl"),
     works.CROSSBOWS: ("Armbrüste", "Armbrüsten"),
+    20: ("Piken", "Piken"),
+    21: ("Streitkolben", "Streitkolben"),
+    22: ("Schwerter", "Schwertern"),
+    23: ("Lederrüstungen", "Lederrüstungen"),
+    24: ("Eisenrüstungen", "Eisenrüstungen"),
 }  # her lines name them in German: "5 Äpfel", "an Äpfeln"
 HOUSES = {  # what she calls an enemy's house in her lines; the numbers are the game's building types (ai/brain/raid.py)
     1: "Hütte",
@@ -411,12 +456,21 @@ HOUSES = {  # what she calls an enemy's house in her lines; the numbers are the 
     raid.CAMP: "Lagerplatz vor dem Bergfried",
 }
 RECRUITS = {  # her lines name them in German; the numbers are the game's unit types (ai/brain/army.py)
+    22: "Bogenschützen",
+    23: "Armbrustschützen",
+    24: "Lanzenträger",
+    25: "Pikeniere",
+    26: "Streitkolbenkämpfer",
+    27: "Schwertkämpfer",
+    28: "Ritter",
+    30: "Baumeister",
     army.ARAB_ARCHER: "arabische Bogenschützen",
     army.ARAB_SWORDSMAN: "arabische Schwertkämpfer",
     army.SLAVE: "Sklaven",
     army.ASSASSIN: "Meuchelmörder",
     army.riders.RIDER: "berittene Bogenschützen",
     72: "Schleuderer",
+    76: "Feuerwerfer",
 }
 FOES = {  # what one enemy fighter is called in her lines
     22: "Bogenschütze",
@@ -572,7 +626,21 @@ class Player:
         saves=False,
         ring_plans=mason.planned,
         without=(),
+        rust_mind=None,
+        profile_path=None,
+        profile_dict=None,
+        rules_preset=None,
+        base_dir=None,
     ):
+        self.rust_mind = (
+            bool(profile_path or profile_dict or rules_preset)
+            if rust_mind is None
+            else bool(rust_mind)
+        )
+        self.profile_path = profile_path
+        self.profile_dict_arg = profile_dict
+        self.rules_preset = rules_preset
+        self.base_dir = base_dir
         self.aside = frozenset(aside)  # places that are nobody to her, whoever sits there (--aside)
         self.send, self.table, self.read_file, self.say = self.watched(send), table, read_file, say
         self.seat_kept = seat_kept
@@ -614,6 +682,10 @@ class Player:
         self.types.update(
             {name: table[name]["laufzeit"] for name in COMFORTS + SAFETY + STORES if name in table}
         )
+        if self.rust_mind:
+            self.types.update(
+                {name: table[name]["laufzeit"] for name in RUST_BUILDINGS if name in table}
+            )
         # her wells, the corner tile of every building of hers (None without the list), the tile her next well goes to
         self.wells, self.own_tiles, self.well_at = [], None, None
         self.not_come = {}  # a well or a stockpile block -> how often in a row it did not come about
@@ -871,6 +943,16 @@ class Player:
         self.no_way = {}  # (verb, tile) of an order the game took no tile for -> (first unit, its tile) at that time
         # (unit type, free peasants, units of that type) of a recruit order nobody came of
         self.turned_down = None
+        # Rust ABI v5 strategic mind state (recomputed once per play() step via rust_bridge.decide)
+        self.rust_plan = None
+        self.rust_rules_overlay = None
+        self.rust_profile = None
+        self.rust_target_slot = 0
+        self.rust_workshop_ware = {}
+        self.rust_dual_shops = {}
+        self.rust_siege_asked = {}
+        self.rust_field_crews = {}
+        self.open_jobs_cached = 0
 
     def name(self, code):
         """The game's German name; where the lexicon has none (it then hands back the code name), the building table's."""
@@ -1433,12 +1515,16 @@ class Player:
             self.say("%d Bäume auf der Karte gelesen." % len(self.trees))
             self.note("event", tick, name="trees_read", trees=len(self.trees))
         codes = PLAN + tuple(c for c in COMFORTS + SAFETY + STORES if c in self.types)
+        if self.rust_mind:
+            codes = codes + tuple(c for c in RUST_BUILDINGS if c in self.types and c not in codes)
         unknown = [code for code in codes if code not in self.price]
         if unknown:
             prices = self.hands.costs([self.types[code] for code in unknown])
             for code in unknown:
                 price = prices.get(self.types[code])
                 if price is None:
+                    if code in RUST_BUILDINGS:
+                        continue
                     self.once("Das Spiel nennt keine Baukosten für %s." % self.name(code))
                     return False
                 self.price[code], self.cost[code] = price, price["wood"]
@@ -1451,7 +1537,18 @@ class Player:
                 )
                 return False
             self.prices = {ware: gold / economy.LOT for ware, gold in lots.items()}
-            self.buying = {w: gold / economy.LOT for w, gold in self.hands.buying_prices().items()}
+            buy_lots = self.hands.buying_prices()
+            self.buying = {w: gold / economy.LOT for w, gold in buy_lots.items()}
+            if self.rust_mind:
+                kosten_by_bt = {self.types[c]: p for c, p in self.price.items() if c in self.types}
+                self.rust_rules_overlay = rust_bridge.extract_live_rules_overlay(
+                    self.base_dir,
+                    kosten_by_bt,
+                    lots,
+                    buy_lots,
+                    preset_path=self.rules_preset,
+                    prices_are_lot5=True,
+                )
         if self.deposits is None:
             self.deposits = self.hands.resources(self.read_file, self.home, self.reach)
         if not self.costs_noted:
@@ -1613,6 +1710,8 @@ class Player:
             return None
         with self.part("fighters"):
             picture, trouble = self.sight(view, seen), None
+            if self.rust_mind:
+                self._run_rust_mind(view, picture)
             try:
                 self.lead(view, picture)
             except hands.NotStamped:
@@ -1953,6 +2052,8 @@ class Player:
             self.lay_out(view, picture)
         with self.part("building"):
             built = self.build_and_move(view, picture)
+            if self.rust_plan is not None:
+                built = list(built) + self._rust_economy_builds(view, picture)
             self.clear_ground(view, picture, seen)
             self.empty_huts(view, picture, seen)
             self.tools(view, picture)
@@ -1963,9 +2064,13 @@ class Player:
             self.granary_moat(view, picture)
             self.bastions(view, picture)
             self.ballistas(view, picture)
+            if self.rust_plan is not None:
+                self._rust_siege(view, picture)
         with self.part("market"):
             self.provide(view, picture)
             self.supply(view, picture)
+            if self.rust_plan is not None:
+                self._rust_buy_supplies(view, picture)
             self.stock_shops(view, picture)
             self.trade(view, picture)
         return built
@@ -2171,6 +2276,7 @@ class Player:
         self.stone_piles = layout.heaps(listed, self.slot, STONE_PILE)
         self.tethers = layout.owned(listed, self.slot, self.types[works.OX_TETHER])
         self.fletchers = layout.marked(listed, self.slot, self.types[works.FLETCHER])
+        self.rust_dual_shops = {bt: layout.marked(listed, self.slot, bt) for bt in (12, 13, 14)}
         self.hut_numbers = layout.numbered(listed, self.slot, self.types[growth.HUT])
         in_blocks = [self.types[code] for code in IN_BLOCKS]
         self.shop_sites = {at for kind in in_blocks for at in layout.owned(listed, self.slot, kind)}
@@ -2448,11 +2554,16 @@ class Player:
             ended["food"] += self.sold_food  # what she sold of it she had grown too
             if self.sales:
                 sold = ", ".join(
-                    "%d %s" % (n, WARES[ware][0]) for ware, n in sorted(self.sales.items())
+                    "%d %s" % (n, WARES.get(ware, ("Ware %d" % ware,))[0])
+                    for ware, n in sorted(self.sales.items())
                 )
                 self.say("Takt %d: Im letzten Monat am Markt verkauft: %s." % (view["tick"], sold))
             if any(came.values()):
-                got = ", ".join("%d %s" % (n, WARES[ware][0]) for ware, n in sorted(came.items()) if n)
+                got = ", ".join(
+                    "%d %s" % (n, WARES.get(ware, ("Ware %d" % ware,))[0])
+                    for ware, n in sorted(came.items())
+                    if n
+                )
                 self.say("Takt %d: Im letzten Monat am Markt gekauft: %s." % (view["tick"], got))
             self.sold_food, self.sales = 0, {}
             # what the map had no place for a month ago she asks for again: fire and the axe make room
@@ -3033,7 +3144,16 @@ class Player:
             self.towers = bastion.Bastions(self.slot, army.FIGHT["reach"][army.ARAB_ARCHER] / 2)
             self.towers.look(self.roads.map)
         hers = self.towers
-        if self.idle and self.towers_for is not builder.ring:
+        rust_plan = getattr(self, "rust_plan", None)
+        rust_turrets = (
+            int(rust_plan["castle"]["target_defense_turrets"])
+            if rust_plan is not None
+            else None
+        )
+        want_turret = (
+            len(hers.all) < rust_turrets if rust_turrets is not None else bool(self.idle)
+        )
+        if (self.idle or want_turret) and self.towers_for is not builder.ring:
             # their ground is kept free from now on: of the moat of probe 2 two thirds could not be covered any more at tick 47880,
             # her workshops had taken all the room (belege/2026-12-31_augen)
             self.towers_for = builder.ring
@@ -3041,7 +3161,7 @@ class Player:
         if not builder.begun:
             return
         due = any(one.corner not in hers.done for one in hers.all)
-        every = mason.EVERY if due or self.idle else mason.MONTH
+        every = mason.EVERY if due or self.idle or want_turret else mason.MONTH
         if self.towers_tick is not None and 0 <= tick - self.towers_tick < every:
             if self.tower_waits:
                 self.lay_bastion(tick, picture, self.tower_waits)
@@ -3071,7 +3191,7 @@ class Player:
                 "Takt %d: Der Turm bei (%d,%d) steht, mit Mauerstück und Treppe. Oben ist Platz für %d Bogenschützen."
                 % (tick, *corner, bastion.CREW)
             )
-        if not parts and self.idle:
+        if not parts and want_turret:
             parts = self.next_bastion(tick, m, picture)
         if parts:
             self.lay_bastion(tick, picture, parts)
@@ -3088,24 +3208,36 @@ class Player:
         tick = view["tick"]
         if self.stopped or picture["blind"] or self.roads.map is None or not self.settled:
             return
+        rust_plan = getattr(self, "rust_plan", None)
         if self.batteries is None:
             self.batteries = battery.Batteries(self.slot)
-            self.batteries.look(self.roads.map)
+            look_kinds = (
+                (bastion.SQUARE, bastion.ROUND) if rust_plan is not None else (battery.KIND,)
+            )
+            self.batteries.look(self.roads.map, kinds=look_kinds)
         hers = self.batteries
-        if not hers.all and not self.idle:
+        cas = rust_plan["castle"] if rust_plan is not None else None
+        target_heavy = int(cas["target_heavy_towers"]) if cas is not None else battery.NUMBER
+        preferred_bt = (
+            int(cas["preferred_heavy_tower_bt"])
+            if cas is not None and int(cas["preferred_heavy_tower_bt"]) in bastion.SHAPES
+            else battery.KIND
+        )
+        want_battery = (len(hers.all) < target_heavy) if cas is not None else bool(self.idle)
+        if not hers.all and not want_battery:
             return
         if not self.engineers_guild(tick, picture):
             return
         if self.battery_waits:
             self.lay_battery(tick, picture, self.battery_waits)
             return
-        far = battery.AWAY + bastion.SHAPES[battery.KIND].side + bastion.FLIGHT
+        far = battery.AWAY + bastion.SHAPES[preferred_bt].side + bastion.FLIGHT
         m = self.ground_anew(tick, [(at - far, at + far) for at in self.home])
         if m is None:
             return
         parts = [part for one in list(hers.all) for part in hers.towers.parts(m, one)]
-        if not parts and self.idle and len(hers.all) < battery.NUMBER:
-            parts = self.next_battery(tick, m, picture)
+        if not parts and want_battery and len(hers.all) < target_heavy:
+            parts = self.next_battery(tick, m, picture, kind=preferred_bt)
         if parts:
             keys, (last, since) = [(p.mapper, p.start) for p in parts], self.battery_asked
             if keys != last or tick - since >= mason.EVERY:  # a part ordered is there at the next view, or it was refused
@@ -3120,7 +3252,17 @@ class Player:
         if picture["buildings"].get(entry["laufzeit"]):
             return True
         price = self.price.get(battery.GUILD) or battery.GUILD_PRICE
-        if tick - self.guild_asked < mason.EVERY or not self.idle or picture["wood"] < price["wood"]:
+        rust_plan = getattr(self, "rust_plan", None)
+        rust_wants = rust_plan is not None and (
+            rust_plan["eco"]["want_engineers_guild"]
+            or rust_plan["siege"]["want_engineers_guild"]
+            or rust_plan["castle"]["target_heavy_towers"] > 0
+        )
+        if (
+            tick - self.guild_asked < mason.EVERY
+            or not (self.idle or rust_wants)
+            or picture["wood"] < price["wood"]
+        ):
             return False
         taken = self.promised()
         side = range(entry["b"])
@@ -3134,7 +3276,7 @@ class Player:
             self.say("Takt %d: baut eine Ingenieursgilde bei (%d,%d). Zweck: Baumeister für die Ballisten auf ihren Türmen." % (tick, *place))
         return False
 
-    def next_battery(self, tick, m, picture):
+    def next_battery(self, tick, m, picture, kind=battery.KIND):
         """Her next large tower: [ring.Part] of it, [] when there is no room near her keep."""
         hers, (x, y) = self.batteries, self.home
         kept = self.promised().union(picture["stood"])
@@ -3142,7 +3284,7 @@ class Player:
         kept.update(mason.ring.tile_of(c) for one in its for c in one.cells())
         if self.mason.ring is not None:
             kept.update(mason.ring.tile_of(c) for c in self.mason.ring.taken)
-        one = hers.site(m, kept, self.home, [mason.ring.cell((x + 3, y + 7))])
+        one = hers.site(m, kept, self.home, [mason.ring.cell((x + 3, y + 7))], kind=kind)
         if one is None:
             if self.once_for("batteries", len(hers.all)):
                 self.say("Takt %d: Für einen großen Turm mit Balliste ist nahe an ihrem Bergfried kein Platz." % tick)
@@ -3163,16 +3305,34 @@ class Player:
         self.battery_waits, self.tower_waits = self.tower_waits, others
 
     def man_ballistas(self, tick, picture, m):
-        """Puts a ballista on every large tower one can walk up to, raises the engineers and sends them up."""
+        """Puts a ballista (or mangonel under Rust plan) on every large tower one can walk up to, raises the engineers and sends them up."""
         hers, machines = self.batteries, picture["machines"]
-        engines = hers.engines(machines)
+        rust_plan = getattr(self, "rust_plan", None)
+        cas = rust_plan["castle"] if rust_plan is not None else None
+        engine_kinds = (battery.BALLISTA, battery.MANGONEL) if cas is not None else (battery.BALLISTA,)
+        engines = hers.engines(machines, engine_kinds=engine_kinds)
+        bal_now = sum(1 for nr in engines.values() if machines.get(nr, (0,))[0] == battery.BALLISTA)
+        man_now = sum(1 for nr in engines.values() if machines.get(nr, (0,))[0] == battery.MANGONEL)
         for one in hers.whole(m):
             (x, y), stands = one.corner, picture["stood"]
             spot = x + battery.ON_TOWER, y + battery.ON_TOWER
             if one.corner in engines or spot in stands or picture["gold"] < battery.ENGINE_GOLD + army.GOLD_RESERVE:
                 continue
-            if self.hands.onto_tower(spot, m.height[mason.ring.cell(spot)], battery.BALLISTA):
+            if cas is not None:
+                if bal_now < int(cas["target_ballistas"]):
+                    eng_ut = battery.BALLISTA
+                elif man_now < int(cas["target_mangonels"]):
+                    eng_ut = battery.MANGONEL
+                else:
+                    continue
+            else:
+                eng_ut = battery.BALLISTA
+            if self.hands.onto_tower(spot, m.height[mason.ring.cell(spot)], eng_ut):
                 self.pays(tick, battery.ENGINE_GOLD)
+                if eng_ut == battery.BALLISTA:
+                    bal_now += 1
+                else:
+                    man_now += 1
                 self.note("event", tick, name="ballista_ordered", place=list(one.corner))
         if not engines:
             return
@@ -3611,9 +3771,20 @@ class Player:
             fed["food_change"] = ended["food"]
         if self.gold_left is not None:
             fed["gold"] = round(self.gold_left)
+        rust_plan = getattr(self, "rust_plan", None)
+        tax_target = (
+            int(rust_plan["tax_rations"]["tax_level"])
+            if rust_plan is not None
+            else economy.tax_level(picture, growing)
+        )
+        ration_target = (
+            int(rust_plan["tax_rations"]["rations"])
+            if rust_plan is not None
+            else self.rations
+        )
         rules = (
-            ("tax", hands.TAX, picture["tax_level"], economy.tax_level(picture, growing), taxed),
-            ("rations", hands.RATIONS, picture["rations"], self.rations, fed),
+            ("tax", hands.TAX, picture["tax_level"], tax_target, taxed),
+            ("rations", hands.RATIONS, picture["rations"], ration_target, fed),
         )
         purposes = {"tax": gold_for, "rations": "popularity"}
         for verb, command, shown, level, because in rules:
@@ -3721,6 +3892,32 @@ class Player:
         ring += self.tower_stone()
         kept_wares = {**self.keep, works.STONE: self.keep.get(works.STONE, 0) + ring}
         kept_wares, built_with = ({}, 0) if short else (kept_wares, self.wood_most)
+        rust_plan = getattr(self, "rust_plan", None)
+        if rust_plan is not None:
+            eco_p = rust_plan["eco"]
+            cas_p = rust_plan["castle"]
+            sg_p = rust_plan["siege"]
+            bld = picture.get("buildings") or {}
+            own_turrets = int(bld.get(rust_bridge.BT_TOWER3, 0))
+            own_heavy = int(bld.get(rust_bridge.BT_TOWER4, 0)) + int(bld.get(rust_bridge.BT_TOWER5, 0))
+            needs_fort_stone = (
+                bool(cas_p["want_stone_purchase_for_fortress"])
+                or int(cas_p["target_defense_turrets"]) > own_turrets
+                or int(cas_p["target_heavy_towers"]) > own_heavy
+            )
+            stone_keep = (
+                int(eco_p["reserved_stone"])
+                + int(cas_p["repair_priority_stone_reserve"])
+                + int(sg_p["stone_ammo_reserve"])
+            )
+            if needs_fort_stone:
+                stone_keep = max(stone_keep, int(picture.get("stone", 0)))
+            kept_wares = dict(kept_wares)
+            kept_wares[works.IRON] = max(kept_wares.get(works.IRON, 0), int(eco_p["reserved_iron"]))
+            kept_wares[works.STONE] = max(kept_wares.get(works.STONE, 0), stone_keep)
+            for idx, qty in enumerate(eco_p["reserved_weapons"]):
+                ware_id = 17 + idx
+                kept_wares[ware_id] = max(kept_wares.get(ware_id, 0), int(qty))
         if built_with is not None and not short:
             built_with += self.shop_wood(economy.MONTH_TICKS)
         if short and self.once_for("emergency_sale", tick // economy.MONTH_TICKS):
@@ -3728,7 +3925,10 @@ class Player:
                 "Takt %d: Auf sie kommt ein Heer zu, und ihr Gold reicht nicht für die Abwehr (es fehlen %d "
                 "Kämpfer). Sie verkauft, was im Lager liegt." % (tick, short[0]["missing"])
             )
-        for ware, stock, kept in economy.surplus(picture, self.cost, built_with, kept_wares):
+        rust_food_keep = int(rust_plan["eco"]["food_kept"]) if rust_plan is not None else None
+        for ware, stock, kept in economy.surplus(
+            picture, self.cost, built_with, kept_wares, food_keep=rust_food_keep
+        ):
             if self.sold.get(ware) == stock:
                 continue
             pieces = economy.lot(stock)
@@ -3792,7 +3992,7 @@ class Player:
             if tick <= asked["tick"]:
                 return  # the game has not worked her order off yet
             kind = asked["type"]
-            by_gold = round((asked["gold"] - gold) / army.PRICE[kind])
+            by_gold = round((asked["gold"] - gold) / max(1, self._unit_gold_price(kind)))
             by_fire = asked["fire"] - fire
             taken = min(asked["number"], max(0, by_gold, by_fire))
             self.asked = None
@@ -3817,6 +4017,9 @@ class Player:
             away -= self.coming[kind]
         self.shown = dict(have)
         self.settle(tick, have)
+        if getattr(self, "rust_plan", None) is not None:
+            self._rust_recruit(view, picture, fire, free, quick, raised)
+            return
         reckoned = dict(picture, idle_peasants=free, units=dict(have), coming=dict(self.coming))
         for kind, number in self.coming.items():
             reckoned["units"][kind] = have.get(kind, 0) + number
@@ -3952,10 +4155,10 @@ class Player:
             % (
                 tick,
                 number,
-                RECRUITS[kind],
+                RECRUITS.get(kind, "Kämpfer Typ %d" % kind),
                 what_for,
                 because["missing"],
-                because["size"],
+                because.get("size", because["missing"]),
                 because["gold"],
                 because["idle_peasants"],
             )
@@ -3973,7 +4176,7 @@ class Player:
             because["idle_peasants"] = one.fire - one.levy.leaves
             order = dict(order, number=one.number, because=because)
             self.note("order", one.tick, answer="queued", **order)
-            self.pays(one.tick, one.number * army.PRICE[kind])
+            self.pays(one.tick, one.number * self._unit_gold_price(kind))
             self.recruited(tick, {"tick": one.tick, "type": kind}, one.number)
             self.raises(one.tick, one.number, kind, what_for, because)
         return in_all, sum(one.number for one in found if one.tick >= tick)
@@ -4020,7 +4223,43 @@ class Player:
             left = [nr for nr in picture["army"]["raiders"] if nr not in self.disbanded]
             picture = dict(picture, army=dict(picture["army"], raiders=left))
         self.led, self.pictured = tick, picture
-        orders = self.council.decide(picture)
+        prev_without = self.council.without
+        rust_plan = getattr(self, "rust_plan", None)
+        if rust_plan is not None:
+            mil = rust_plan["military"]
+            primary = int(mil["selected_target_id"])
+            if primary and primary in picture["enemies"]:
+                ordered_enemies = [primary] + [e for e in picture["enemies"] if e != primary]
+                picture = dict(picture, enemies=ordered_enemies, rust_primary_target=primary)
+            masked = set(prev_without)
+            if not mil["allow_raid"]:
+                masked.add("raid")
+            if not mil["allow_assault"]:
+                masked.update(("strike", "host"))
+            self.council.without = frozenset(masked)
+        try:
+            orders = self.council.decide(picture)
+        finally:
+            self.council.without = prev_without
+        if rust_plan is not None and picture["home"] is not None:
+            recall_frac = float(rust_plan["military"]["recall_fraction"])
+            if recall_frac > 0.0:
+                afield = sorted(
+                    (self.council.strikes.out | self.council.host.out) & set(picture["positions"]),
+                    key=lambda nr: (army.distance(picture["positions"][nr], picture["home"]), nr),
+                )
+                take_n = min(len(afield), math.ceil(len(afield) * recall_frac))
+                if take_n > 0:
+                    recalled = afield[:take_n]
+                    orders.append(
+                        {
+                            "verb": "move",
+                            "mode": "defend",
+                            "units": recalled,
+                            "to": army.beside(picture["home"]),
+                            "because": {"reason": "threat_at_home", "place": self.slot},
+                        }
+                    )
         for part, what in self.council.trouble:
             if self.failed.get(part) != what:  # once, not at every view
                 self.failed[part] = what
@@ -4053,6 +4292,8 @@ class Player:
             else:
                 self.announce(tick, order, picture, back_on_guard)
         self.hand_on(tick, self.off_the_moat(orders, picture), picture["positions"])
+        if rust_plan is not None:
+            self._rust_micro(view, picture)
         self.press_on(tick)
         self.hold_gate(tick, picture)
         if self.show_tasks is not None:
@@ -4064,7 +4305,19 @@ class Player:
         if self.stopped or not listed or picture["home"] is None:
             return
         leave = [(positions[nr], way[-1]) for nr, way in self.council.strikes.path.items() if way and nr in positions]
+        gate_safe = None
+        rust_plan = getattr(self, "rust_plan", None)
+        if rust_plan is not None:
+            safe_flags = rust_plan["castle"]["safe_to_open_gates"]
+            gate_safe = {
+                nr: bool(safe)
+                for (nr, _uid, _xy), safe in zip(
+                    rust_bridge.own_gates(listed, self.slot), safe_flags, strict=False
+                )
+            }
         for number, uid in gate.to_open(listed, self.slot, picture["home"], leave, picture["hostile"].values()):
+            if gate_safe is not None and not gate_safe.get(number, False):
+                continue
             since = self.gates_open.get(number)
             if since is not None and tick - since < gate.STAYS / 2:  # it is open yet
                 continue
@@ -5350,6 +5603,13 @@ class Player:
         most = min(COMERS, max(1, self.bare_shops())) if self.idle else 1
         given, brings = [], 0.0
         for gold, at in sorted(choices)[:most]:
+            rust_plan = getattr(self, "rust_plan", None)
+            if (
+                rust_plan is not None
+                and not rust_plan["eco"]["allow_demolish_gold_buildings"]
+                and (self.price.get(growth.HUT) or {}).get("gold", 0) > 0
+            ):
+                break
             if not self.moves_on(gold, self.elsewhere):
                 break
             try:
@@ -5442,6 +5702,10 @@ class Player:
         when `picture` counts in the wood her gold can buy."""
         if self.prices is None:
             return None
+        rust_plan = getattr(self, "rust_plan", None)
+        if rust_plan is not None and not rust_plan["eco"].get("allow_homebrew_chain", True):
+            # #395 Forbid building Hop Farms / Wheat / Brewery when Market Ale has better ROI
+            without = tuple(without) + (works.HOPS, works.ALE, works.WHEAT)
         self.look_ahead(picture["tick"])
         have, goods = self.with_oxen(s["have"]), picture["goods"]
         offers, trying, bare, clear = {}, [], {}, {}
@@ -5664,16 +5928,32 @@ class Player:
         since = self.shop_since
         self.shop_since = {at: since.get(at, tick) for at in self.shop_sites}
         built = picture["buildings"]
-        ready = built.get(economy.MARKET_TYPE) and built.get(economy.POST_TYPE) and not self.opening
+        rust_plan = getattr(self, "rust_plan", None)
+        rust_target = (
+            int(rust_plan["eco"]["target_weapon_shops"]) if rust_plan is not None else 0
+        )
+        ready = (
+            built.get(economy.MARKET_TYPE)
+            and (built.get(economy.POST_TYPE) or built.get(rust_bridge.BT_BARRACKS))
+            and (self.settled if rust_plan is not None else not self.opening)
+        )
         if not (ready and self.piles and self.wood_at and self.prices and self.deposits):
             return
         if self.shop_month == month:
             return
-        stand = [at for code in WORKSHOPS for at in self.corners.get(self.types[code], ())]
+        all_shop_bts = (
+            tuple(RUST_WORKSHOP_BT_TO_CODE)
+            if rust_plan is not None
+            else tuple(self.types[code] for code in WORKSHOPS)
+        )
+        stand = [at for bt in all_shop_bts for at in self.corners.get(bt, ())]
         # with gold lying idle she wants a workplace for everybody who comes in the next month and for those who cut wood for nothing
-        wanted, far = shops.WANTED - len(stand), shops.FAR
-        if self.idle:
-            wanted, far = max(wanted, COMERS), shops.FAR_IDLE
+        cap = max(shops.WANTED, rust_target) if rust_target else shops.WANTED
+        wanted, far = cap - len(stand), shops.FAR
+        if self.idle or rust_target > len(stand):
+            wanted, far = max(wanted, COMERS if self.idle else rust_target - len(stand)), (
+                shops.FAR_IDLE if self.idle else shops.FAR
+            )
         if wanted <= 0 or self.idle and self.bare_shops() >= COMERS:
             return
         self.shop_month = month
@@ -5841,9 +6121,41 @@ class Player:
         Measured in probes 10 to 15 (belege/2026-12-26_werkstaetten/armbrust_gegen_lanze.txt): with the same way to the
         wood a workshop brings 20 to 30 of 100 more gold a month with crossbows than with spears.
         A command the game refuses ends it for this match."""
-        if self.stopped or not self.crossbows_pay():
+        if self.stopped:
             return
         tick = view["tick"]
+        rust_plan = getattr(self, "rust_plan", None)
+        if rust_plan is not None:
+            switches = rust_plan["eco"]["workshop_switches"]
+            targets = (
+                (12, int(switches["fletcher_ware"])),
+                (13, int(switches["blacksmith_ware"])),
+                (14, int(switches["poleturner_ware"])),
+            )
+            for bt, ware in targets:
+                shops_of_bt = self.rust_dual_shops.get(bt) or (self.fletchers if bt == 12 else ())
+                for number, uid in shops_of_bt:
+                    if self.rust_workshop_ware.get((number, uid)) == ware:
+                        continue
+                    order = {
+                        "verb": "retool",
+                        "building": number,
+                        "ware": ware,
+                        "purpose": "income",
+                        "because": {"gold": picture["gold"]},
+                    }
+                    try:
+                        taken = self.hands.produce(number, ware, uid)
+                    except hands.NotStamped:
+                        self.note("order", tick, answer="not_stamped", **order)
+                        self.halt(tick, "Der Befehl für eine Werkstatt")
+                        return
+                    self.note("order", tick, answer="queued" if taken else "refused", **order)
+                    if taken:
+                        self.rust_workshop_ware[(number, uid)] = ware
+            return
+        if not self.crossbows_pay():
+            return
         for number, uid in self.fletchers:
             if (number, uid) in self.retooled:
                 continue
@@ -6279,13 +6591,17 @@ class Player:
         riding = army.PRICE[army.riders.RIDER] * picture.get("idle_peasants", 0)
         wanted += min(self.price_of_men("harry"), riding)
         if not picture["blind"]:
-            # at a view without the lists the chest of her last view with them holds (the third checker's P17: at
-            # such a view the gold for her fighters was free, and she bought wood with it)
-            # his way to her, and what holds an army up, give her the time to earn the men against it
-            holds = self.mason.holds + self.warning(picture)
-            earned = int((picture.get("means") or {}).get("income", 0) * holds)
-            ready = army.watch_chest(dict(picture, coming=self.coming))
-            self.chest_seen = max(0, ready - earned)
+            rust_plan = getattr(self, "rust_plan", None)
+            if rust_plan is not None:
+                self.chest_seen = int(rust_plan["eco"]["defence_chest_floor"])
+            else:
+                # at a view without the lists the chest of her last view with them holds (the third checker's P17: at
+                # such a view the gold for her fighters was free, and she bought wood with it)
+                # his way to her, and what holds an army up, give her the time to earn the men against it
+                holds = self.mason.holds + self.warning(picture)
+                earned = int((picture.get("means") or {}).get("income", 0) * holds)
+                ready = army.watch_chest(dict(picture, coming=self.coming))
+                self.chest_seen = max(0, ready - earned)
         kept = max(self.chest_seen if chest else 0, self.price_of_men("defence"))
         return picture["gold"] - army.GOLD_RESERVE - wanted - kept
 
@@ -7182,6 +7498,414 @@ class Player:
             )
         return built
 
+    def _ensure_rust_context(self):
+        """Lazily initialize Rust profile and live ruleset overlay (for direct tests or pre-supplied views)."""
+        if self.rust_profile is None:
+            self.rust_profile = (
+                dict(self.profile_dict_arg)
+                if self.profile_dict_arg is not None
+                else rust_bridge.load_profile_json(self.profile_path)
+            )
+        if self.rust_rules_overlay is None:
+            kosten_by_bt = {self.types[c]: p for c, p in self.price.items() if c in self.types}
+            sell_lot5 = (
+                {w: v * economy.LOT for w, v in self.prices.items()} if self.prices else None
+            )
+            buy_lot5 = (
+                {w: v * economy.LOT for w, v in self.buying.items()} if self.buying else None
+            )
+            self.rust_rules_overlay = rust_bridge.extract_live_rules_overlay(
+                self.base_dir,
+                kosten_by_bt or None,
+                sell_lot5,
+                buy_lot5,
+                preset_path=self.rules_preset,
+                prices_are_lot5=True,
+            )
+
+    def _run_rust_mind(self, view, picture):
+        """Invoke compiled Rust `samurai_core_decide_json` (ABI v5) ONCE per play() step."""
+        self._ensure_rust_context()
+        try:
+            s = economy.counted(picture, view, self.slot, self.types)
+            self.open_jobs_cached = int(s["open_jobs"])
+        except Exception:
+            self.open_jobs_cached = 0
+        plan = rust_bridge.decide(
+            self,
+            view,
+            picture,
+            rules_overlay=self.rust_rules_overlay,
+            profile_dict=self.rust_profile,
+        )
+        self.rust_plan = plan
+        self.settled = self.settled or bool(plan["eco"]["settled"])
+        sel = int(plan["military"]["selected_target_id"])
+        if sel:
+            self.rust_target_slot = sel
+        return plan
+
+    @staticmethod
+    def _unit_gold_price(kind):
+        """Cash gold fee for a unit type (supports European Barracks, Mercenary, and Engineer units)."""
+        if kind in army.PRICE:
+            return army.PRICE[kind]
+        spec = army.units.UNITS.get(kind)
+        return spec.gold if spec and spec.gold > 0 else 20
+
+    def _rust_place_and_build(self, tick, picture, code, around, preferred_places=()):
+        """Razor-thin build executor for a single building code requested by Rust's JSON plan."""
+        if self.stopped or code not in self.table or code in self.no_place or self.hands is None:
+            return False
+        cost = self.price.get(code)
+        if cost:
+            goods = picture.get("goods") or {}
+            if (
+                int(goods.get(works.WOOD, picture.get("wood", 0))) < int(cost.get("wood", 0))
+                or int(goods.get(works.STONE, 0)) < int(cost.get("stone", 0))
+                or int(goods.get(works.IRON, 0)) < int(cost.get("iron", 0))
+                or int(goods.get(works.PITCH, 0)) < int(cost.get("pitch", 0))
+                or int(picture.get("gold", 0)) < int(cost.get("gold", 0))
+            ):
+                return False
+        entry = self.table[code]
+        place = None
+        for cand in preferred_places:
+            if cand in self.shop_refused or cand in self.bad:
+                continue
+            if self.hands.place(entry, cand, (), 0) is not None:
+                place = cand
+                break
+        if place is None:
+            fits = self.allowed(code)
+            place = self.hands.place(entry, around, self.bad, self.reach, fits, self.known_places)
+        if place is None:
+            return False
+        try:
+            taken = self.hands.build(entry, place)
+        except hands.NotStamped:
+            self.halt(tick, "Der Bauauftrag für %s" % code)
+            return False
+        if not taken:
+            self.leave_out(code, place)
+            return False
+        bt = entry["laufzeit"]
+        self.types.setdefault(code, bt)
+        self.price.setdefault(code, {"wood": 0, "stone": 0, "iron": 0, "pitch": 0, "gold": 0})
+        self.cost.setdefault(code, self.price[code]["wood"])
+        have_now = picture["buildings"].get(bt, 0) + len(self.ordered_at(code))
+        self.orders.append(
+            {"code": code, "place": place, "tick": tick, "given": self.given(tick), "count": have_now + 1}
+        )
+        cost = self.price.get(code)
+        if cost:
+            self.pays(tick, cost.get("gold", 0) + cost.get("wood", 0) * self.wood_price())
+        return True
+
+    def _rust_economy_builds(self, view, picture):
+        """Execute Rust's eco plan: core military buildings, weapon workshops, and fear objects."""
+        if self.stopped or self.rust_plan is None or self.home is None:
+            return []
+        tick = view["tick"]
+        eco = self.rust_plan["eco"]
+        siege = self.rust_plan["siege"]
+        micro = self.rust_plan.get("micro") or {}
+        bld = picture["buildings"]
+        built = []
+
+        # 0. #394 Extra Hovels (campfire housing anti-stall), #83 Distance-Scaled Ox Tethers,
+        #    and #430 Fire/Plague protection buildings (Well, Water Pot, Apothecary)
+        want_hovels = int(eco.get("want_extra_hovels", 0))
+        hovel_wood = int(self.cost.get(growth.HOVEL, 6))
+        wood_have = int((picture.get("goods") or {}).get(works.WOOD, 0))
+        if want_hovels > 0 and growth.HOVEL in self.table and wood_have >= hovel_wood:
+            ordered_hovels = len(self.ordered_at(growth.HOVEL))
+            can_pay = wood_have // max(1, hovel_wood)
+            for _ in range(min(can_pay, max(0, want_hovels - ordered_hovels))):
+                if self._rust_place_and_build(tick, picture, growth.HOVEL, self.living_quarter()):
+                    built.append(growth.HOVEL)
+                    wood_have -= hovel_wood
+
+        target_ox = int(eco.get("target_ox_tethers", 0))
+        if target_ox > 0 and bld.get(rust_bridge.BT_QUARRY, 0) and works.OX_TETHER in self.table:
+            have_ox = int(bld.get(rust_bridge.BT_OXTETHER, 0)) + len(self.ordered_at(works.OX_TETHER))
+            if have_ox < target_ox:
+                anchor = self.quarries[0] if self.quarries else self.depot()
+                if self._rust_place_and_build(tick, picture, works.OX_TETHER, anchor):
+                    built.append(works.OX_TETHER)
+
+        for flag, code, anchor in (
+            (micro.get("want_well", False), economy.WELL, self.home),
+            (micro.get("want_water_pot", False), "BT_WATERPOT", self.home),
+            (micro.get("want_apothecary", False), "BT_APOTHECARY", self.living_quarter()),
+        ):
+            if flag and code in self.table and not self.ordered_at(code):
+                if self._rust_place_and_build(tick, picture, code, anchor):
+                    built.append(code)
+
+        # 1. Core military infrastructure requested by Rust
+        infra = (
+            (eco["want_armoury"], "BT_ARMORY"),
+            (eco["want_barracks"], "BT_BARRACKS"),
+            (eco["want_stables"], "BT_STABLES"),
+            (eco["want_engineers_guild"] or siege["want_engineers_guild"], "BT_ENGINEERSGUILD"),
+        )
+        for want, code in infra:
+            if not want or code not in self.table:
+                continue
+            bt = self.table[code]["laufzeit"]
+            if bld.get(bt, 0) or self.ordered_at(code):
+                continue
+            anchor = self.depot() if code == "BT_ARMORY" else self.home
+            pref = (self.shop_plan.store,) if code == "BT_ARMORY" and self.shop_plan and self.shop_plan.store else ()
+            if self._rust_place_and_build(tick, picture, code, anchor, pref):
+                built.append(code)
+
+        # 2. Next weapon workshop requested by Rust (all 4x4 fit shops.py blocks natively)
+        next_bt = int(eco["next_workshop_kind"])
+        target_shops = int(eco["target_weapon_shops"])
+        if next_bt in RUST_WORKSHOP_BT_TO_CODE and target_shops > 0:
+            code = RUST_WORKSHOP_BT_TO_CODE[next_bt]
+            standing_shops = sum(bld.get(bt, 0) for bt in RUST_WORKSHOP_BT_TO_CODE)
+            ordered_shops = sum(len(self.ordered_at(c)) for c in RUST_WORKSHOP_BT_TO_CODE.values() if c in self.types)
+            if standing_shops + ordered_shops < target_shops and code in self.table:
+                pref = ()
+                if self.shop_plan is not None:
+                    taken = self.shop_sites | set(self.shops_ordered()) | self.shop_refused
+                    pref = tuple(
+                        p for p in self.shop_plan.ways if p not in taken and not self.in_the_way(p)
+                    )[:4]
+                if self._rust_place_and_build(tick, picture, code, self.depot(), pref):
+                    built.append(code)
+
+        # 3. Fear factor objects requested by Rust (never demolishing gold buildings!)
+        target_ff = int(eco["target_fear_factor"])
+        needed_objs = int(eco["fear_objects_needed"])
+        if target_ff != 0 and needed_objs > 0:
+            good_cnt = sum(bld.get(bt, 0) for bt in RUST_GOOD_FEAR_BTS) + sum(
+                len(self.ordered_at(c)) for c in RUST_GOOD_FEAR_CODES if c in self.types
+            )
+            bad_cnt = sum(bld.get(bt, 0) for bt in RUST_BAD_FEAR_BTS) + sum(
+                len(self.ordered_at(c)) for c in RUST_BAD_FEAR_CODES if c in self.types
+            )
+            if target_ff > 0 and good_cnt < needed_objs + bad_cnt:
+                for code in RUST_GOOD_FEAR_CODES:
+                    if code in self.table and self._rust_place_and_build(tick, picture, code, self.living_quarter()):
+                        built.append(code)
+                        break
+            elif target_ff < 0 and bad_cnt < needed_objs + good_cnt:
+                for code in RUST_BAD_FEAR_CODES:
+                    if code in self.table and self._rust_place_and_build(tick, picture, code, self.living_quarter()):
+                        built.append(code)
+                        break
+        return built
+
+    def _rust_buy_supplies(self, view, picture):
+        """Execute Rust's market purchase orders: Leather Armor (23) and Fortress Stone (4)."""
+        if self.stopped or self.rust_plan is None or not picture["buildings"].get(economy.MARKET_TYPE):
+            return
+        tick = view["tick"]
+        month = tick // economy.MONTH_TICKS
+        eco = self.rust_plan["eco"]
+        cas = self.rust_plan["castle"]
+        buys = []
+        if int(eco["buy_leather_qty"]) >= economy.LOT:
+            buys.append((23, int(eco["buy_leather_qty"]) // economy.LOT, "recruiting"))
+        if cas["want_stone_purchase_for_fortress"] and int(cas["stone_buy_lots"]) >= economy.LOT:
+            buys.append((works.STONE, int(cas["stone_buy_lots"]) // economy.LOT, "castle"))
+        for ware, lots, _purpose in buys:
+            if lots <= 0 or ware in self.awaited or self.shut.get(ware) == month:
+                continue
+            try:
+                bought = self.hands.buy(ware, lots)
+            except hands.NotStamped:
+                self.halt(tick, "Ein Kauf am Markt")
+                return
+            if not bought:
+                self.shut[ware] = month
+                continue
+            pieces = bought * economy.LOT
+            self.awaited[ware] = (picture["goods"].get(ware, 0), tick, pieces)
+            self.bought[ware] = self.bought.get(ware, 0) + pieces
+            price = (self.buying or {}).get(ware, 0)
+            if price:
+                self.pays(tick, pieces * price)
+                picture["gold"] = max(0, picture["gold"] - int(pieces * price))
+
+    def _rust_recruit(self, view, picture, fire, free, quick, raised):
+        """Execute Rust's prioritized `military.recruit_orders` (European Barracks first, Merc fallback)."""
+        tick = view["tick"]
+        mil = self.rust_plan["military"]
+        eco = self.rust_plan["eco"]
+        orders = mil["recruit_orders"]
+        if not orders or float(mil["current_army_weight"]) >= float(mil["dynamic_army_cap"]):
+            if quick:
+                quick.enlist(self.slot, None)
+            return
+        bld = picture["buildings"]
+        gold = picture["gold"]
+        home_risk = float(mil["home_risk"])
+        floor = 0 if home_risk >= 0.35 else int(eco["defence_chest_floor"])
+        avail_peasants = fire if home_risk >= 0.35 else max(0, free)
+        for item in orders:
+            ut = int(item["unit_type"])
+            cnt = int(item["count"])
+            src = item["source"]
+            req_bts = RUST_SOURCE_BUILDINGS.get(src, ())
+            if req_bts and not all(bld.get(bt, 0) for bt in req_bts):
+                continue
+            spec = army.units.UNITS.get(ut)
+            goods = picture.get("goods") or {}
+            missing_wares = [w for w in (spec.goods if spec else ()) if goods.get(w, 0) < 1]
+            if missing_wares:
+                if bld.get(economy.MARKET_TYPE):
+                    month = tick // economy.MONTH_TICKS
+                    for ware in missing_wares:
+                        if ware not in self.awaited and self.shut.get(ware) != month:
+                            if self.hands.buy(ware, 1):
+                                self.awaited[ware] = (goods.get(ware, 0), tick, economy.LOT)
+                continue
+            price = self._unit_gold_price(ut)
+            batch = min(army.WAVE, cnt, avail_peasants, max(0, gold - floor) // max(1, price))
+            if batch <= 0:
+                continue
+            if quick:
+                order = {
+                    "verb": "recruit",
+                    "unit_type": ut,
+                    "number": cnt,
+                    "purpose": "defence" if home_risk >= 0.35 else "host",
+                    "because": {
+                        "gold": gold,
+                        "idle_peasants": avail_peasants,
+                        "missing": cnt,
+                        "size": cnt,
+                    },
+                }
+                quick.enlist(
+                    self.slot,
+                    hands.Levy(ut, cnt, max(1, price), max(0, fire - avail_peasants), floor, raised, (order, "Rust")),
+                )
+                self.mustered = batch
+                return
+            try:
+                taken = self.hands.recruit(ut, batch)
+            except hands.NotStamped:
+                self.halt(tick, "Der Befehl zum Anwerben")
+                return
+            if taken:
+                self.pays(tick, taken * price)
+                self.asked = {"type": ut, "number": taken, "tick": tick, "gold": gold, "fire": fire}
+                self.mustered = taken
+                return
+        if quick:
+            quick.enlist(self.slot, None)
+
+    def _rust_micro(self, view, picture):
+        """Razor-thin execution of Rust `micro.orders` (`#403`, `#404`, `#415`, `#430`)."""
+        if self.stopped or self.rust_plan is None or self.hands is None:
+            return
+        micro_orders = (self.rust_plan.get("micro") or {}).get("orders") or ()
+        if not micro_orders:
+            return
+        tick = view["tick"]
+        go = []
+        for item in micro_orders:
+            uid = int(item["unit_id"])
+            kind = item["kind"]
+            tile = tuple(int(v) for v in item["target_tile"])
+            target_uid = int(item.get("target_unit_id", 0))
+            if item.get("use_game_move"):
+                # #404 / #430: OpenSHC giveTribeMoveInstruction (`wieKlick=True`) unlocks melee!
+                go.append(([uid], "game_move", tile))
+            elif target_uid > 0 and kind in ("reengage_lord", "knight_intercept", "knight_raid", "hold_and_fire"):
+                go.append(([uid], "unit", target_uid))
+            else:
+                go.append(([uid], "walk", tile))
+        if not go:
+            return
+        try:
+            self.hands.order(go)
+        except hands.NotStamped:
+            self.halt(tick, "Ein Mikrobefehl an ihre Einheiten")
+
+    def _rust_siege(self, view, picture):
+        """Execute Rust's `siege` plan: Engineers recruitment, field siege tents (Nr 42), and manning."""
+        if self.stopped or self.rust_plan is None or self.home is None:
+            return
+        tick = view["tick"]
+        siege = self.rust_plan["siege"]
+        bld = picture["buildings"]
+        machines = picture.get("machines") or {}
+        units = picture.get("units") or {}
+        eng_nrs = sorted(nr for nr, (k, _) in machines.items() if k == bastion.ENGINEER)
+        eng_count = len(eng_nrs) if eng_nrs else int(units.get(bastion.ENGINEER, 0))
+
+        # 1. Recruit Engineers up to Rust's target_engineers when Guild stands
+        if bld.get(rust_bridge.BT_ENGINEERSGUILD, 0):
+            there = set(eng_nrs)
+            came, self.engineers_there = len(there - self.engineers_there), there
+            self.engineers_coming = [by for by in self.engineers_coming[came:] if by > tick]
+            want_eng = int(siege["target_engineers"]) - eng_count - len(self.engineers_coming)
+            fire = int(picture.get("waiting_peasants") or picture.get("idle_peasants", 0))
+            eng_fee = self._unit_gold_price(bastion.ENGINEER)
+            n_rec = min(army.WAVE, max(0, want_eng), fire, picture["gold"] // max(1, eng_fee))
+            if n_rec > 0:
+                taken = self.hands.recruit(bastion.ENGINEER, n_rec)
+                if taken:
+                    self.engineers_coming += [tick + battery.COMES] * taken
+                    self.pays(tick, taken * eng_fee)
+
+        # Free engineers not assigned to tower batteries or active field engines
+        tower_assigned = (
+            {m for crew in self.batteries.crews.values() for m in crew} if self.batteries else set()
+        )
+        field_assigned = {m for crew in self.rust_field_crews.values() for m in crew if m in eng_nrs}
+        free_eng = [nr for nr in eng_nrs if nr not in tower_assigned and nr not in field_assigned]
+
+        # 2. Man any active field siege engines lacking assigned crew
+        for nr, (k, _at) in sorted(machines.items()):
+            crew_req = next((c for ut, _key, c in RUST_FIELD_SIEGE if ut == k), 0)
+            if crew_req and nr not in self.rust_field_crews and len(free_eng) >= crew_req:
+                crew = free_eng[:crew_req]
+                free_eng = free_eng[crew_req:]
+                if self.hands.man_engine(crew, nr):
+                    self.rust_field_crews[nr] = crew
+
+        # 3. Place field siege tents on safe staging ground near keep via ClickPlaceSiegeTent (Nr 42)
+        self.rust_siege_asked = {
+            k: t for k, t in self.rust_siege_asked.items() if tick - t < battery.COMES
+        }
+        m = self.roads.map
+        for eng_ut, key, crew_req in RUST_FIELD_SIEGE:
+            target = int(siege[key])
+            have = sum(1 for k, _ in machines.values() if k == eng_ut) or int(units.get(eng_ut, 0))
+            pending = sum(1 for (ut, _tile) in self.rust_siege_asked if ut == eng_ut)
+            if have + pending >= target or len(free_eng) < crew_req:
+                continue
+            staging = self._rust_siege_tile(picture, m)
+            if staging is None:
+                continue
+            height = int(m.height[mason.ring.cell(staging)]) if m is not None else 0
+            if self.hands.place_siege_tent(staging, eng_ut, height):
+                self.rust_siege_asked[(eng_ut, staging)] = tick
+                break
+
+    def _rust_siege_tile(self, picture, m):
+        """Find an unoccupied ground tile near keep outside keep footprint for a field siege tent."""
+        hx, hy = self.home
+        stood = picture.get("stood") or set()
+        used = {tile for _ut, tile in self.rust_siege_asked}
+        for r in range(8, 22, 2):
+            for dx, dy in ((r, 0), (-r, 0), (0, r), (0, -r), (r, r), (-r, r), (r, -r), (-r, -r)):
+                tile = (hx + dx, hy + dy)
+                if not hands.on_the_map(*tile) or tile in stood or tile in used:
+                    continue
+                if m is not None and not m.link[mason.ring.cell(tile)]:
+                    continue
+                return tile
+        return None
+
 
 class Seats:
     """Every place her program plays in the match that runs (Daniel 24.12.2026: he and SamurAI against a team that
@@ -7823,6 +8547,14 @@ def main(argv):
     bridge = os.path.join(base, "ucp", "villagestudio")
     eye_file = os.path.join(bridge, "eye.json")
     slot = int(argv[argv.index("--slot") + 1]) if "--slot" in argv else None
+    profile_path = argv[argv.index("--profile") + 1] if "--profile" in argv else None
+    rules_preset = argv[argv.index("--rules-preset") + 1] if "--rules-preset" in argv else None
+    use_rust_mind = "--no-rust-mind" not in argv
+    seat_profiles = {}
+    for at, word in enumerate(argv):
+        if word == "--seat-profile" and at + 1 < len(argv) and "=" in argv[at + 1]:
+            raw_slot, raw_path = argv[at + 1].split("=", 1)
+            seat_profiles[int(raw_slot)] = raw_path
     also, aside = (
         [int(argv[at + 1]) for at, word in enumerate(argv) if word == option]
         for option in ("--also", "--aside")
@@ -7946,6 +8678,10 @@ def main(argv):
             saves=saves,
             ring_plans=mason.aside,
             without=without,
+            rust_mind=use_rust_mind,
+            profile_path=seat_profiles.get(place, profile_path),
+            rules_preset=rules_preset,
+            base_dir=base,
         )
         one.show_tasks = show_tasks
         return one

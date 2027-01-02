@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "id": "SamurAI-Champion",
+  "name": "SamurAI Champion",
+  "primary_strategy": "eco.growth_first",
+  "tower_investment_bias": 1.25,
+  "moat_roi_multiplier": 1.15,
+  "granary_ring_priority": 1.1,
+  "enclose_perimeter_max_tiles": 140,
+  "weapon_prod_vs_merc_bias": 1.35,
+  "retool_fletchers": true,
+  "payback_max_months": 12.0,
+  "risk_quantile": 0.55,
+  "counter_adaptation_weight": 1.25,
+  "defence_chest_coverage": 0.85,
+  "fear_factor_eco_target": -5,
+  "fear_factor_combat_target": 5,
+  "role_affinity": {
+    "stealth_strike": 1.0,
+    "fire_raider": 0.9,
+    "mobile_skirmish": 1.1,
+    "ranged_dps": 1.35,
+    "heavy_melee": 1.25,
+    "siege_breach": 1.25
+  }
+}

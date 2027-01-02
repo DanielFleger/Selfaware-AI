@@ -31,3 +31,9 @@ data/research/wertung/bilder/
 
 # SHC wiki (lexicon): moved to its own repo shc-lexicon on 20.12.2026; its ignore rules live there.
 data/research/lernen/memory.lock
+
+# Rust build artifacts (compiled locally with cargo build --release)
+crates/*/target/
+samurai_core.dll
+libsamurai_core.so
+libsamurai_core.dylib

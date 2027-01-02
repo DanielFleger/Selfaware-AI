@@ -217,7 +217,7 @@ def lot(stock):
     return stock
 
 
-def surplus(s, cost, built_with=None, keep=None):
+def surplus(s, cost, built_with=None, keep=None, food_keep=None):
     """What she can sell a lot of right now: [(ware, her stock of it, what she keeps)]. Food beyond her cushion (food_kept)
     (Daniel 25.12.2026: a granary the enemy tears down loses no costly food, and the gold is a cushion; a ration
     level is carried by what her farms bring in a month, not by a stock - household). Wood beyond the most she has
@@ -237,7 +237,7 @@ def surplus(s, cost, built_with=None, keep=None):
         return []
     goods = s.get("goods") or {FRUIT_WARE: s["fruit"], WOOD_WARE: s["wood"]}
     keep, found = keep or {}, []
-    kept = food_kept(s["population"])
+    kept = food_kept(s["population"]) if food_keep is None else int(food_keep)
     kind = max(works.FOOD, key=lambda ware: (goods.get(ware, 0), ware))
     stock = goods.get(kind, 0)
     if stock >= LOT and s["food"] - lot(stock) >= kept:

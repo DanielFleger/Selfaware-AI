@@ -23,9 +23,16 @@ Her units (measured 24.12.2026 in vanilla, DD-Berichte/SAI/belege/2026-12-24_tea
 The functions that read the bridge's lines are plain text work and are tested without the game (tests/test_hands.py).
 """
 
+import os
 import re
+import sys
 import threading
 import typing
+
+_SRC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "src")
+if os.path.isdir(_SRC_DIR) and _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+from selfaware.game.ucp.drehwert import drehwert as _drehwert  # noqa: E402
 
 # A computer place becomes hers by TWO writes: its human entry to 1 and its AI type to 0. The computer player the lobby
 # put there (currentAI) stays named. What each field does, measured in vanilla on 24.12.2026:
@@ -196,6 +203,7 @@ AT_HIM = 3
 AIMS = {
     "walk": "lauf",
     "first": "lauf",
+    "game_move": "lauf",
     "unit": "ziel",
     "storm": "ziel",
     "lord": "ziel",
@@ -209,7 +217,7 @@ AIMS = {
     "wall": "mauerfeld",
 }
 BY_NUMBER = ("building", "tent", "man", "leave")  # the orders at something that has a number in one of the game's lists
-TO_A_TILE = ("walk", "run", "first")  # the orders that lead to a tile
+TO_A_TILE = ("walk", "run", "first", "game_move")  # the orders that lead to a tile
 # The word that makes the bridge hand a walk to the game as the game's own move command, like a click. A bridge that does not know
 # it lets the unit walk as ever. source: logik.lua, "wieKlick"
 AS_A_CLICK = "wieKlick"
@@ -785,7 +793,7 @@ class Hands:
                     "x": place[0],
                     "y": place[1],
                     "groesse": building["b"],
-                    "richtung": 0,
+                    "richtung": _drehwert(building["mapper"], building.get("richtung")),
                 },
             }
             for building, place in sites
@@ -884,7 +892,9 @@ class Hands:
                 x, y = part.start
                 side = LARGE_TOWERS.get(part.mapper, GATE_SIDE)
                 build = {"mapper": part.mapper, "x": x, "y": y, "groesse": side}
-                orders.append({"player": self.slot, "baue": dict(build, richtung=part.turn)})
+                orders.append(
+                    {"player": self.slot, "baue": dict(build, richtung=_drehwert(part.mapper, part.turn))}
+                )
             else:
                 values = [*part.start, *part.end, part.mapper, part.tiles]
                 wall = {"nr": WALL_ORDER, "werte": values}
@@ -899,6 +909,26 @@ class Hands:
         x, y = tile
         values = [x * 8 + 4, y * 8 + 4, height, engine]
         return self.queue([{"player": self.slot, "spielbefehl": {"nr": ENGINE_ORDER, "werte": values}}])
+
+    def place_siege_tent(self, tile, engine, height=0):
+        """Place a field siege tent on a ground tile (OpenSHC ClickPlaceSiegeTent Nr 42: 39=Catapult,
+        40=Trebuchet, 59=Battering Ram, 60=Portable Shield). Returns count of queued orders."""
+        x, y = tile
+        values = [x * 8 + 4, y * 8 + 4, height, engine]
+        return self.queue([{"player": self.slot, "spielbefehl": {"nr": ENGINE_ORDER, "werte": values}}])
+
+    def man_engine(self, engineers, engine_nr):
+        """Send engineers to man a siege engine via `order` (`"man"`)."""
+        if not engineers:
+            return []
+        return self.order([(list(engineers), "man", engine_nr)])
+
+    def move_as_click(self, units, tile):
+        """Issue OpenSHC `giveTribeMoveInstruction` (`wieKlick=True`) so melee attackers unlock
+        from `processMeleeInitiation` for `4 * pace` ticks (used by `#404` Lord rotation & `#430`)."""
+        if not units:
+            return []
+        return self.order([(list(units), "game_move", tuple(tile))])
 
     def mark_moat(self, strokes):
         """Queue strokes of the moat brush: [(the tile in the middle of its 3 by 3, 0 to mark or 1 to take back)]. How many of them the
@@ -1074,7 +1104,7 @@ class Hands:
             to, value = AIMS[what], aim if what in (*AT_UNITS, *BY_NUMBER) else list(aim)
             for part in in_parts(units) if what in AT_UNITS else [list(units)]:
                 go.append({"player": self.slot, "angriff": {"einheiten": part, to: value}})
-                if what == "first":
+                if what in ("first", "game_move"):
                     go[-1]["angriff"][AS_A_CLICK] = True
                 if what == "lord":
                     go[-1]["angriff"][OWN_LORD] = True

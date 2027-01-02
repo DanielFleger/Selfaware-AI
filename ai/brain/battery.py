@@ -28,7 +28,7 @@ bastion = _load("bastion")
 ring, ways, cell, tile_of = bastion.ring, bastion.ways, bastion.cell, bastion.tile_of
 
 KIND = bastion.SQUARE
-BALLISTA, CREW = 61, 2  # source: OpenSHC, UnitType.hpp UT_S_BALLISTA; BuildingsConstants.hpp SECR_BALLISTA
+BALLISTA, MANGONEL, CREW = 61, 41, 2  # source: OpenSHC, UnitType.hpp UT_S_BALLISTA/UT_S_MANGONEL; BuildingsConstants.hpp SECR_BALLISTA
 ENGINE_GOLD = 50  # source: shc-lexicon recruit_tables.json, section "tower"; the same in the game on 01.01.2027 (KOSTEN Typ 87)
 ON_TOWER = 2  # source: MenuItemActionHandler_InGameMenu_TriggerPlaceBuildingCommand.cpp - the engine stands at the corner plus (2, 2)
 CREW_AT = 0x3B4  # source: OpenSHC, Unit.hpp - how many men are in an engine, two bytes of its record
@@ -52,12 +52,14 @@ class Batteries:
     def all(self):
         return self.towers.all
 
-    def look(self, m):
+    def look(self, m, kinds=(KIND,)):
         """Takes over what stands, also from before her starter was closed."""
         known = {one.corner for one in self.all}
-        self.towers.all += [one for one in bastion.standing(m, self.me, KIND) if one.corner not in known]
+        for kind in kinds:
+            self.towers.all += [one for one in bastion.standing(m, self.me, kind) if one.corner not in known]
+            known = {one.corner for one in self.all}
 
-    def site(self, m, kept, home, door):
+    def site(self, m, kept, home, door, kind=KIND):
         """The Bastion for the next one: as near to her keep as there is room, None when there is none within AWAY. `kept`: tiles that are
         for something else, `door`: cells from where her engineers come."""
         land = ring.flood(ring.walk(m), [c for c in door if m.link[c]])
@@ -69,11 +71,11 @@ class Batteries:
         corners = [tile_of(c) for c in free]
         corners.sort(key=lambda at: (ways.apart((at[0] + ON_TOWER, at[1] + ON_TOWER), home), at))
         for corner in corners:
-            if corner in self.towers.bad or not ring.square(corner, bastion.SHAPES[KIND].side) <= free:
+            if corner in self.towers.bad or not ring.square(corner, bastion.SHAPES[kind].side) <= free:
                 continue
-            side = self.towers.side(m, corner, free, land, KIND)
+            side = self.towers.side(m, corner, free, land, kind)
             if side is not None:
-                return bastion.Bastion(corner, side, KIND)
+                return bastion.Bastion(corner, side, kind)
         return None
 
     def cells(self):
@@ -84,13 +86,13 @@ class Batteries:
         """Those one can walk up to."""
         return [one for one in self.all if not one.parts(m) and one.open(m)]
 
-    def engines(self, machines):
-        """{corner: number of the ballista on it}. `machines`: {number: (kind, tile)} (situation)."""
+    def engines(self, machines, engine_kinds=(BALLISTA,)):
+        """{corner: number of the engine on it}. `machines`: {number: (kind, tile)} (situation)."""
         found = {}
         for one in self.all:
             top = one.tower()
             for nr, (kind, at) in machines.items():
-                if kind == BALLISTA and cell(tuple(at)) in top:
+                if kind in engine_kinds and cell(tuple(at)) in top:
                     found[one.corner] = nr
         return found
 
