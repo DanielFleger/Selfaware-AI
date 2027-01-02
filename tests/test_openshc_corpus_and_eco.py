@@ -10,16 +10,12 @@ import os
 import struct
 import sys
 from dataclasses import replace
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if REPO_ROOT not in sys.path:
-    sys.path.insert(0, REPO_ROOT)
-
-from ai.brain import battle, economy, ground, growth, works  # noqa: E402
-from ai.corpus import (  # noqa: E402
+from ai.brain import economy, fear, ground, growth, works
+from ai.corpus import (
     LAYOUT_SHC_141_HD,
     VANILLA,
     UnitTaxonomy,
@@ -48,9 +44,10 @@ from ai.corpus import (  # noqa: E402
     weekly_popularity_delta,
     worker_cycle_prior,
 )
-from ai.corpus import probe as probe_mod  # noqa: E402
-from ai.record.yield_memory import YieldMemory  # noqa: E402
+from ai.corpus import probe as probe_mod
+from ai.record.yield_memory import YieldMemory
 
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 ASCENSION_JSON = str(probe_mod.CANONICAL_ASCENSION_PRESET_PATH)
 
 
@@ -1130,6 +1127,19 @@ def test_player_with_ascension_ruleset_live_runtime_wiring():
     assert player.effective_game_key() == expected_key
     assert player.value(works.CHEESE) > 0.0
 
+    # 5. Fear evaluation wired on Player
+    fplan = player.evaluate_fear(
+        {
+            "population": 64,
+            "popularity": 100.0,
+            "weekly_change_without_tax": 3.0,
+            "approaching": {},
+            "hostile": {},
+            "fear_level": 0,
+        }
+    )
+    assert fplan["level"] < 0
+
 
 def test_probe_balance_through_real_hands_and_shc_senden(monkeypatch):
     """P0 #1: Player.probe_balance() sends flat peek batches via real Hands + shc.senden without TypeError."""
@@ -1412,6 +1422,169 @@ def test_build_with_prevents_stone_double_spending_for_two_blacksmiths(use_strin
     assert buy_calls == [(works.STONE, 1)]
 
 
+def test_fear_controller_recognizes_live_situation_fear_level_and_witchhoist_catalog():
+    """P1: situation.read() preserves fear_level & pop_fear, evaluate_fear() strips pop_fear and requests 0 objects at -5."""
+    import json
+
+    from ai.brain import situation
+
+    run_path = os.path.join(REPO_ROOT, "ai", "run.py")
+    spec = importlib.util.spec_from_file_location("test_run_fear_live_mod", run_path)
+    run_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run_mod)
+
+    # Verify BT_WITCHHOIST and all fear buildings are in VANILLA.building_costs & schema/fear catalogs
+    for bid in (*schema.BAD_FEAR_BUILDINGS, *schema.GOOD_FEAR_BUILDINGS):
+        assert bid in VANILLA.building_costs
+    assert schema.BT_WITCHHOIST in VANILLA.building_costs
+    assert VANILLA.building_cost(schema.BT_WITCHHOIST) == (0, 0, 0, 0, 40)
+    assert schema.BT_WITCHHOIST in fear.BAD_FEAR_BUILDINGS
+
+    # Load real gebaeude.json catalog to verify buildable fear selection never picks unplaceable BT_WITCHHOIST
+    gebaeude_path = os.path.join(REPO_ROOT, "plugin", "distribution", "catalog", "gebaeude.json")
+    with open(gebaeude_path, encoding="utf-8") as handle:
+        raw_tbl = json.load(handle)["gebaeude"]
+    real_table = {v["laufzeitName"]: v for v in raw_tbl.values() if v.get("laufzeitName")}
+
+    # Real situation.read() picture with fear_level=-5 and pop_fear=-125 (hundredths)
+    goods = [0] * 24
+    goods[14] = 1500
+    view_en = {
+        "tick": 1200,
+        "units": {"2:1": 2},
+        "buildings": {"2:26": 1},
+        "players": [
+            {
+                "slot": 1,
+                "team": 1,
+                "popularity": 10000,
+                "population": 50,
+                "housing": 58,
+                "tax_level": 3,
+                "rations": 2,
+                "pop_tax": 0,
+                "pop_food": 200,
+                "pop_crowding": 0,
+                "pop_fear": 0,
+                "fear_level": 0,
+                "pop_ale": 0,
+                "pop_religion": 0,
+                "pop_fair": 0,
+                "goods": list(goods),
+            },
+            {
+                "slot": 2,
+                "team": 2,
+                "popularity": 10000,
+                "population": 64,
+                "housing": 74,
+                "tax_level": 3,
+                "rations": 4,
+                "pop_tax": 0,
+                "pop_food": 200,
+                "pop_crowding": 0,
+                "pop_fear": -125,
+                "fear_level": -5,
+                "pop_ale": 150,
+                "pop_religion": 0,
+                "pop_fair": 0,
+                "goods": list(goods),
+            },
+        ],
+    }
+    keeps = {1: (73, 207), 2: (131, 268)}
+    her_lord = {"nr": 1, "owner": 2, "type": 55, "x": 131, "y": 268, "health": 10000}
+    pic = situation.read(view_en, [her_lord], keeps, 2)
+    assert pic["fear_level"] == -5
+    assert pic["pop_fear"] == pytest.approx(-1.25)
+    assert pic["weekly_change_without_tax"] == pytest.approx(2.25)
+
+    # Also verify German legacy keys (`furcht`, `furcht_beliebtheit`)
+    view_de = {
+        **view_en,
+        "players": [
+            view_en["players"][0],
+            {k: v for k, v in view_en["players"][1].items() if k not in ("fear_level", "pop_fear")}
+            | {"furcht": -5, "furcht_beliebtheit": -125},
+        ],
+    }
+    pic_de = situation.read(view_de, [her_lord], keeps, 2)
+    assert pic_de["fear_level"] == -5
+    assert pic_de["pop_fear"] == pytest.approx(-1.25)
+
+    # Evaluate on Player (Vanilla): already at -5 -> recognizes -5 and requests 0 extra fear objects!
+    player_van = run_mod.Player(
+        send=lambda cmds: [],
+        table=real_table,
+        read_file=lambda name: "",
+        say=lambda msg: None,
+        slot=2,
+        rules=VANILLA,
+    )
+    plan_at_m5 = player_van.evaluate_fear(pic)
+    assert plan_at_m5["level"] == -5
+    assert plan_at_m5["delta_objects"] == 0
+    assert plan_at_m5["building_code"] in real_table
+    assert plan_at_m5["building_code"] != "BT_WITCHHOIST"
+
+    # Marginal headroom case: pop_food=150 (+1.5/wk), pop_fear=-125 (-1.25/wk) -> net +0.25/wk!
+    # Stripping pop_fear keeps -5 feasible instead of double-counting -1.25 into -1.0/wk!
+    player_van.income = lambda: (
+        0.8
+    )  # 640g/month industrial base so -5 eco boom dominates -4 + low tax
+    view_tight = {
+        **view_en,
+        "players": [
+            view_en["players"][0],
+            {
+                **view_en["players"][1],
+                "pop_food": 150,
+                "pop_ale": 0,
+                "pop_fear": -125,
+                "fear_level": -5,
+            },
+        ],
+    }
+    pic_tight = situation.read(view_tight, [her_lord], keeps, 2)
+    plan_tight = player_van.evaluate_fear(pic_tight)
+    assert plan_tight["level"] == -5
+    assert plan_tight["delta_objects"] == 0
+    assert plan_tight["blocks_arrivals"] is False
+
+    # When starting at fear_level=0 in Ascension with real gebaeude.json, picks a real buildable fear object!
+    asc = _load_ascension()
+    player_asc = run_mod.Player(
+        send=lambda cmds: [],
+        table=real_table,
+        read_file=lambda name: "",
+        say=lambda msg: None,
+        slot=2,
+        rules=asc,
+    )
+    player_asc.income = lambda: 0.8  # 640g/month industrial base at pop 64
+    view_f0 = {
+        **view_en,
+        "players": [
+            view_en["players"][0],
+            {
+                **view_en["players"][1],
+                "pop_food": 200,
+                "pop_ale": 200,
+                "pop_fear": 0,
+                "fear_level": 0,
+            },
+        ],
+    }
+    pic_f0 = situation.read(view_f0, [her_lord], keeps, 2)
+    plan_asc_f0 = player_asc.evaluate_fear(pic_f0)
+    assert plan_asc_f0["level"] == -5
+    assert plan_asc_f0["delta_objects"] == 20
+    assert plan_asc_f0["building_code"] == "BT_CESSPIT"
+    assert plan_asc_f0["unit_cost"] == pytest.approx(65.0)
+    assert plan_asc_f0["building_code"] in real_table
+    assert plan_asc_f0["building_code"] != "BT_WITCHHOIST"
+
+
 def test_build_with_buys_missing_iron_and_stone_before_placing_ascension_blacksmith():
     """P0 #3: build_with() buys missing iron/stone/pitch at Market and waits for confirmation before placing."""
     asc = _load_ascension()
@@ -1660,6 +1833,92 @@ def test_0k_ascension_tight_wood_never_deadlocks():
 
 
 # ---------------------------------------------------------------------------
+# 6. Fear Factor Controller (Eco Boom <-> Combat Pivot + Arrival Guard)
+# ---------------------------------------------------------------------------
+
+
+def test_fear_controller_eco_boom_arrival_guard_and_combat_pivot():
+    asc = _load_ascension()
+
+    # 1. Eco boom (-5) when industrial base is strong, no combat, and plenty of popularity headroom
+    boom = fear.target_fear_level(
+        population=64,
+        base_production_gold=600.0,
+        popularity=100.0,
+        weekly_change_without_fear=3.0,
+        growing=True,
+        combat_weight=0.0,
+        rules=asc,
+    )
+    assert boom["level"] == -5
+    assert boom["mode"] == "eco_boom"
+    assert boom["blocks_arrivals"] is False
+
+    # 2. Arrival-speed guard: never chooses negative fear that drags pop below TOP_ARRIVALS while growing
+    guarded = fear.target_fear_level(
+        population=40,
+        base_production_gold=600.0,
+        popularity=92.0,
+        weekly_change_without_fear=0.25,
+        growing=True,
+        combat_weight=0.0,
+        rules=asc,
+    )
+    assert guarded["level"] >= 0
+    assert guarded["blocks_arrivals"] is False
+
+    # 3. Combat pivot (+5) when army clash weight outweighs industrial output delta
+    pivot = fear.target_fear_level(
+        population=64,
+        base_production_gold=200.0,
+        popularity=100.0,
+        weekly_change_without_fear=1.0,
+        growing=False,
+        combat_weight=1200.0,
+        current_level=-5,
+        rules=asc,
+    )
+    assert pivot["level"] == 5
+    assert pivot["mode"] == "combat_pivot"
+    assert pivot["combat_multiplier"] == pytest.approx(1.40)
+
+    # 4. Ascension's +40% combat swing triggers combat pivot earlier than Vanilla's +25%
+    eval_asc = fear.evaluate_level(
+        5, population=64, base_production_gold=200.0, combat_weight=600.0, rules=asc
+    )
+    eval_van = fear.evaluate_level(
+        5, population=64, base_production_gold=200.0, combat_weight=600.0, rules=VANILLA
+    )
+    assert eval_asc["combat_delta"] > eval_van["combat_delta"]
+
+    # 5. Cheapest fear object adapts cleanly across balances
+    van_bad, van_bad_cost = fear.cheapest_object(-1, VANILLA)
+    van_good, van_good_cost = fear.cheapest_object(+1, VANILLA)
+    assert van_bad_cost == pytest.approx(
+        40.0
+    )  # SHC 1.41 binary: Witch hoist / Cesspit / Dungeon = 40g
+    assert van_good == schema.BT_DANCINGBEAR
+    assert van_good_cost == pytest.approx(20.0)
+    custom_expensive = from_rebalancer_json(
+        {
+            "buildings": {
+                "Witch hoist": {"cost": [0, 0, 0, 0, 120]},
+                "Cesspit": {"cost": [0, 0, 0, 0, 120]},
+                "Dungeon": {"cost": [0, 0, 0, 0, 120]},
+                "Dunking stool": {"cost": [0, 0, 0, 0, 120]},
+                "Gallows": {"cost": [0, 0, 0, 0, 25]},
+            }
+        },
+        base=VANILLA,
+        name="cheap_gallows",
+    )
+    mod_bad, mod_bad_cost = fear.cheapest_object(-1, custom_expensive)
+    assert mod_bad == schema.BT_GALLOWS
+    assert mod_bad_cost == pytest.approx(25.0)
+    assert mod_bad != van_bad
+
+
+# ---------------------------------------------------------------------------
 # 7. Empirical-Bayes Yield Memory (Transfer, Isolation, Gating, Convergence, I/O)
 # ---------------------------------------------------------------------------
 
@@ -1832,8 +2091,7 @@ def test_new_ai_modules_are_100_percent_stdlib_and_clean():
         os.path.join(REPO_ROOT, "ai", "corpus", "fingerprint.py"),
         os.path.join(REPO_ROOT, "ai", "corpus", "probe.py"),
         os.path.join(REPO_ROOT, "ai", "corpus", "taxonomy.py"),
-        os.path.join(REPO_ROOT, "ai", "brain", "tactics.py"),
-        os.path.join(REPO_ROOT, "ai", "brain", "ledger.py"),
+        os.path.join(REPO_ROOT, "ai", "brain", "fear.py"),
         os.path.join(REPO_ROOT, "ai", "record", "yield_memory.py"),
     ]
     for path in checked_files:
@@ -2042,9 +2300,608 @@ def test_ascension_tick3_drip_and_food_survival_never_starve_zero_farms():
     assert chosen[2] == "food"
 
 
+def test_layout_throttles_redundant_monthly_bridge_scans():
+    """Once lay_out() already has enough open workshop sites and nothing changed, subsequent
+    game months within the 6-month window must return in O(1) without calling free_ground."""
+    from ai import run as ai_run
+    from ai.brain import shops
+
+    shop_table = {
+        code: {"b": 4, "laufzeit": idx}
+        for idx, code in enumerate(
+            dict.fromkeys(ai_run.PLAN + (ai_run.STOCKPILE,) + tuple(ai_run.WORKSHOPS)), start=1
+        )
+    }
+    p = ai_run.Player(
+        send=lambda cmds: [],
+        table=shop_table,
+        read_file=lambda name: "",
+        say=lambda msg: None,
+        slot=1,
+    )
+    p.opening = False
+    p.piles = [(51, 168)]
+    p.wood_at = [(51, 168)]
+    p.prices = {2: 1}
+    p.deposits = {"stone": [], "iron": []}
+    p.corners = {}
+    p.types = {code: info["laufzeit"] for code, info in shop_table.items()}
+    p.shop_plan = shops.Plan([], set(), set(), [], None)
+    p.shop_plan.ways = {(i, 0): (4, 4) for i in range(shops.WANTED + 2)}
+    p._shop_laid_tick = 1600
+    p._shop_laid_sig = ((), (), ((51, 168),), (0, 0))
+
+    called = []
+
+    class DummyHands:
+        def free_ground(self, *args, **kwargs):
+            called.append(args)
+            return (0, 0), []
+
+    from ai.brain import economy
+
+    p.hands = DummyHands()
+    view = {"tick": 2400}  # next month (+800 ticks < 6*800)
+    pic = {"buildings": {economy.MARKET_TYPE: 1, economy.POST_TYPE: 1}}
+    p.lay_out(view, pic)
+    assert called == [], "Redundant monthly free_ground scan should be skipped when plan is full"
+    assert p.shop_month == 3
+
+
+def test_1vmany_barracks_and_weapon_reserve_unlock_crossbowmen():
+    """Verify comforts() builds BT_BARRACKS once Armory+Fletcher stand, trade() reserves crossbows
+    and leather when Barracks stands, and _maybe_recruit_euro() trains Crossbowmen even without open_needs."""
+    from ai import run as ai_run
+    from ai.brain import economy, siege, works
+
+    codes = tuple(dict.fromkeys(ai_run.PLAN + (ai_run.STOCKPILE, economy.BARRACKS)))
+    tbl = {code: {"b": 4, "laufzeit": idx} for idx, code in enumerate(codes, start=1)}
+    p = ai_run.Player(
+        send=lambda cmds: [],
+        table=tbl,
+        read_file=lambda name: "",
+        say=lambda msg: None,
+        slot=1,
+    )
+    assert economy.BARRACKS in p.types
+    assert economy.purpose(economy.BARRACKS) == "recruiting"
+    p.prices = {works.WOOD: 1, works.CROSSBOWS: 29, works.LEATHER: 12}
+    p.buying = {works.WOOD: 4, works.CROSSBOWS: 58, works.LEATHER: 25}
+    p.price = {
+        economy.BARRACKS: {"wood": 0, "stone": 15, "iron": 0, "pitch": 0, "gold": 0},
+        economy.INN: {"wood": 20, "stone": 0, "iron": 0, "pitch": 0, "gold": 100},
+    }
+    p.cost = {economy.BARRACKS: 0, economy.INN: 20}
+    pic = {
+        "tick": 3000,
+        "gold": 500,
+        "wood": 20,
+        "stone": 20,
+        "food": 40,
+        "rations": 2,
+        "population": 40,
+        "housing": 50,
+        "popularity": 80.0,
+        "weekly_change_without_tax": 0.0,
+        "food_part": 0.0,
+        "ale": 0.0,
+        "goods": {works.STONE: 20, works.CROSSBOWS: 10, works.LEATHER: 10},
+        "buildings": {siege.facts.ARMOURY_TYPE: 1, siege.facts.FLETCHER_TYPE: 1},
+        "blind": True,
+        "approaching": {},
+        "enemies": [2, 3, 4],
+        "units": {},
+        "army": {"melee": [], "ranged": [], "raiders": []},
+    }
+    s = {
+        "wood": 20,
+        "population": 40,
+        "housing": 50,
+        "peasants": 10,
+        "open_jobs": 0,
+        "have": {works.ARMOURY: 1, works.FLETCHER: 1, economy.BARRACKS: 0},
+    }
+    assert p.comforts(pic, s, idle=False) == economy.BARRACKS
+
+    # Once Barracks stands, _maybe_recruit_euro trains Crossbowmen even with empty open_needs!
+    recruited = []
+
+    class StubHands:
+        def recruit(self, unit_type, qty):
+            recruited.append((unit_type, qty))
+            return qty
+
+    p.hands = StubHands()
+    p.open_needs = []
+    pic_euro = dict(
+        pic,
+        buildings={
+            siege.facts.BARRACKS_TYPE: 1,
+            siege.facts.ARMOURY_TYPE: 1,
+            siege.facts.FLETCHER_TYPE: 1,
+        },
+    )
+    assert p._maybe_recruit_euro(3200, pic_euro, free=5) is True
+    assert recruited == [(siege.facts.CROSSBOWMAN, 5)]
+
+    # Zero-gold BT_BARRACKS must still be built when gold_to_spare is deeply negative (1v3 chest_seen)!
+    p.chest_seen = 4000
+    assert p.comforts(pic, s, idle=False) == economy.BARRACKS
+
+    # Hunter Hut finite-deer cap (<=4) and total food-farm spam cap prevent 50+ farm overbuilding!
+    p.prices = {works.WOOD: 1, works.MEAT: 3, works.FRUIT: 4}
+    p.buying = {works.WOOD: 4, works.MEAT: 8, works.FRUIT: 8}
+    p.price = {
+        works.HUT: {"wood": 3, "stone": 0, "iron": 0, "pitch": 0, "gold": 0},
+        works.HUNTER: {"wood": 5, "stone": 0, "iron": 0, "pitch": 0, "gold": 0},
+        growth.APPLE_FARM: {"wood": 5, "stone": 0, "iron": 0, "pitch": 0, "gold": 0},
+    }
+    p.cost = {k: v["wood"] for k, v in p.price.items()}
+    p.trees = [(50, 160)]
+    p.trees_read = True
+    p.home = (63, 192)
+    p.piles = [(51, 168)]
+    p.food_brought = 0
+    s_cap = {
+        "wood": 40,
+        "population": 40,
+        "housing": 50,
+        "peasants": 10,
+        "open_jobs": 0,
+        "have": {works.HUNTER: 4, growth.APPLE_FARM: 10},
+    }
+    pic_cap = dict(pic, wood=40, food=0)
+    chosen_cap = p.choice(pic_cap, s_cap)
+    assert chosen_cap is None or chosen_cap[0] != works.HUNTER
+    assert chosen_cap is None or chosen_cap[1] not in works.FOOD
+
+
+def test_barracks_stone_reserve_campfire_unblock_leather_topup_and_strike_crossbow_recruit():
+    """Live Match 2-3 fixes:
+    1) trade() reserves stone for BT_BARRACKS (and Ascension 0-gold Blacksmith iron/stone);
+    2) _maybe_recruit_euro() trains Crossbowmen even when open_needs[0] is an Assassin strike;
+    3) supply() buys Leather Armor for stockpiled Crossbows despite negative strike gold_to_spare;
+    4) choice() unblocks workshops when campfire approaches the 24-peasant cap (free >= 16).
+    """
+    from ai import run as run_mod
+    from ai.brain import army, economy, siege, works
+
+    p = object.__new__(run_mod.Player)
+    p.slot = 1
+    p.stopped = False
+    p.rules = VANILLA
+    p.types = {
+        economy.BARRACKS: siege.facts.BARRACKS_TYPE,
+        works.ARMOURY: siege.facts.ARMOURY_TYPE,
+        works.FLETCHER: siege.facts.FLETCHER_TYPE,
+        works.BLACKSMITH: 13,
+        works.POLETURNER: 14,
+        works.ARMOURER: 15,
+        works.TANNER: 16,
+    }
+    p.price = {
+        economy.BARRACKS: {"wood": 0, "stone": 15, "iron": 0, "pitch": 0, "gold": 0},
+        works.ARMOURY: {"wood": 5, "stone": 0, "iron": 0, "pitch": 0, "gold": 0},
+        works.FLETCHER: {"wood": 20, "stone": 0, "iron": 0, "pitch": 0, "gold": 100},
+        works.BLACKSMITH: {"wood": 20, "stone": 0, "iron": 0, "pitch": 0, "gold": 200},
+    }
+    p.cost = {k: v["wood"] for k, v in p.price.items()}
+    p.keep = {}
+    p.sold = {}
+    p.sales = {}
+    p.selling = set()
+    p.sold_food = 0
+    p.ring_work = None
+    p.wood_most = 20
+    p.open_needs = []
+    p.said_for = {}
+    p.corners = {}
+    p.shop_ways = {}
+    p.retool = True
+    p.retool_off = False
+    p.prices = {works.STONE: 7, works.CROSSBOWS: 30, works.BOWS: 15, works.WOOD: 1}
+    p.buying = {works.STONE: 14, works.LEATHER: 25, works.WOOD: 4}
+    p.awaited = {}
+    p.shut = {}
+    p.missed = {}
+    p.bought = {}
+    p.slots = None
+    p.no_room = False
+    p.inns_due = 0
+    p.own_ale = False
+    p.ale_seen = False
+    p.rations = economy.NORMAL
+    p.food_short = 0
+    p.food_brought = 50
+    p.growing = True
+    p.chest_seen = 4000
+    p.coming = {}
+    p.euro_pending = {}
+    p._euro_reservations = []
+    p._euro_obs_units = {}
+    p._euro_obs_weapons = {}
+    p._euro_sync_tick = None
+    p.mind_decision = None
+    p.mind_pack = None
+    p.record = None
+    p.orders = []
+    p.out = None
+    p.notes = []
+    p.note = lambda *a, **kw: None
+    p.say = lambda *a, **kw: None
+    p.once = lambda *a, **kw: None
+    p.pays = lambda *a, **kw: None
+    p.table = {works.HUT: {"b": 3}}
+    p.hut_numbers = {}
+    p.shop_sites = set()
+    p.shop_refused = set()
+    p.no_place = set()
+    p.piled = {}
+    p.trial_month = -1
+    p.to_clear = None
+    p.shop_months = {}
+    p.wood_cost = None
+    p.known = {}
+    p.sums = {}
+    p.months = []
+    p.trees = []
+    p.home = (63, 192)
+    p.piles = [(51, 168)]
+    p.quarries = []
+    p.stone_piles = []
+    p.tethers = []
+    p.deposits = {}
+    p._quarry_boxes = []
+    p._mine_boxes = []
+    p.grove_seen = None
+    p.huts = []
+    p.hut_tree = {}
+    p.full_trees = set()
+    p.stores = []
+    p.fields = None
+    p.reach = 80
+    p.depot_at = (51, 168)
+    p.order_ticks = 200
+    p.paid = []
+    p.mason = SimpleNamespace(begun=False)
+    p.no_close_ring = False
+    p.ring_stone = 0
+    p.settled = False
+    p.wood_used = []
+    p.tree_logs = {}
+
+    sold_wares = []
+    bought_wares = []
+    recruited = []
+
+    class StubHands:
+        def sell(self, ware):
+            sold_wares.append(ware)
+            return True
+
+        def buy(self, ware, lots=1):
+            bought_wares.append((ware, lots))
+            return lots
+
+        def recruit(self, unit_type, qty):
+            recruited.append((unit_type, qty))
+            return qty
+
+    p.hands = StubHands()
+
+    # 1. trade() MUST NOT sell stone when stock=15 and Barracks is unbuilt!
+    pic_trade = {
+        "tick": 2400,
+        "gold": 500,
+        "wood": 30,
+        "food": 30,
+        "population": 40,
+        "popularity": 80,
+        "tax_level": 2,
+        "rations": 2,
+        "food_part": 0.0,
+        "ale": 0.0,
+        "weekly_change_without_tax": 0.0,
+        "goods": {works.STONE: 15, works.WOOD: 30, works.FRUIT: 30},
+        "buildings": {economy.MARKET_TYPE: 1},
+        "enemies": [2, 3, 4],
+        "keeps": {1: (63, 192), 2: (260, 192), 3: (260, 100), 4: (63, 100)},
+        "approaching": {},
+        "units": {},
+        "army": {"melee": [], "ranged": [], "raiders": []},
+        "hostile": {},
+    }
+    p.trade({"tick": 2400}, pic_trade)
+    assert works.STONE not in sold_wares
+
+    # 2. _maybe_recruit_euro() trains CROSSBOWMAN even when open_needs[0] is Assassin strike!
+    p.open_needs = [
+        {"purpose": "strike", "unit_type": army.ASSASSIN, "missing": 10, "size": 10, "against": 2}
+    ]
+    pic_euro = dict(
+        pic_trade,
+        goods={works.CROSSBOWS: 10, works.LEATHER: 10},
+        buildings={
+            economy.MARKET_TYPE: 1,
+            siege.facts.BARRACKS_TYPE: 1,
+            siege.facts.ARMOURY_TYPE: 1,
+        },
+        units={army.ARAB_SWORDSMAN: 6},
+    )
+    assert p._maybe_recruit_euro(2600, pic_euro, free=5) is True
+    assert recruited == [(siege.facts.CROSSBOWMAN, 5)]
+
+    # 3. supply() buys 1 lot of LEATHER for stockpiled CROSSBOWS even with negative gold_to_spare!
+    pic_sup = dict(
+        pic_trade,
+        gold=400,
+        goods={works.CROSSBOWS: 8, works.LEATHER: 0, works.FRUIT: 30},
+        buildings={
+            economy.MARKET_TYPE: 1,
+            siege.facts.BARRACKS_TYPE: 1,
+            siege.facts.ARMOURY_TYPE: 1,
+        },
+        blind=True,
+    )
+    p.supply({"tick": 2800, "buildings": {}, "units": {}, "players": []}, pic_sup)
+    assert (works.LEATHER, 1) in bought_wares
+
+    # 4. choice() campfire-cap unblock (free>=16, standing_shops<4) picks Fletcher despite negative gold_to_spare!
+    class FakeShopPlan:
+        ways = {(55, 170): (4, 4)}
+        store = (52, 170)
+
+    p.shop_plan = FakeShopPlan()
+    p.prices = {works.WOOD: 1, works.BOWS: 15, works.CROSSBOWS: 30}
+    p.value = lambda ware: 25.0 if ware == works.BOWS else None
+    s_camp = {
+        "wood": 40,
+        "population": 42,
+        "housing": 50,
+        "peasants": 20,
+        "open_jobs": 0,
+        "have": {works.ARMOURY: 1, works.FLETCHER: 0},
+    }
+    pic_camp = dict(
+        pic_trade,
+        gold=350,
+        wood=40,
+        food=40,
+        blind=True,
+        goods={works.WOOD: 40, works.FRUIT: 40},
+        buildings={economy.MARKET_TYPE: 1, siege.facts.ARMOURY_TYPE: 1},
+    )
+    chosen = p.choice(pic_camp, s_camp)
+    assert chosen is not None and chosen[0] == works.FLETCHER
+
+    # 5. Wave 12 uncapped distance-aware scaling: no fixed count-only cutoff at 6 mines/quarries
+    # or 20 huts, and no `hold_raw_for_army` cutoff at 2 mines — only open deposits/sites gate them!
+    p.price[works.HUT] = {"wood": 3, "stone": 0, "iron": 0, "pitch": 0, "gold": 0}
+    p.price[works.QUARRY] = {"wood": 20, "stone": 0, "iron": 0, "pitch": 0, "gold": 0}
+    p.price[works.IRON_MINE] = {"wood": 20, "stone": 0, "iron": 0, "pitch": 0, "gold": 0}
+    p.cost = {k: v["wood"] for k, v in p.price.items()}
+    p.trees = []
+    p.tree_logs = {}
+    p.deposits = {"stone": [], "iron": []}
+    p.prices = {works.WOOD: 1, works.STONE: 7, works.IRON: 23}
+    p.value = lambda ware, way=None: 5.0
+    s_no_site = {
+        "wood": 50,
+        "population": 120,
+        "housing": 130,
+        "peasants": 15,
+        "open_jobs": 0,
+        "have": {works.HUT: 20, works.QUARRY: 6, works.IRON_MINE: 6},
+    }
+    pic_raw = dict(pic_camp, gold=200, population=120)
+    # Without open trees/deposits, no raw gatherer is offered
+    assert p.choice(pic_raw, s_no_site) is None
+
+    # With an open iron deposit available, 7th mine & low-peasant iron scaling are NOT blocked
+    # by count-only caps or `hold_raw_for_army`!
+    p.deposits = {"stone": [], "iron": [(75, 175)]}
+    s_mob = {
+        "wood": 50,
+        "population": 80,
+        "housing": 90,
+        "peasants": 6,
+        "open_jobs": 0,
+        "have": {works.HUT: 10, works.QUARRY: 2, works.IRON_MINE: 6},
+    }
+    pic_mob = dict(pic_camp, gold=1200, population=80, units={army.ARAB_ARCHER: 10})
+    chosen_uncapped = p.choice(pic_mob, s_mob)
+    assert chosen_uncapped is not None and chosen_uncapped[0] == works.IRON_MINE
+
+
+def test_council_campaign_assault_and_horse_archer_harass_with_home_garrison():
+    """Council._campaign() sends combined-arms Swordsmen+Crossbowmen+Horse Archers against enemy
+    castles/lords while always retaining a home defense garrison, and vetoes under home threat."""
+    from ai.brain import army
+
+    c = army.Council()
+    # 16 Arab Swordsmen (75) + 18 Crossbowmen/Horse Archers (23/74) -> keeps >=4 melee & >=8 ranged at home,
+    # commits excess (~12 melee + ~10 ranged) against weakest enemy (slot 3, defence=10).
+    melee_ids = list(range(101, 117))
+    xbow_ids = list(range(201, 211))
+    ha_ids = list(range(301, 309))
+    positions = {
+        **{nr: (60, 190) for nr in melee_ids},
+        **{nr: (62, 192) for nr in xbow_ids},
+        **{nr: (64, 194) for nr in ha_ids},
+    }
+    kinds = {
+        **{nr: army.ARAB_SWORDSMAN for nr in melee_ids},
+        **{nr: 23 for nr in xbow_ids},
+        **{nr: 74 for nr in ha_ids},
+    }
+    s = {
+        "tick": 12000,
+        "me": 1,
+        "blind": False,
+        "campaign_enabled": True,
+        "home": (63, 192),
+        "enemies": [2, 3],
+        "allies": [],
+        "keeps": {1: (63, 192), 2: (330, 60), 3: (200, 340)},
+        "defence": {2: 45, 3: 10},
+        "army": {"melee": melee_ids, "ranged": xbow_ids + ha_ids, "raiders": []},
+        "positions": positions,
+        "kinds": kinds,
+        "hostile": {901: (202, 338), 902: (205, 335)},
+        "hostile_kinds": {901: 23, 902: 27},
+        "enemy_lords": {3: 999},
+        "threats": {},
+        "approaching": {},
+        "approaching_kinds": {},
+        "bands": [],
+        "idle": melee_ids + xbow_ids + ha_ids,
+        "goes": {},
+        "at_ease": set(),
+        "strolls": set(),
+        "fights": {},
+        "unsent": [],
+        "recruits": [],
+        "health": {nr: 15000 for nr in melee_ids},
+        "lord_unit": None,
+        "lord_guard": None,
+        "home_kinds": {23: 10, 74: 8},
+        "houses": None,
+        "estate": (),
+        "shooters": [],
+        "foes": [],
+        "claimed": {},
+        "guards": {},
+        "guard_kinds": {},
+        "allies_at_kinds": {},
+        "defence_kinds": {2: {}, 3: {}},
+        "field_kinds": {2: {}, 3: {}},
+    }
+    orders = c.decide(s)
+    assault_orders = [o for o in orders if o["because"]["reason"] == "campaign_assault"]
+    assert assault_orders, "Expected combined-arms campaign_assault orders against weak slot 3"
+    assert all(o["because"]["place"] == 3 for o in assault_orders)
+    assert c.campaign_out
+    # Home garrison preserved: at least 4 melee and 8 ranged remain guarding home!
+    melee_left = [nr for nr in melee_ids if nr not in c.campaign_out]
+    ranged_left = [nr for nr in (xbow_ids + ha_ids) if nr not in c.campaign_out]
+    assert len(melee_left) >= 4
+    assert len(ranged_left) >= 8
+
+    # Under home emergency veto, campaign is cancelled and units stay home!
+    s_emerg = dict(s, mind_emergency_defense=True)
+    orders_emerg = c.decide(s_emerg)
+    assert not [o for o in orders_emerg if o["because"]["reason"] == "campaign_assault"]
+    assert not c.campaign_out
+
+    # Mode 2: Horse Archer harassment when melee is below assault threshold but >=6 free Horse Archers exist
+    # (a) Out-of-range horse archers MUST issue `move` into weapon range (OpenSHC acquireShootTarget.cpp:104-110
+    #     idles human shooters on out-of-range `attack`!)
+    c2 = army.Council()
+    s_harass = dict(
+        s,
+        army={"melee": melee_ids[:4], "ranged": xbow_ids + ha_ids, "raiders": []},
+        hostile={910: (190, 310)},
+        hostile_kinds={910: 40},  # exposed trebuchet/catapult 32 tiles from keep 3
+    )
+    orders_h = c2.decide(s_harass)
+    harass_orders = [o for o in orders_h if o["because"]["reason"] == "campaign_harass"]
+    assert harass_orders
+    assert harass_orders[0]["verb"] == "move"
+    h_wp = harass_orders[0]["to"]
+    assert ((h_wp[0] - 190) ** 2 + (h_wp[1] - 310) ** 2) ** 0.5 <= 51.0
+
+    # (b) Once horse archers advance inside weapon range of 910, they issue `attack` targeting 910!
+    close_pos = dict(positions)
+    for nr in ha_ids:
+        close_pos[nr] = (170, 290)
+    s_harass_close = dict(s_harass, positions=close_pos, tick=12200)
+    orders_h_close = c2.decide(s_harass_close)
+    harass_close_orders = [o for o in orders_h_close if o["because"]["reason"] == "campaign_harass"]
+    assert harass_close_orders
+    assert harass_close_orders[0]["verb"] == "attack" and harass_close_orders[0]["target"] == 910
+
+
+def test_shopping_fear_building_no_266x_dancing_bear_loop():
+    """Live Match 6 fix: shopping() must NEVER loop 266 times on 0-wood fear objects (BT_DANCINGBEAR)
+    and comforts() must not queue a second fear object while one is already pending."""
+    from ai import run as run_mod
+    from ai.brain import economy, works
+
+    p = object.__new__(run_mod.Player)
+    p.slot = 1
+    p.stopped = False
+    p.rules = VANILLA
+    p.mind_decision = object()
+    p.mind_pack = None
+    p.types = {
+        economy.INN: 22,
+        economy.CHAPEL: 36,
+        economy.BARRACKS: 9,
+        "BT_DANCINGBEAR": 103,
+        "BT_CESSPIT": 91,
+    }
+    p.price = {
+        "BT_DANCINGBEAR": {"wood": 0, "stone": 0, "iron": 0, "pitch": 0, "gold": 20},
+        "BT_CESSPIT": {"wood": 0, "stone": 0, "iron": 0, "pitch": 0, "gold": 40},
+    }
+    p.cost = {k: v["wood"] for k, v in p.price.items()}
+    p.table = {k: {"b": 2} for k in p.price}
+    p.no_place = set()
+    p.prices = {works.WOOD: 1, works.FRUIT: 4}
+    p.buying = {works.WOOD: 4, works.FRUIT: 8}
+    p.keep = {}
+    p.growing = True
+    p.food_brought = 50
+    p.inns_due = 0
+    p.own_ale = False
+    p.chest_seen = 0
+    p.open_needs = []
+    p.orders = []
+    p.piled = {}
+    p.known = {}
+    p.sums = {}
+    p.shop_plan = None
+    p.months = []
+    p.value = lambda ware: 10.0
+    p.evaluate_fear = lambda pic: {
+        "target_level": 5,
+        "delta_objects": 5,
+        "building_code": "BT_DANCINGBEAR",
+    }
+
+    pic = {
+        "tick": 5000,
+        "gold": 8000,
+        "wood": 20,
+        "food": 40,
+        "population": 45,
+        "popularity": 95,
+        "tax_level": 2,
+        "rations": 2,
+        "food_part": 0.0,
+        "ale": 0.0,
+        "weekly_change_without_tax": 0.0,
+        "goods": {works.WOOD: 20},
+        "buildings": {economy.MARKET_TYPE: 1},
+        "blind": True,
+        "approaching": {},
+        "enemies": [2, 3, 4],
+        "units": {},
+        "army": {"melee": [], "ranged": [], "raiders": []},
+    }
+    s = {"wood": 20, "population": 45, "housing": 58, "peasants": 10, "open_jobs": 0, "have": {}}
+
+    # First call returns BT_DANCINGBEAR; once pending in orders or _planned_fear_objs, returns None!
+    assert p.comforts(pic, s, idle=True) == "BT_DANCINGBEAR"
+    assert p.comforts(dict(pic, _planned_fear_objs=1), s, idle=True) is None
+    p.orders = [{"code": "BT_DANCINGBEAR", "place": (60, 190)}]
+    assert p.comforts(pic, s, idle=True) is None
+
+
 def test_probe_live_decodes_live_combat_stats_into_fight_for_rules():
-    """`probe_live()` decodes live unit HP, arrow/xbow/stone, speed, and melee tables
-    from `DAT_UnitPropertiesDefinedData` (0x00B4DF4C) into `LiveRuleset` -> `battle.table_for_rules()`."""
+    """Astra P1: `probe_live()` decodes live unit HP, arrow/xbow/stone, speed, and melee tables
+    from `DAT_UnitPropertiesDefinedData` (0x00B4DF4C) into `LiveRuleset` -> `army.fight_for_rules()`."""
+    from ai.brain import army
 
     def _pack_vanilla_combat_tables() -> dict[int, bytes]:
         out: dict[int, bytes] = {}
@@ -2079,7 +2936,7 @@ def test_probe_live_decodes_live_combat_stats_into_fight_for_rules():
     probed_van = probe_live(peek_van, player_slot=1, name="probed_vanilla_combat")
     assert len(calls_van) == 1
     assert probed_van.is_modded is False
-    assert battle.table_for_rules(probed_van) == battle.table_for_rules(VANILLA)
+    assert army.fight_for_rules(probed_van) is army.FIGHT
 
     # 2. Modded live combat tables (Ascension-like Arab Swordsman + custom Spearman anti-Knight mod)
     ram_mod = dict(ram_van)
@@ -2137,9 +2994,8 @@ def test_probe_live_decodes_live_combat_stats_into_fight_for_rules():
     assert schema.UT_E_SPEAR not in probed.unit_base_melee
     assert probed.unit_melee_vs[schema.UT_E_SPEAR] == {schema.UT_E_KNIGHT: 65}
 
-    live_fight = battle.table_for_rules(probed)
-    vanilla_fight = battle.table_for_rules(VANILLA)
-    assert live_fight is not vanilla_fight
+    live_fight = army.fight_for_rules(probed)
+    assert live_fight is not army.FIGHT
     assert live_fight["health"][schema.UT_A_SWORDSMAN] == 42000
     assert live_fight["health"][schema.UT_E_SPEAR] == 18000
     assert live_fight["melee"][schema.UT_A_SWORDSMAN][schema.UT_A_SWORDSMAN] == 140
@@ -2150,7 +3006,7 @@ def test_probe_live_decodes_live_combat_stats_into_fight_for_rules():
     assert live_fight["shots"][22][schema.UT_A_SWORDSMAN] == pytest.approx(400 / 1500.0, abs=1e-4)
     assert live_fight["shots"][23][schema.UT_A_SWORDSMAN] == pytest.approx(3200 / 8000.0, abs=1e-4)
     assert live_fight["shots"][72][schema.UT_A_SWORDSMAN] == pytest.approx(210 / 500.0, abs=1e-4)
-    assert battle.needed({27: 10}, 75, live_fight) < battle.needed({27: 10}, 75, vanilla_fight)
+    assert army.swordsmen_against({27: 10}, fight=live_fight) < army.swordsmen_against({27: 10})
 
 
 def _build_rebalancer_non_euro_recruit_code(

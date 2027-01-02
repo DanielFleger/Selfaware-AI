@@ -1,0 +1,19 @@
+{
+  "startTroops": {
+    "normal": {
+      "Crossbowman": 6,
+      "Engineer": 4,
+      "Pikeman": 4
+    },
+    "crusader": {
+      "Crossbowman": 34,
+      "Swordsman": 16,
+      "Engineer": 10
+    },
+    "deathmatch": {
+      "Crossbowman": 6,
+      "Engineer": 4,
+      "Pikeman": 4
+    }
+  }
+}

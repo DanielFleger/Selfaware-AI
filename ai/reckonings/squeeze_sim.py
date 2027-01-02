@@ -10,8 +10,32 @@ Rules (shc-lexicon b901868, popularity_rules.json; processSingleTimeTick @ 0045c
 
 import sys
 
-SKIRMISH = [-8, -6, -5, -4, -3, -3, -2, -2, -1, -1, 10, 12, 14, 16, 20, 24, 28, 32, 36, 40, 40]  # source: popularity_rules.json arrivals.skirmish
-WEEK = 200  # time: week_ticks in popularity_rules.json calendar (processSingleTimeTick lines 123-125)
+SKIRMISH = [
+    -8,
+    -6,
+    -5,
+    -4,
+    -3,
+    -3,
+    -2,
+    -2,
+    -1,
+    -1,
+    10,
+    12,
+    14,
+    16,
+    20,
+    24,
+    28,
+    32,
+    36,
+    40,
+    40,
+]  # source: popularity_rules.json arrivals.skirmish
+WEEK = (
+    200  # time: week_ticks in popularity_rules.json calendar (processSingleTimeTick lines 123-125)
+)
 MONTH_WEEKS = 4  # source: popularity_rules.json calendar month_weeks
 
 
@@ -41,9 +65,14 @@ if __name__ == "__main__":
     for start, rest in ((10000, 0), (10000, 400), (7500, 0)):
         rows, lw = run(100, start, rest, 24)
         base = sum((4 - 1) * 100 * 0.2 / MONTH_WEEKS for _ in range(24))
-        print("start popularity %d, other parts %+d per week: first leaves in week %s" % (start // 100, rest, lw))
+        print(
+            "start popularity %d, other parts %+d per week: first leaves in week %s"
+            % (start // 100, rest, lw)
+        )
         for w, pop, p, g in rows:
             if w in (4, 8, 12, 16, 20, 24) or w == lw:
-                print("  week %2d  people %3d  popularity %5.1f  squeeze gold %5d   ('Niedrige Steuern' 100 people: %4d)"
-                      % (w, pop, p / 100, g, round(base * w / 24)))
+                print(
+                    "  week %2d  people %3d  popularity %5.1f  squeeze gold %5d   ('Niedrige Steuern' 100 people: %4d)"
+                    % (w, pop, p / 100, g, round(base * w / 24))
+                )
     sys.exit(0)

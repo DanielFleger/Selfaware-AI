@@ -190,11 +190,7 @@ CHAINS = {
     BOWS: (FLETCHER,),
     SPEARS: (POLETURNER,),
 }  # the ware a chain ends in -> its workplaces, from the source to the last workshop
-BOUGHT = (
-    BREAD,
-    ALE,
-)  # source: the owner's order of 30.12.2026 (issue #413) - apples are the one food she grows, and the ale of her inns she buys: she builds no workplace for these
-# Full 16-chain catalog activated whenever a non-vanilla LiveRuleset is supplied (`chains_for(rules)` / `works_for(rules)`).
+# Full 16-chain catalog activated whenever a LiveRuleset is supplied (`chains_for(rules)` / `works_for(rules)`).
 EXTENDED_WORKS = {
     DAIRY_FARM: {"makes": CHEESE, "worker": 14, "crew": 1},
     HUNTER: {"makes": MEAT, "worker": 6, "crew": 1},
@@ -226,6 +222,7 @@ ALL_NAMES = {
     LEATHER: "leather",
     IRON_ARMOR: "iron_armor",
 }
+BOUGHT = ()  # Balance-agnostic: bread and ale are weighed by live market prices/ROI across Vanilla and Ascension, never hardcoded out
 FROM_THE_MAP = (
     STONE,
     IRON,

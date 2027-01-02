@@ -1,0 +1,40 @@
+meta:
+  version: 1.0.0
+config-sparse:
+  modules:
+    aiSwapper:
+      config:
+        ai:
+          saladin:
+            lines:
+              contents:
+                suggested-value:
+                  name: Quartermaster
+                  root: ucp/plugins/Selfaware-AI-Quartermaster-1.0.0/resources/ai/Quartermaster/
+                  active: true
+            aiv:
+              contents:
+                suggested-value:
+                  name: Quartermaster
+                  root: ucp/plugins/Selfaware-AI-Quartermaster-1.0.0/resources/ai/Quartermaster/
+                  active: true
+            startTroops:
+              contents:
+                suggested-value:
+                  name: Quartermaster
+                  root: ucp/plugins/Selfaware-AI-Quartermaster-1.0.0/resources/ai/Quartermaster/
+                  active: true
+    selfaware-engine:
+      config:
+        personalities:
+          saladin:
+            id:
+              contents:
+                suggested-value: quartermaster
+            packPath:
+              contents:
+                suggested-value: ucp/plugins/Selfaware-AI-Quartermaster-1.0.0/resources/ai/Quartermaster/ai.json
+            fairnessProfile:
+              contents:
+                suggested-value: fair_human_strict
+  plugins: {}

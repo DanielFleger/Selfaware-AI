@@ -210,6 +210,37 @@ loaded automatically through [ai/_native.py](ai/_native.py):
   multi-seat runs ([ai/observe/](ai/observe/),
   [ai/hands/hands.py](ai/hands/hands.py), [ai/run.py](ai/run.py)).
 
+### Custom AI personalities, creator tools, and fair league runner
+
+Players and contributors can create, tune, test, and package custom Stronghold
+Crusader AI opponents through readable JSON configuration files—without editing
+core bot code:
+
+- **Five ready-to-play AI personalities.** The declarative strategy layer
+  ([ai/mind/](ai/mind/)) ships with five distinct personalities under
+  [ai/personalities/](ai/personalities/): `assassin_raider` (fast early raids
+  and pressure), `eco_boomer` (rapid economy scaling), `quartermaster` (team
+  support and steady macro), `siege_fortress` (heavy fortifications and siege
+  engines), and `sovereign` (adaptive all-rounder). Counter-picking against
+  observed enemy armies is strongest in `sovereign` and `siege_fortress` by
+  personality design, while specialist archetypes stay true to their core
+  playstyle.
+- **Offline AI creator tool.** Use [tools/creator.py](tools/creator.py) (or
+  `uv run selfaware author`) to scaffold a new personality, validate settings,
+  preview decisions, simulate how strategy switches behave under both Vanilla
+  and Ascension balances, compare two personalities side by side, and export a
+  finished AI. See [docs/CREATOR.md](docs/CREATOR.md) for the step-by-step
+  creator guide.
+- **One-step UCP3 plugin and play packaging.** [tools/ucp_series/](tools/ucp_series/)
+  builds ready-to-install UCP 3 AI plugins (pre-built series templates live in
+  [plugin/ucp-series/](plugin/ucp-series/)) alongside updated standalone play
+  package scripts in [tools/windows/play_package/](tools/windows/play_package/).
+- **Fair head-to-head match and league runner.** [tools/league/](tools/league/)
+  schedules mirrored multi-seat matches (swapping map seats and starting
+  corners), verifies worker installs before running, enforces separate rating
+  tracks per game balance so modded and Vanilla results never mix, and produces
+  rating and playstyle diversity reports.
+
 The new `BotRuntime` currently operates on recorded observations. The current
 live bot is `selfaware.runtime.live.erstes_spiel`; its policies and external
 game requirements are preserved. Launch existing modules with `uv run selfaware

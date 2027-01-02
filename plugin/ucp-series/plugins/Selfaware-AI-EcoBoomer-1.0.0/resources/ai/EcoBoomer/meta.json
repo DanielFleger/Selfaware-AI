@@ -1,0 +1,21 @@
+{
+  "name": "EcoBoomer",
+  "description": "Selfaware-AI Eco Boomer: long-horizon industrial workshop economy scaling into dense crossbow and archer mass. Uses an empty castle template so our live engine builds the entire castle dynamically.",
+  "author": "DanielFleger",
+  "link": "",
+  "version": "1.0.0",
+  "defaultLang": "en",
+  "supportedLang": [
+    "en"
+  ],
+  "switched": {
+    "aiv": true,
+    "startTroops": true,
+    "lines": true,
+    "portrait": false,
+    "binks": false,
+    "speech": false,
+    "aic": false,
+    "lord": false
+  }
+}
