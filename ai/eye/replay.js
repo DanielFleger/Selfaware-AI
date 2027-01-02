@@ -38,11 +38,14 @@ const replaysOf = (Sight, AT) => {
   // UnitState.hpp and UpdateLord/UpdateSpearman: the last pose remains while the game fades it over 32 updates.
   const DISAPPEAR = 110, FIRST_DEATH = 111, LAST_DEATH = 116, CORPSE = 117, FADE_TICKS = 32;
   const falling = state => state >= FIRST_DEATH && state <= LAST_DEATH;
-  const stateOf = did => +(did?.[1].split('|')[1] ?? 0);
+  const states = new Map();  // what a key of the lives says about the state
+  const stateOf = did => { if (!did) return 0; let state = states.get(did[1]); if (state === undefined) states.set(did[1], state = +(did[1].split('|')[1] ?? 0)); return state; };
+  // where the state somebody is in at the d-th thing he did began; kept for every life, for some do a thousand things in one state
+  const phases = new WeakMap();
   const phaseStart = (did, d) => {
-    const state = stateOf(did[d]);
-    while (d > 0 && stateOf(did[d - 1]) === state) d--;
-    return d;
+    let began = phases.get(did); if (!began) phases.set(did, began = []);
+    for (let i = began.length; i <= d; i++) began.push(i && stateOf(did[i]) === stateOf(did[i - 1]) ? began[i - 1] : i);
+    return began[d];
   };
   const stillPicture = ([frames, every, from, turns, step], turn, elapsed, once) => {
     const frame = Math.floor(elapsed / every);
@@ -96,12 +99,12 @@ const replaysOf = (Sight, AT) => {
     }
 
     // Replay sway is tied to the selected tick. A saved snapshot keeps its actual pose.
-    paint(how, now, ...rest) {
-      if (this.treeClock !== null && how.trees) {
+    movers(f, ...rest) {
+      if (this.treeClock !== null && f.how.trees) {
         const v = this.trees.view, row = this.looks.sways, step = Math.floor(this.treeClock / SWAY_TICKS);
         for (const [at, from, own] of this.swaying) v.setInt32(at + AT.tree.spriteFrame, from + row[(step + own) % row.length], true);
       }
-      super.paint(how, now, ...rest);
+      super.movers(f, ...rest);
     }
   }
 
@@ -117,7 +120,7 @@ const replaysOf = (Sight, AT) => {
       this.made = null; this.gate = new Map();
       this.cleaned = this.cleanStartingPlots();
       this.worldBase = this.base; this.worldRandom = this.random; this.worldOrganism = this.organism; this.rotation = 0;
-      this.site = new Uint16Array(TILES);
+      this.site = new Uint16Array(TILES); this.stood = new Map(); this.earth = null;
     }
     cleanStartingPlots() {
       const cleaned = [];
@@ -150,7 +153,7 @@ const replaysOf = (Sight, AT) => {
     viewTurn(turn) { return turn < 0 ? turn : (turn + 2 * this.rotation) & 7; }
     rotate(rotation) {
       if (this.rotation === rotation) return;
-      this.rotation = rotation; this.made = null;
+      this.rotation = rotation; this.stood.clear(); this.earth = null; this.fresh = true;
       const to = new Uint32Array(TILES);
       for (let y = 0; y < SIZE; y++) for (let x = this.rows[3 * y]; this.on(x, y) >= 0; x++) to[this.on(x, y)] = this.worldOn(x, y);
       const turned = array => {
@@ -172,10 +175,8 @@ const replaysOf = (Sight, AT) => {
     // {ground, height, version} where the recording has them, `where(aim, t)`: the tile of what somebody goes at, `book`: all the lives
     at(t, its, rotation = 0) {
       this.rotate(rotation);
-      const key = [its.earth && its.earth.version, ...its.houses.map(h => [h.uid, h.owner, h.staff > 0 && h.fares, h.ware, h.stock, h.active].join('.'))].join();
-      if (key !== this.made) { this.made = key; this.build(its); }
+      this.build(its);
       this.tick = this.treeClock = t; this.moveHouses(t, its.houses); this.people(t, its); this.plants(t, its);
-      this.sort();
     }
     room(name, part, many) {
       const size = BYTES[part]; let had = this[name];
@@ -185,15 +186,47 @@ const replaysOf = (Sight, AT) => {
     }
 
     // ---- ground, walls, moats and buildings
+    // Only tiles that look different are laid anew: first the ground of the map, then walls and moats, then the buildings in their order.
     build(its) {
-      for (const name of [...LAYERS, 'height']) this[name].set(this.base[name]);
-      this.site.fill(0);
-      if (its.earth) this.ground_(its.earth);
-      this.room('houses', 'building', Math.max(0, ...its.houses.map(h => h.nr)));
+      const signs = new Map(), other = new Set(), passages = its.houses.filter(h => h.kind === BRIDGE || GATES.includes(h.kind)).map(h => h.uid).join();
+      for (const h of its.houses) {
+        const sign = [h.uid, h.owner, this.working(h), h.ware, h.kind === PILE ? h.stock : 0, h.health >= h.most, h.kind, h.variation].join('.') + (h.kind === BRIDGE || GATES.includes(h.kind) ? passages : '');
+        signs.set(h.nr, sign); if (this.stood.get(h.nr)?.sign !== sign) other.add(h.nr);
+      }
+      for (const nr of this.stood.keys()) if (!signs.has(nr)) other.add(nr);
+      const tiles = new Set(), leave = nr => { for (const [n] of this.stood.get(nr)?.tiles || []) tiles.add(n); };
+      if (this.fresh !== false || !this.earth !== !its.earth) { this.fresh = false; this.stood.clear(); this.earth = null; for (const nr of signs.keys()) other.add(nr); for (let y = 0; y < SIZE; y++) for (let x = this.rows[3 * y]; this.on(x, y) >= 0; x++) tiles.add(this.on(x, y)); this.touchAll(); }
+      else if (its.earth && its.earth.version !== this.earth.version) for (const n of this.moved(its.earth)) tiles.add(n);
+      if (its.earth && its.earth.version !== this.earth?.version) this.earth = {version: its.earth.version, ground: its.earth.ground.slice(), height: its.earth.height.slice()};
+      if (!tiles.size && !other.size) return;
+      const most = Math.max(0, ...signs.keys());
+      if (!this.houses.own || this.houses.many < most) {
+        const had = this.houses.own ? new Uint8Array(this.houses.view.buffer) : []; this.houses = {view: new DataView(new ArrayBuffer(most * BYTES.building)), many: most, size: BYTES.building, own: true};
+        new Uint8Array(this.houses.view.buffer).set(had);
+      }
+      const byNr = new Map(its.houses.map(h => [h.nr, h]));
+      for (const nr of other) {
+        leave(nr); this.stood.delete(nr); new Uint8Array(this.houses.view.buffer, (nr - 1) * this.houses.size, this.houses.size).fill(0);
+        if (byNr.has(nr)) { const stands = this.house(byNr.get(nr), its); if (stands) { stands.sign = signs.get(nr); this.stood.set(nr, stands); leave(nr); } else this.stood.set(nr, {sign: signs.get(nr), tiles: []}); }
+      }
+      for (const n of tiles) { for (const name of [...LAYERS, 'height']) this[name][n] = this.base[name][n]; this.site[n] = 0; if (its.earth) this.ground_(n, its.earth); }
       this.lively = [];
-      for (const h of its.houses) this.house(h, its);
+      for (const h of its.houses) {
+        const stands = this.stood.get(h.nr); if (!stands.lively) continue;
+        this.lively.push(stands.lively);
+        for (const [n, tile, shift, high] of stands.tiles) if (tiles.has(n)) { this.lay(n, tile); this.gfx[n] += shift; this.site[n] = h.nr; if (high !== null) this.height[n] = high; }
+      }
+      for (const n of tiles) this.touch(n);
     }
-    ground_({ground, height}) {
+    // An older book has no beer activity flag. A staffed inn alone does not establish one.
+    working(h) { return h.active ?? (h.kind !== INN && h.staff > 0 && h.fares !== 'asleep'); }
+    // the tiles whose ground has changed since the last time, and their neighbours: a wall looks as those beside it do
+    moved({ground, height}) {
+      const found = new Set(), had = this.earth;
+      for (let n = 0; n < SIZE * SIZE; n++) if (ground[n] !== had.ground[n] || height[n] !== had.height[n]) for (const [a, b] of [[0, 0], ...AROUND]) { const on = this.worldOn(n % SIZE + a, Math.floor(n / SIZE) + b); if (on >= 0) found.add(on); }
+      return found;
+    }
+    ground_(n, {ground, height}) {
       const worldPoint = (x, y) => this.viewPoint(x, y, (4 - this.rotation) & 3);
       const looks = (x, y) => {
         if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) return 0;
@@ -201,24 +234,21 @@ const replaysOf = (Sight, AT) => {
         return ground[worldY * SIZE + worldX];
       }, walls = this.looks.walls;
       const mask = (x, y, same) => AROUND.reduce((all, [a, b], k) => all | (same(looks(x + a, y + b)) ? 1 << k : 0), 0);
-      const put = (n, of, m) => { const tile = of[m] || of[15] || Object.values(of)[0]; this.lay(n, tile); };
-      for (let y = 0; y < SIZE; y++) for (let x = this.rows[3 * y]; this.on(x, y) >= 0; x++) {
-        const [worldX, worldY] = worldPoint(x, y), n = this.tile(x, y), kind = looks(x, y), high = height[worldY * SIZE + worldX];
-        if (kind === MOAT) put(n, walls.moat, mask(x, y, k => k === MOAT));
-        else if (kind === PLANNED) this.logic[n] |= PLAN;
-        else if (WALLS[kind]) { put(n, walls[WALLS[kind]], mask(x, y, k => WALLS[k])); this.sideRows[n] = Math.max(0, this.sideRows[n] + high - (WALLS[kind] === 'crenel' ? FULL + 8 : FULL)); }
-        this.height[n] = high;
-      }
+      const put = (of, m) => { const tile = of[m] || of[15] || Object.values(of)[0]; this.lay(n, tile); };
+      const x = this.xs[n], y = this.ys[n], [worldX, worldY] = worldPoint(x, y), kind = looks(x, y), high = height[worldY * SIZE + worldX];
+      if (kind === MOAT) put(walls.moat, mask(x, y, k => k === MOAT));
+      else if (kind === PLANNED) this.logic[n] |= PLAN;
+      else if (WALLS[kind]) { put(walls[WALLS[kind]], mask(x, y, k => WALLS[k])); this.sideRows[n] = Math.max(0, this.sideRows[n] + high - (WALLS[kind] === 'crenel' ? FULL + 8 : FULL)); }
+      this.height[n] = high;
     }
+    // puts a building's record in its place and tells how it lies there: {lively, tiles: [[tile, what it looks like, by how much its picture differs, height or null]]}
     house(h, its) {
-      const all = this.looks.houses[h.kind], v = this.houses.view, at = (h.nr - 1) * this.houses.size, B = AT.building; if (!all) return;
+      const all = this.looks.houses[h.kind], v = this.houses.view, at = (h.nr - 1) * this.houses.size, B = AT.building; if (!all) return null;
       let turn = h.variation ?? this.turnOf(h, its);
       if (h.kind === BRIDGE && turn != null) turn = this.viewTurn(turn);
       else if ((this.rotation & 1) && (turn === 80 || turn === 81)) turn = turn === 80 ? 81 : 80;
       else if ((this.rotation & 2) && (turn === 0 || turn === 15)) turn = turn === 0 ? 15 : 0;
-      // An older book has no beer activity flag. A staffed inn alone does not establish one.
-      const working = h.active ?? (h.kind !== INN && h.staff > 0 && h.fares !== 'asleep');
-      const busy = working ? 1 : 0, most = all[0][0];
+      const busy = this.working(h) ? 1 : 0, most = all[0][0], lies = [];
       // the sample that is most like it: turned the same way, the same ware, as many of it, at work or not
       const far = one => (one[0] === (turn ?? most) ? 0 : 1000) + (one[1] === h.ware ? 0 : h.kind === PILE ? 500 : 1) + (h.kind === PILE ? Math.abs(one[2] - h.stock) : 0) + (one[3] === busy ? 0 : 100);
       const [templateTurn, , , , record, tiles] = all.reduce((best, one) => far(one) < far(best) ? one : best);
@@ -242,13 +272,10 @@ const replaysOf = (Sight, AT) => {
       }
       for (const tile of tiles) {
         const [a, b] = tile, n = this.on(x + a, y + b); if (n < 0) continue;
-        this.lay(n, tile.slice(2));
-        if (shift) this.gfx[n] += shift;
-        this.site[n] = h.nr;
-        if (!its.earth) this.height[n] = Math.max(0, Math.min(255, ground + platform + tile[10] - templateLevel));
+        lies.push([n, tile.slice(2), shift, its.earth ? null : Math.max(0, Math.min(255, ground + platform + tile[10] - templateLevel))]);
       }
       const flag = this.looks.waves.indexOf(v.getInt32(at + B.overlayImageID, true));
-      this.lively.push([h.nr, flag, busy ? this.looks.moves[h.kind] : null]);
+      return {lively: [h.nr, flag, busy ? this.looks.moves[h.kind] : null], tiles: lies};
     }
     // which way a gate leads: where the people who went through it came out; and a drawbridge lies before its gate
     turnOf(h, its) {
@@ -418,7 +445,7 @@ const replaysOf = (Sight, AT) => {
     at(t, its) {
       for (const [now, then] of this.saved) now.set(then);
       if (t > this.began) { this.people(t, its); this.moveHouses(t); }
-      this.tick = t; this.treeClock = t > this.began ? t - this.began : null; this.sort();
+      this.tick = t; this.treeClock = t > this.began ? t - this.began : null;
     }
     people(t, {units, means}) {
       const v = this.units.view, U = AT.unit;

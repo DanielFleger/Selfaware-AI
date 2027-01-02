@@ -19,6 +19,11 @@ const AT = {
   thing: {picture: 0x0, gm: 0x6, colour: 0x8, x: 0xc, y: 0xe, originX: 0x18, originY: 0x1a, picture2: 0x20, state: 0x28, kind: 0x2a, height: 0x3c, tile: 0x4c, hit: 0x6c, blend: 0xb0},
 };
 const TILES = 80400, WIDE = 30;  // a tile's diamond is 30 wide and 16 high, and the next one begins 32 to the right
+const wide = y => y < 200 ? 2 * y + 2 : 2 * (400 - y);  // how many tiles lie side by side there. source: the map is a square that stands on its corner, 80400 tiles
+// the order of a frame, see Sight.slot: rows of tiles from FIRST to LAST; in a row HELD places for those held back, IN_TILE for each tile, ON_ROOF for each tile of a building; people stand from HIGH on
+const FIRST = 199, LAST = 599, REACH = 4;  // # source: the rows of the map; a gate's front reaches over what stands up to four rows before it (paint until 02.01.2027)
+const HELD = 800, IN_TILE = 16, ON_ROOF = 4, HIGH = 4, ROW_KEYS = HELD + 400 * (IN_TILE + ON_ROOF), KEYS = 1 << 22;  // # source: made up here, so that every key is told apart by a depth of 24 bits
+const WHOLE = 1e5, SPARE = 1.2;  // # source: made up here - farther than the map is wide; a fifth of room for a row to grow
 // source: Logic1.hpp and MiscDisplay.hpp
 const SEA = 1, OUT = 0x30, PITCH = 8, ROCKY = 0x80, WALL = 0x100, CRENEL = 0x200, STAIRS = 0x800, PLANNED = 0x4000, EARTH = 0x8000, RIVER = 0x100000, MERLON = 0x400000, MARSH = 0x20000000, MOAT = 0x40000000, OIL = 0x80000000;
 const MAIN = 4, OVERLAY = 8, LATER = 0x10, DEEP = 0x800, GATE_UP = 0x20, EDGES = 0x3c0, RUBBLE = 0x2000;
@@ -92,7 +97,7 @@ class Sight {
     this.number = head(all[0], 1); this.tick = head(all[0], 2); this.match = head(all[0], 3) === 14;
     let at = all[0] + 64; const some = (many, size) => { const view = new DataView(buffer, at, many * size); at += many * size; return {view, many, size}; };
     this.units = some(units, unitSize); this.houses = some(houses, houseSize); this.trees = some(trees, treeSize); this.things = some(things, thingSize);
-    const layers = ([from, length], names) => {
+    const before = {...this}, layers = ([from, length], names) => {
       if (!length) return;
       const many = head(from, 3); let at = from + 64 + 4 * many;
       for (let n = 0; n < many; n++) { const size = head(from, 16 + n), name = names[n]; if (name) this[name[0]] = new name[1](buffer.slice(at, at + size)); at += size; }
@@ -102,7 +107,7 @@ class Sight {
       ['sideRows', Uint8Array], ['misc', Uint16Array], ['rocks', Int16Array], ['colours', Int32Array]]);
     if (pics[1] || !this.gmOf) this.index();
     this.numbers = born + ' ' + landNumber + ' ' + picsNumber;
-    this.sort();
+    if (this.rows && this.gfx) this.compare(before);
     return this.ready;
   }
   get ready() { return !!this.first && !!this.rows && this.match; }
@@ -117,16 +122,29 @@ class Sight {
     const c = this.colours;  // a place has the colour the lobby gave it; the game itself swaps 1 and 4. source: renderUnitAnimation
     this.colourOf = place => { const p = place === 1 ? 4 : place === 4 ? 1 : place, own = c && c.some(n => n) ? c[p] : [0, 1, 3, 4, 2, 6, 5, 7, 8][p]; return own === undefined ? p : own; };
   }
-  // everybody and everything in a list for the tile it is drawn with
-  sort() {
-    const of = (list, field, there) => {
-      const head = new Int32Array(TILES), next = new Int32Array(list.many + 1), v = list.view;
-      for (let n = list.many; n > 0; n--) { const at = (n - 1) * list.size; if (!there(v, at)) continue; const t = v.getInt32(at + field, true); if (t > 0 && t < TILES) { next[n] = head[t]; head[t] = n; } }
-      return {head, next};
-    };
-    this.unitOn = of(this.units, AT.unit.tile, (v, at) => v.getInt16(at + AT.unit.logicalState, true) && !v.getInt16(at + AT.unit.isHidden, true));  // who is inside something lies on no tile. source: commitUnitLocation
-    this.treeOn = of(this.trees, AT.tree.tile, (v, at) => v.getInt16(at + AT.tree.state, true));
-    this.thingOn = of(this.things, AT.thing.tile, (v, at) => v.getInt16(at + AT.thing.state, true) && v.getInt32(at + AT.thing.picture, true));
+  // ---- what has changed: each row of tiles counts up when one of its tiles looks different, so the screen makes only these rows anew
+  get marks() { return this.marks_ || (this.marks_ = new Uint32Array(LAST + 1 + REACH)); }
+  touch(n) { const row = this.xs[n] + this.ys[n]; for (let k = 0; k <= REACH; k++) this.marks[row + k]++; this.version = (this.version || 0) + 1; }
+  touchAll() { for (let row = 0; row < this.marks.length; row++) this.marks[row]++; this.version = (this.version || 0) + 1; }
+  // where on the map each tile lies
+  places() {
+    if (this.xs && this.xs.of === this.rows) return;
+    this.xs = new Int16Array(TILES); this.ys = new Int16Array(TILES); this.xs.of = this.rows;
+    for (let y = 0; y < 400; y++) for (let x = this.rows[3 * y], n = this.tile(x, y), many = wide(y); many; many--, x++, n++) { this.xs[n] = x; this.ys[n] = y; }
+  }
+  compare(before) {
+    this.places();
+    const names = ['logic', 'site', 'height', 'damage', 'gfx', 'edge', 'side', 'wallSide', 'random', 'organism', 'sideRows', 'misc'].filter(name => this[name] !== before[name]);
+    if (!names.length && this.first === before.first) return;
+    if (this.first !== before.first && !(before.first && this.first.every((its, n) => its === before.first[n])) || names.some(name => !before[name])) { this.touchAll(); return; }
+    for (const name of names) { const now = this[name], then = before[name]; for (let n = 0; n < TILES; n++) if (now[n] !== then[n]) this.touch(n); }
+  }
+  // the low picture of a building goes by its record, which changes without any layer
+  compareHouses() {
+    const signs = new Map(), A = AT.building, v = this.houses.view, other = new Set(); if (!this.site) return;
+    for (let nr = 1, at = 0; nr <= this.houses.many; nr++, at += this.houses.size) if (v.getInt16(at + A.logicalState, true)) signs.set(nr, [A.buildingType, A.buildingVariation, A.buildingIsVisuallyActive].map(field => v.getInt16(at + field, true)).join() + this.lower(0, nr));
+    for (const [nr, sign] of signs) if (this.signs && this.signs.get(nr) !== sign) other.add(nr);
+    this.signs = signs; if (other.size) for (let n = 0; n < TILES; n++) if (other.has(this.site[n])) this.touch(n);
   }
   tile(x, y) { return this.rows[3 * y + 2] + x; }
   lift(n, how) { const h = this.height[n]; return how.flat ? 8 : how.low ? (h >> 2) + 1 : h; }
@@ -191,68 +209,127 @@ class Sight {
 
   // `how`: {flat, low, trees, water, houses, people: whether these move, green: whether trees are drawn at all, shown: the places whose people are drawn, box: [left, top, right, bottom] in the pixels of the whole map, the
   // middle of tile 0/0 at 0/0}. `files` says what a picture measures. put(file, picture from 0, colours, x, y, {rows, blend, part, side, mask, id})
+  //
+  // The pictures come in three parts, because most of them stay as they are from one tick to the next: dry() one row of what lies still, wet()
+  // the water, movers() all the rest. At every put `key` says where the picture belongs: the one with the higher key covers the other, and
+  // of two with the same key the later one. paint() tells all of a frame in this order, from the back to the front.
   paint(how, now, files, put) {
-    const frame = (n, ms) => how.water ? Math.floor(now / ms) % n : 0, water = {16: frame(16, WATER[16]), 32: frame(32, WATER[32]), 36: frame(36, WATER[36]), slow: frame(1 << 20, WATER.slow)};
-    const [left, top, right, bottom] = how.box, later = [[], [], [], [], [], []], H = this.houses, HA = AT.building, first = this.first;
-    const row0 = Math.max(199, Math.floor((top - 16) / 8)), row1 = Math.min(599, Math.ceil((bottom + 320) / 8));
-    const delay = (rows, ...what) => later[(this.row + rows) % 6].push(what);
-    const value = (number, part, x, y, more) => { const g = this.gmOf[number]; if (g) put(g, number - first[g], 0, x, y, {...more, part}); };
-    let tops = [];
-    for (let row = row0; row <= row1 + 5; row++) {
-      tops = tops.filter(top => top[0] > row - 5);  // those who stand on a roof are drawn five rows later, so they stay on top
-      this.row = row;
-      for (const what of later[row % 6].splice(0)) put(...what);
-      if (row > row1) continue;
-      // the tiles of a row from left to right: x grows, y falls
-      const x0 = Math.max(0, row - 399, Math.ceil(row / 2 + (left - 20) / 32)), x1 = Math.min(399, row, Math.floor(row / 2 + (right + 20) / 32)), Y0 = row * 8 - 8;
-      for (let pass = 0; pass < 2; pass++) for (let x = x0; x <= x1; x++) {
-        const y = row - x, n = this.rows[3 * y + 2] + x;
-        if (x < this.rows[3 * y] || n < 0 || n >= TILES || this.logic[n] & OUT) continue;
-        const logic = this.logic[n], misc = this.misc[n], site = this.site[n], X = (x - y) * 16 - 15;
-        if (pass && !site) continue;
-        const high = this.height[n], up = misc & GATE_UP && !how.flat ? 90 : 0, sea = logic & SEA, bridge = high + (logic & PITCH && !(misc & RUBBLE) && !how.flat ? 4 : 0);
-        const lift = sea ? 0 : how.flat ? 8 : this.shown(logic & CRENEL && misc & EDGES ? Math.max(0, high - 8) : bridge, how), Y = Y0 + up - lift, id = site ? 'b' + site : null;
-        const picture = this.ground(n, how, water);
-        if (pass) {
-          value(picture, 'top', X, Y, {id}); tops.push([row, site, picture, X, Y, x, y]);
-          const at = (site - 1) * H.size; if (site > H.many) continue;
-          if (!how.flat || this.tables.flat[H.view.getInt16(at + HA.buildingType, true)] < 0) this.onHouse(n, site, at, misc, X, Y, Y0 + up, how, put, files);
-          // the front of a gate and the door of a tower reach over what stands before them: that is put on top again
-          const kind = H.view.getInt16(at + HA.buildingType, true);
-          if (GATES.has(kind) && misc & OVERLAY || DOORS[kind] && misc & MAIN) for (const [, its, top, a, b, tx, ty] of tops) if (its !== site && (tx > x || ty > y) && Math.abs(X - a) <= 128) value(top, 'top', a, b, {id: 'b' + its});
-          continue;
-        }
-        const rows = how.flat || sea ? 0 : how.low ? lift : this.sideRows[n];
-        if (rows !== 255 || how.low) value(picture, 'tile', X, Y, {id});
-        else if (site && this.base) value(this.base.gfx[n], 'tile', X, Y0 - this.base.height[n], {});
-        const plan = logic & PLANNED;
-        if (plan) put(gm.floats, 56, 0, X, Y, {blend: 24});
-        if (!site && !plan) value(picture, 'top', X, Y, {});
-        // where a wall joins the next one
-        if (!(logic & (SEA | CRENEL)) && !site && misc & EDGES && !how.flat) {
-          const edge = this.edge[n], w = this.wallSide[n], low = w - (how.low ? (w >> 2) + 1 : w), y = Y0 + up + low;
-          if (misc & 0x40) put(gm.castle, edge - 1, 0, X, y - w + 7, {});
-          else if (misc & 0x80) { const its = files.size(gm.castle, edge - 1); if (its) put(gm.castle, edge - 1, 0, X, y - w - its.h + 98, {rows: its.h - low}); }
-          else if (misc & 0x100) put(gm.castle, edge - 1, 0, X + 16, y - w, {});
-          else if (misc & 0x200) put(gm.castle, edge - 1, 0, X, y - w - 1, {});
-        }
-        for (let u = this.unitOn.head[n]; u; u = this.unitOn.next[u]) this.person(u, X, Y0, lift, misc, how, put, delay);
-        for (let t = this.thingOn.head[n]; t; t = this.thingOn.next[t]) this.thing(t, n, X, Y0, lift, how, put, delay);
-        if (how.green !== false && !how.flat && !how.low && !this.flattened && !this.lowered) for (let t = this.treeOn.head[n]; t; t = this.treeOn.next[t]) {
-          const v = this.trees.view, at = (t - 1) * this.trees.size, T = AT.tree, g = v.getInt16(at + T.treeGmID, true); let p = v.getInt32(at + T.spriteFrame, true);
-          if (!how.trees) p = this.still('t', t, v.getInt32(at + T.uid, true) + '.' + v.getInt32(at + T.stage, true) + '.' + g + '.' + v.getInt16(at + T.state, true), p);
-          const c = v.getInt32(at + T.appleTreeColorVariation, true);
-          if (g > 0 && p > 0) put(g, p - 1, c === 1 ? 4 : c === 4 ? 1 : c, X - v.getInt16(at + T.gmOriginX, true) + 14, Y0 - lift - v.getInt16(at + T.gmOriginY, true) + 6, {id: 't' + t});
-        }
-        if (rows > 0 && rows < 255) {
-          let side = logic & WALL ? this.wallSide[n] : this.side[n];
-          if (logic & RIVER && !(logic & WALL)) { if (side === 32) side = first[gm.cliffs] + 31; else { side += water[16]; if (side >= 51) side -= 16; side += first[gm.cliffs] - 1; } }
-          // of a tile whose neighbour is as high only the free half is seen: 1 right, 2 left, 3 the two dots in the middle. source: BlitMapImageWithVerticalClip and ...AndYOffset
-          const half = misc & 3, from = misc & DEEP && !(logic & (WALL | RIVER)) ? 160 - lift - (half === 3 ? 8 : 0) : 0;
-          value(side, 'side', X, Y + 9, {rows, half, from, id});
-        }
-      }
+    const f = this.frame(how, now), all = [], keep = (...what) => all.push([this.key, what]);
+    for (let row = f.row0; row <= f.row1; row++) this.dry(row, f, files, keep);
+    this.wet(f, files, keep); this.movers(f, files, keep);
+    for (const [, what] of all.sort((a, b) => a[0] - b[0])) put(...what);
+  }
+  // what all tiles of a frame have in common
+  frame(how, now) {
+    const at = (n, ms) => how.water ? Math.floor(now / ms) % n : 0, [left, top, right, bottom] = how.box;
+    return {how, left, right, water: {16: at(16, WATER[16]), 32: at(32, WATER[32]), 36: at(36, WATER[36]), slow: at(1 << 20, WATER.slow)},
+      row0: Math.max(FIRST, Math.floor((top - 16) / 8)), row1: Math.min(LAST, Math.ceil((bottom + 320) / 8))};
+  }
+  // the order of a frame: row by row, in a row first those who were held back, then the tiles from left to right, then the buildings from left to right
+  slot(part) { return (this.row - FIRST) * ROW_KEYS + HELD + this.x * IN_TILE + part; }
+  over(part) { return (this.row - FIRST) * ROW_KEYS + HELD + 400 * IN_TILE + this.x * ON_ROOF + part; }
+  held(rows) { return (this.row + rows - FIRST) * ROW_KEYS + (rows === 5 ? 0 : HELD / 2) + this.x; }
+  // the tiles of a row from left to right: x grows, y falls
+  span(row, f) { return [Math.max(0, row - 399, Math.ceil(row / 2 + (f.left - 20) / 32)), Math.min(399, row, Math.floor(row / 2 + (f.right + 20) / 32))]; }
+  // takes a tile in hand: where it is drawn and how high. False where there is none
+  stand(row, x, how) {
+    const y = row - x, begins = this.rows[3 * y], n = this.rows[3 * y + 2] + x;
+    if (x < begins || x >= begins + wide(y) || this.logic[n] & OUT) return false;
+    const logic = this.logic[n], misc = this.misc[n], high = this.height[n], bridge = high + (logic & PITCH && !(misc & RUBBLE) && !how.flat ? 4 : 0);
+    this.row = row; this.x = x; this.y = y; this.n = n; this.X = (x - y) * 16 - 15; this.Y0 = row * 8 - 8;
+    this.raised = misc & GATE_UP && !how.flat ? 90 : 0;
+    this.lifted = logic & SEA ? 0 : how.flat ? 8 : this.shown(logic & CRENEL && misc & EDGES ? Math.max(0, high - 8) : bridge, how);
+    this.Y = this.Y0 + this.raised - this.lifted;
+    return true;
+  }
+  // the same for a tile by its number, where it can be seen in this frame
+  hand(n, f) {
+    const x = this.xs[n], row = x + this.ys[n]; if (row < f.row0 || row > f.row1) return false;
+    return x >= row / 2 + (f.left - 20) / 32 && x <= row / 2 + (f.right + 20) / 32 && this.stand(row, x, f.how);
+  }
+  value(put, number, part, x, y, more) { const g = this.gmOf[number]; if (g) { more.part = part; put(g, number - this.first[g], 0, x, y, more); } }
+  isWet(n) { const logic = this.logic[n]; return (logic & (SEA | RIVER)) !== 0 || logic === OIL + MARSH + EARTH; }
+  kindAt(n) { const site = this.site[n]; return site && site <= this.houses.many ? this.houses.view.getInt16((site - 1) * this.houses.size + AT.building.buildingType, true) : 0; }
+  // the front of a gate and the door of a tower reach over what stands before them
+  reaches(n) { const kind = this.kindAt(n), misc = this.misc[n]; return GATES.has(kind) && misc & OVERLAY || DOORS[kind] && misc & MAIN; }
+
+  // all that lies still in one row
+  dry(row, f, files, put) {
+    const {how} = f, [x0, x1] = this.span(row, f), houses = []; let fronts = false;
+    for (let x = x0; x <= x1; x++) {
+      if (!this.stand(row, x, how)) continue;
+      if (this.site[this.n]) { houses.push(x); fronts = fronts || this.reaches(this.n); }
+      if (!this.isWet(this.n)) { this.soil(f, files, put); this.flank(f, put); }
     }
+    const tops = [];  // what rises above the tiles of the rows before, as far as it may have to be put on top again
+    if (fronts) for (let before = row - REACH; before < row; before++) { const [a, b] = this.span(before, f); for (let x = a; x <= b; x++) if (this.stand(before, x, how) && this.site[this.n]) tops.push(this.top(f)); }
+    for (const x of houses) {
+      this.stand(row, x, how); const own = this.top(f); tops.push(own);
+      this.key = this.over(0); this.value(put, own.picture, 'top', own.X, own.Y, {id: 'b' + own.site});
+      if (fronts && this.reaches(this.n)) { this.key = this.over(2); for (const t of tops) if (t.site !== own.site && (t.x > own.x || t.y > own.y) && Math.abs(own.X - t.X) <= 128) this.value(put, t.picture, 'top', t.X, t.Y, {id: 'b' + t.site}); }
+    }
+  }
+  top(f) { return {site: this.site[this.n], picture: this.ground(this.n, f.how, f.water), X: this.X, Y: this.Y, x: this.x, y: this.y}; }
+  // the ground of the tile in hand, and what rises above it where no building stands
+  soil(f, files, put) {
+    const {n, X, Y, Y0} = this, {how} = f, logic = this.logic[n], misc = this.misc[n], site = this.site[n], picture = this.ground(n, how, f.water);
+    this.key = this.slot(0);
+    if (this.sides(how) !== 255 || how.low) this.value(put, picture, 'tile', X, Y, {id: site ? 'b' + site : null});
+    else if (site && this.base) this.value(put, this.base.gfx[n], 'tile', X, Y0 - this.base.height[n], {});
+    if (!site && !(logic & PLANNED)) { this.key = this.slot(2); this.value(put, picture, 'top', X, Y, {}); }
+    // where a wall joins the next one
+    if (!(logic & (SEA | CRENEL)) && !site && misc & EDGES && !how.flat) {
+      const edge = this.edge[n], w = this.wallSide[n], low = w - (how.low ? (w >> 2) + 1 : w), y = Y0 + this.raised + low; this.key = this.slot(3);
+      if (misc & 0x40) put(gm.castle, edge - 1, 0, X, y - w + 7, {});
+      else if (misc & 0x80) { const its = files.size(gm.castle, edge - 1); if (its) put(gm.castle, edge - 1, 0, X, y - w - its.h + 98, {rows: its.h - low}); }
+      else if (misc & 0x100) put(gm.castle, edge - 1, 0, X + 16, y - w, {});
+      else if (misc & 0x200) put(gm.castle, edge - 1, 0, X, y - w - 1, {});
+    }
+  }
+  sides(how) { return how.flat || this.logic[this.n] & SEA ? 0 : how.low ? this.lifted : this.sideRows[this.n]; }
+  // the side of the tile in hand, down to the ground before it
+  flank(f, put) {
+    const {n, X, Y} = this, logic = this.logic[n], misc = this.misc[n], site = this.site[n], rows = this.sides(f.how); if (rows <= 0 || rows >= 255) return;
+    let side = logic & WALL ? this.wallSide[n] : this.side[n];
+    if (logic & RIVER && !(logic & WALL)) { const cliffs = this.first[gm.cliffs]; if (side === 32) side = cliffs + 31; else { side += f.water[16]; if (side >= 51) side -= 16; side += cliffs - 1; } }
+    // of a tile whose neighbour is as high only the free half is seen: 1 right, 2 left, 3 the two dots in the middle. source: BlitMapImageWithVerticalClip and ...AndYOffset
+    const half = misc & 3, from = misc & DEEP && !(logic & (WALL | RIVER)) ? 160 - this.lifted - (half === 3 ? 8 : 0) : 0;
+    this.key = this.slot(IN_TILE - 1); this.value(put, side, 'side', X, Y + 9, {rows, half, from, id: site ? 'b' + site : null});
+  }
+
+  // which tiles are water, where a moat is planned, and which carry what belongs on top of a building
+  sights() {
+    if (this.sorted === this.version) return;
+    this.sorted = this.version; this.waters = []; this.plans = []; this.worn = []; this.places();
+    for (let n = 0; n < TILES; n++) {
+      if (this.logic[n] & OUT) continue;
+      if (this.isWet(n)) this.waters.push(n);
+      if (this.logic[n] & PLANNED) this.plans.push(n);
+      if (this.site[n] && this.misc[n] & (MAIN | OVERLAY)) this.worn.push(n);
+    }
+  }
+  wet(f, files, put) { this.sights(); for (const n of this.waters) if (this.hand(n, f)) { this.soil(f, files, put); this.flank(f, put); } }
+  movers(f, files, put) {
+    this.sights();
+    const {how} = f, each = (list, tile, there, draws) => {
+      const v = list.view; for (let nr = 1, at = 0; nr <= list.many; nr++, at += list.size) if (there(v, at)) { const n = v.getInt32(at + tile, true); if (n > 0 && n < TILES && this.hand(n, f)) { this.key = this.slot(HIGH); draws(nr, n); } }
+    };
+    const delay = (rows, ...what) => { const {key} = this; this.key = this.held(rows); put(...what); this.key = key; };
+    for (const n of this.plans) if (this.hand(n, f)) { this.key = this.slot(1); put(gm.floats, 56, 0, this.X, this.Y, {blend: 24}); }
+    // who is inside something lies on no tile. source: commitUnitLocation
+    each(this.units, AT.unit.tile, (v, at) => v.getInt16(at + AT.unit.logicalState, true) && !v.getInt16(at + AT.unit.isHidden, true), (nr, n) => this.person(nr, this.X, this.Y0, this.lifted, this.misc[n], how, put, delay));
+    each(this.things, AT.thing.tile, (v, at) => v.getInt16(at + AT.thing.state, true) && v.getInt32(at + AT.thing.picture, true), (nr, n) => this.thing(nr, n, this.X, this.Y0, this.lifted, how, put, delay));
+    if (how.green !== false && !how.flat && !how.low && !this.flattened && !this.lowered) each(this.trees, AT.tree.tile, (v, at) => v.getInt16(at + AT.tree.state, true), nr => this.tree(nr, how, put));
+    for (const n of this.worn) {
+      const site = this.site[n]; if (site > this.houses.many || !this.hand(n, f)) continue;
+      this.key = this.over(1); if (!how.flat || this.tables.flat[this.kindAt(n)] < 0) this.onHouse(n, site, (site - 1) * this.houses.size, this.misc[n], this.X, this.Y, this.Y0 + this.raised, how, put, files);
+    }
+  }
+  tree(nr, how, put) {
+    const v = this.trees.view, at = (nr - 1) * this.trees.size, T = AT.tree, g = v.getInt16(at + T.treeGmID, true); let p = v.getInt32(at + T.spriteFrame, true);
+    if (!how.trees) p = this.still('t', nr, v.getInt32(at + T.uid, true) + '.' + v.getInt32(at + T.stage, true) + '.' + g + '.' + v.getInt16(at + T.state, true), p);
+    const c = v.getInt32(at + T.appleTreeColorVariation, true);
+    if (g > 0 && p > 0) put(g, p - 1, c === 1 ? 4 : c === 4 ? 1 : c, this.X - v.getInt16(at + T.gmOriginX, true) + 14, this.Y0 - this.lifted - v.getInt16(at + T.gmOriginY, true) + 6, {id: 't' + nr});
   }
   shown(height, how) { return how.low ? (height >> 2) + 1 : height; }
 
@@ -355,30 +432,42 @@ class Files {
   add(g, bytes) { const view = new DataView(bytes), many = view.getUint32(12, true), heads = HEAD + 10 * PALETTE; this.open.set(g, {view, many, kind: view.getUint32(20, true), at: heads, heads: heads + 8 * many, data: heads + 24 * many}); }
   get waiting() { return [...this.open].some(([g, file]) => !file && this.index[g] && this.index[g][2] && !this.failed.has(this.index[g][0])); }
   origin(g) { const its = this.index[g]; return its ? [its[3], its[4]] : [0, 0]; }
+  coming(g) { const its = this.index[g]; return !this.open.get(g) && !!its && !!its[2] && !this.failed.has(its[0]); }
   size(g, p) { const file = this.file(g); if (!file || p < 0 || p >= file.many) return null; const at = file.heads + 16 * p; return {w: file.view.getUint16(at, true), h: file.view.getUint16(at + 2, true)}; }
   // one picture: {w, h, dx, dy, pixels}, null where there is none, undefined while its file is on the way. part: 'tile' the ground of a
-  // tile, 'top' what rises above it, 'side' its side, else the whole picture
-  picture(g, p, colours, part) {
+  // tile, 'top' what rises above it, 'side' its side, 'full' the whole picture, else the whole without its empty edges. What a player's colour
+  // belongs to is there only once: its pixels are numbers of a colour, and paint() says in which row of colours they are looked up
+  picture(g, p, part) {
     const file = this.file(g); if (!file) return undefined;
-    const own = file.kind === 2 ? Math.max(0, Math.min(9, colours)) : 0, key = ((g * 65536 + p) * 10 + own) * 4 + (part === 'top' ? 1 : part === 'side' ? 2 : part === 'tile' ? 3 : 0);
+    const key = (g * 65536 + p) * 8 + ['top', 'side', 'tile', 'full'].indexOf(part) + 1;
     let its = this.done.get(key);
-    if (its === undefined) { its = this.make(file, p, own, part); if (its) its.key = key; this.done.set(key, its); }
+    if (its === undefined) { its = this.make(file, p, part); if (its) { if (!part) its = this.trim(its); its.key = key; } this.done.set(key, its); }
     return its;
   }
-  make(file, p, own, part) {
+  paint(g, colours) { const file = this.file(g); return file && file.kind === 2 ? g * 10 + Math.max(0, Math.min(9, colours)) : -1; }
+  colours(row) { const {view} = this.file(Math.floor(row / 10)); return Uint16Array.from({length: 256}, (_, n) => opaque(view.getUint16(HEAD + PALETTE * (row % 10) + 2 * n, true))); }
+  trim(its) {
+    const {w, h, pixels} = its; let left = w, right = -1, top = h, bottom = -1;
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (pixels[i] & 1) { if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; bottom = y; }
+    if (right < 0) return null;
+    const wide = right - left + 1, high = bottom - top + 1; if (wide === w && high === h) return its;
+    const less = new Uint16Array(wide * high); for (let y = 0; y < high; y++) less.set(pixels.subarray((top + y) * w + left, (top + y) * w + right + 1), y * wide);
+    return {w: wide, h: high, dx: its.dx + left, dy: its.dy + top, pixels: less};
+  }
+  make(file, p, part) {
     const {view} = file; if (p < 0 || p >= file.many || (part === 'top' || part === 'tile') && file.kind !== 3 || part === 'side' && file.kind !== 5) return null;
     const head = file.heads + 16 * p, w = view.getUint16(head, true), h = view.getUint16(head + 2, true), from = file.data + view.getUint32(file.at + 4 * p, true), end = from + view.getUint32(file.at + 4 * (file.many + p), true);
     if (part === 'tile') { const pixels = new Uint16Array(480); let at = from; for (let y = 0; y < 16; y++) for (let x = 15 - ROW[y] / 2, n = ROW[y]; n; n--, x++, at += 2) pixels[y * 30 + x] = opaque(view.getUint16(at, true)); return {w: 30, h: 16, dx: 0, dy: 0, pixels}; }
     if (part === 'top') {
       const up = view.getUint16(head + 10, true), wide = view.getUint8(head + 14);
-      return view.getUint8(head + 12) && wide ? {w: wide, h: up + 7, dx: view.getInt8(head + 13), dy: -up, pixels: this.unpack(view, from + 512, end, wide, up + 7, null)} : null;
+      return view.getUint8(head + 12) && wide ? {w: wide, h: up + 7, dx: view.getInt8(head + 13), dy: -up, pixels: this.unpack(view, from + 512, end, wide, up + 7)} : null;
     }
     if (!w || !h) return null;
     if (file.kind === 5 || file.kind === 7) { const rows = Math.max(0, part === 'side' ? h - 7 : h), pixels = new Uint16Array(w * rows); for (let i = 0; i < w * rows && from + 2 * i + 1 < end; i++) pixels[i] = opaque(view.getUint16(from + 2 * i, true)); return rows ? {w, h: rows, dx: 0, dy: 0, pixels} : null; }
-    return {w, h, dx: 0, dy: 0, pixels: this.unpack(view, from, end, w, h, file.kind === 2 ? HEAD + PALETTE * own : null)};
+    return {w, h, dx: 0, dy: 0, pixels: this.unpack(view, from, end, w, h, file.kind === 2)};
   }
-  unpack(view, at, end, w, h, palette) {
-    const pixels = new Uint16Array(w * h), colour = () => { let c; if (palette === null) { c = view.getUint16(at, true); at += 2; } else c = view.getUint16(palette + 2 * view.getUint8(at++), true); return opaque(c); };
+  unpack(view, at, end, w, h, numbers = false) {
+    const pixels = new Uint16Array(w * h), colour = () => { if (numbers) return opaque(view.getUint8(at++)); at += 2; return opaque(view.getUint16(at - 2, true)); };
     let x = 0, y = 0;
     while (at < end && y < h) {
       const token = view.getUint8(at++), kind = token & 0xe0; let many = (token & 31) + 1;
@@ -392,27 +481,41 @@ class Files {
 }
 
 // ---- the canvas: all pictures of one frame in one go, in the order they come
-const SHEET = 2048, SHEETS = 8, FLOATS = 16;  // source: made up - eight sheets of four million pixels hold all of a big castle; when they are full they are filled anew
+const SHEET = 2048, SHEETS = 8, FLOATS = 16, PAINTS = 2400;  // # source: made up - eight sheets of four million pixels hold all of a big castle; when they are full they are filled anew. Ten rows of colours for each of the game's files
 const VERTEX = `#version 300 es
 in vec2 corner; in vec4 place; in vec4 from; in vec4 more; in vec4 mask; uniform vec4 view; flat out vec2 begin; flat out vec4 its; flat out vec4 how; flat out vec4 cover; flat out vec2 size;
-void main() { begin = place.xy; its = from; how = more; cover = mask; size = place.zw; vec2 p = (place.xy - 1.0 + corner * (place.zw + 2.0) - view.xy) * view.zw; gl_Position = vec4(p.x - 1.0, 1.0 - p.y, 0.0, 1.0); }`;
+void main() { begin = place.xy; its = from; how = more; cover = mask; size = place.zw; vec2 p = (place.xy - 1.0 + corner * (place.zw + 2.0) - view.xy) * view.zw; gl_Position = place.z > 0.0 ? vec4(p.x - 1.0, 1.0 - p.y, 1.0 - from.w / KEYS, 1.0) : vec4(2.0, 2.0, 2.0, 1.0); }`.replace('KEYS', KEYS.toFixed(1));
 const PIXEL = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2DArray;
-flat in vec2 begin; flat in vec4 its; flat in vec4 how; flat in vec4 cover; flat in vec2 size; uniform sampler2DArray sheets; uniform vec4 ends; out vec4 colour;
+flat in vec2 begin; flat in vec4 its; flat in vec4 how; flat in vec4 cover; flat in vec2 size; uniform sampler2DArray sheets; uniform sampler2D colours; uniform vec4 ends; out vec4 colour;
+// a dot of a picture: its colour, or the number of one in the row of a player's colours
+vec4 dot_(ivec2 at, int sheet, int row) {
+  vec4 c = texelFetch(sheets, ivec3(at, sheet), 0);
+  return row < 0 || c.a < 0.5 ? c : vec4(texelFetch(colours, ivec2(int(c.b * 31.0 + 0.5) + 32 * int(c.g * 31.0 + 0.5), row), 0).rgb, 1.0);
+}
 void main() {
-  // the same dot of the game for every picture that covers it, so that no gap opens between two tiles
-  ivec2 p = ivec2(floor(vec2(ends.x + gl_FragCoord.x / ends.z, ends.y - gl_FragCoord.y / ends.z)) - begin);
+  // the same dot of the game for every picture that covers it, so that no gap opens between two tiles; who walks may stand between two dots
+  vec2 whole = floor(begin); ivec2 p = ivec2(floor(vec2(ends.x + gl_FragCoord.x / ends.z, ends.y - gl_FragCoord.y / ends.z) - (begin - whole)) - whole);
   if (p.x < 0 || p.y < 0 || p.x >= int(size.x) || p.y >= int(size.y)) discard;
   if (how.y > 0.5) {
     int half_ = int(how.y) - 1; if (half_ == 1 && p.x < 14 || half_ == 2 && p.x > 15 || half_ == 3 && (p.x < 14 || p.x > 15)) discard;
     int lean = min(p.x >> 1, (29 - p.x) >> 1); p.y -= lean; if (p.y < 0 || p.y >= int(how.z)) discard; p.y = (p.y + int(cover.w)) % int(how.w);
   }
-  vec4 c = texelFetch(sheets, ivec3(ivec2(its.xy) + p, int(its.z)), 0);
+  int sheet = int(its.z) & 15, row = (int(its.z) >> 4) - 1; vec4 c = dot_(ivec2(its.xy) + p, sheet, row);
   float solid = 1.0 - how.x / 32.0;
-  if (cover.z >= 0.0) solid = clamp((texelFetch(sheets, ivec3(ivec2(cover.xy) + p, int(cover.z)), 0).b * 31.0 - cover.w) / 31.0, 0.0, 1.0);
+  if (cover.z >= 0.0) solid = clamp((dot_(ivec2(cover.xy) + p, int(cover.z), row).b * 31.0 - cover.w) / 31.0, 0.0, 1.0);
   if (c.a < 0.5 || solid <= 0.0) discard;
   colour = vec4(c.rgb * solid, solid);
 }`;
+// pictures ready for the graphics card, in the order they were put, and the same for the mouse: who is drawn where
+class Batch {
+  constructor() { this.list = new Float32Array(FLOATS * 64); this.many = 0; this.hits = []; }
+  clear() { this.many = 0; this.hits = []; return this; }
+  get next() { if ((this.many + 1) * FLOATS > this.list.length) { const list = new Float32Array(this.list.length * 2); list.set(this.list); this.list = list; } return this.many++ * FLOATS; }
+  get floats() { return this.list.subarray(0, this.many * FLOATS); }
+}
+// All pictures of a frame are drawn with the depth their key says, so their order does not matter. That is why what lies still can stay on the
+// graphics card: one row of tiles after the other, and only a row that looks different is made anew. See-through ones come last.
 class Screen {
   constructor(canvas, files) {
     this.canvas = canvas; this.files = files; const gl = this.gl = canvas.getContext('webgl2', {alpha: false, antialias: false});
@@ -424,23 +527,27 @@ class Screen {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture()); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGB5_A1, SHEET, SHEET, SHEETS);
     for (const side of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, side, gl.NEAREST);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGB5_A1, 256, PAINTS);
+    for (const side of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, side, gl.NEAREST);
+    gl.uniform1i(gl.getUniformLocation(program, 'colours'), 1); gl.activeTexture(gl.TEXTURE0); this.paints = new Set();
     const corner = gl.getAttribLocation(program, 'corner'); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(corner); gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
-    this.buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-    ['place', 'from', 'more', 'mask'].forEach((name, n) => { const a = gl.getAttribLocation(program, name); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 4, gl.FLOAT, false, FLOATS * 4, n * 16); gl.vertexAttribDivisor(a, 1); });
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    this.list = new Float32Array(FLOATS * 4096); this.empty();
+    this.fields = ['place', 'from', 'more', 'mask'].map(name => gl.getAttribLocation(program, name));
+    for (const a of this.fields) { gl.enableVertexAttribArray(a); gl.vertexAttribDivisor(a, 1); }
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+    this.buffers = {still: gl.createBuffer(), wet: gl.createBuffer(), solid: gl.createBuffer(), faint: gl.createBuffer()};
+    this.water = new Batch(); this.solid = new Batch(); this.faint = new Batch(); this.empty();
   }
-  target(width, height, own) {
-    const gl = this.gl; if (!own) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); return; }
+  // the picture is made beside the canvas: only there it is sure that the depth is fine enough to keep all keys apart
+  target(width, height) {
+    const gl = this.gl;
     if (!this.big || this.big.width !== width || this.big.height !== height) {
-      if (this.big) { gl.deleteFramebuffer(this.big.frame); gl.deleteRenderbuffer(this.big.store); }
-      this.big = {width, height, frame: gl.createFramebuffer(), store: gl.createRenderbuffer()};
-      gl.bindRenderbuffer(gl.RENDERBUFFER, this.big.store); gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, width, height);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.big.frame); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, this.big.store);
+      if (this.big) { gl.deleteFramebuffer(this.big.frame); for (const store of this.big.stores) gl.deleteRenderbuffer(store); }
+      this.big = {width, height, frame: gl.createFramebuffer(), stores: [gl.createRenderbuffer(), gl.createRenderbuffer()]}; gl.bindFramebuffer(gl.FRAMEBUFFER, this.big.frame);
+      [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].forEach(([form, place], n) => { gl.bindRenderbuffer(gl.RENDERBUFFER, this.big.stores[n]); gl.renderbufferStorage(gl.RENDERBUFFER, form, width, height); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, place, gl.RENDERBUFFER, this.big.stores[n]); });
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.big.frame);
   }
-  empty() { this.where = new Map(); this.shelves = []; this.sheet = 0; this.low = 0; }
+  empty() { this.where = new Map(); this.shelves = []; this.sheet = 0; this.low = 0; this.rows = []; this.laid = null; this.wets = ''; }
   // a place on a sheet for a picture: on the first shelf that is high enough and not much higher
   put(its) {
     const known = this.where.get(its.key); if (known) return known;
@@ -455,41 +562,82 @@ class Screen {
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, at[0], at[1], at[2], its.w, its.h, 1, gl.RGBA, gl.UNSIGNED_SHORT_5_5_5_1, its.pixels);
     this.where.set(its.key, at); return at;
   }
+  // takes a picture of the sight into a batch. `box`: what is seen of the map; without it every picture counts
+  lay(batch, key, box, g, p, colours, x, y, more) {
+    const its = this.files.picture(g, p, more.part || (more.mask === undefined ? undefined : 'full')); if (!its) { if (its === undefined && this.files.coming(g)) this.lacks = true; return; }
+    const side = more.part === 'side', rows = side ? more.rows + 7 : more.rows === undefined ? its.h : Math.min(its.h, more.rows - (more.part ? 0 : its.dy)); x += its.dx; y += its.dy;
+    if (rows <= 0 || more.blend >= 32 || box && (x > box[2] || y > box[3] || x + its.w < box[0] || y + rows < box[1])) return;
+    const at = this.put(its); if (!at) return;
+    let cover = null; if (more.mask !== undefined) { const mask = this.files.picture(g, more.mask, 'full'); cover = mask && this.put(mask); if (!cover) return; }
+    const paint = this.files.paint(g, colours);
+    if (paint >= 0 && !this.paints.has(paint)) { const gl = this.gl; this.paints.add(paint); gl.activeTexture(gl.TEXTURE1); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, paint, 256, 1, gl.RGBA, gl.UNSIGNED_SHORT_5_5_5_1, this.files.colours(paint)); gl.activeTexture(gl.TEXTURE0); }
+    let i = batch.next; const l = batch.list; l[i++] = x; l[i++] = y; l[i++] = its.w; l[i++] = rows; l[i++] = at[0]; l[i++] = at[1]; l[i++] = at[2] + 16 * (paint + 1); l[i++] = key;
+    l[i++] = cover ? 0 : more.blend || 0; l[i++] = side ? 1 + more.half : 0; l[i++] = side ? more.rows : 0; l[i++] = its.h; l[i++] = cover ? cover[0] : 0; l[i++] = cover ? cover[1] : 0; l[i++] = cover ? cover[2] : -1; l[i++] = cover ? more.blend : side ? more.from : 0;
+    if (more.id && !side) batch.hits.push({id: more.id, its, x, y, rows, key});
+  }
+  // what lies still: makes the rows anew that look different, and gives back where in the buffer the seen ones are
+  ground(sight, f) {
+    const gl = this.gl, {how} = f, whole = {...f, left: -WHOLE, right: WHOLE}, kind = [how.flat, how.low].join(), made = [];
+    if (how.low) sight.compareHouses();
+    if (this.laid !== sight || this.kind !== kind) { this.laid = sight; this.kind = kind; for (const row of this.rows) if (row) row.mark = -1; }
+    for (let row = FIRST; row <= LAST; row++) {
+      const its = this.rows[row] || (this.rows[row] = {batch: new Batch(), mark: -1, room: 0, from: 0, drawn: 0}), mark = sight.marks[row];
+      if (its.mark === mark) continue;
+      this.lacks = false; its.batch.clear();
+      sight.dry(row, whole, this.files, (...what) => this.lay(its.batch, sight.key, null, ...what));
+      its.mark = this.lacks ? -1 : mark; made.push(its);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.still);
+    if (made.some(its => its.batch.many > its.room)) {  // the rows lie close together: when one has outgrown its place, all get a new one
+      let from = 0; made.length = 0; for (let row = FIRST; row <= LAST; row++) { const its = this.rows[row]; its.room = Math.ceil(its.batch.many * SPARE) + 16; its.drawn = 0; its.from = from; from += its.room; made.push(its); }
+      gl.bufferData(gl.ARRAY_BUFFER, from * FLOATS * 4, gl.DYNAMIC_DRAW);
+    }
+    for (const its of made) {
+      const many = Math.max(its.batch.many, its.drawn); if (!many) continue;
+      if (many * FLOATS > its.batch.list.length || its.drawn > its.batch.many) { const list = new Float32Array(Math.max(its.batch.list.length, many * FLOATS)); list.set(its.batch.floats); its.batch.list = list; }
+      gl.bufferSubData(gl.ARRAY_BUFFER, its.from * FLOATS * 4, its.batch.list.subarray(0, many * FLOATS)); its.drawn = its.batch.many;
+    }
+    if (f.row0 > f.row1) return [0, 0];
+    const first = this.rows[f.row0], last = this.rows[f.row1]; return [first.from, last.from + last.drawn - first.from];
+  }
+  show(name, from, many) {
+    const gl = this.gl; if (many <= 0) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers[name]); this.fields.forEach((a, n) => gl.vertexAttribPointer(a, 4, gl.FLOAT, false, FLOATS * 4, from * FLOATS * 4 + n * 16)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, many);
+  }
+  send(name, batch) { const gl = this.gl; if (batch.many) { gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers[name]); gl.bufferData(gl.ARRAY_BUFFER, batch.floats, gl.STREAM_DRAW); } }
   // `middle`: the tile in the middle, `scale`: how many dots of the canvas one pixel of the game takes
   draw(sight, how, middle, scale, now) {
     const gl = this.gl, {width, height} = this.canvas, left = Math.round((middle[0] - middle[1]) * 16 * scale - width / 2) / scale, top = Math.round((middle[0] + middle[1]) * 8 * scale - height / 2) / scale, box = [left, top, left + width / scale, top + height / scale];
+    const f = sight.frame({...how, box}, now); let still = null;
     for (let again = 0; again < 2; again++) {
-      let many = 0; this.full = false; this.hits = [];
-      sight.paint({...how, box}, now, this.files, (g, p, colours, x, y, more) => {
-        const its = this.files.picture(g, p, colours, more.part); if (!its) return;
-        const side = more.part === 'side', rows = side ? more.rows + 7 : more.rows === undefined ? its.h : Math.min(its.h, more.rows); x += its.dx; y += its.dy;
-        if (rows <= 0 || more.blend >= 32 || x > box[2] || y > box[3] || x + its.w < box[0] || y + rows < box[1]) return;
-        const at = this.put(its); if (!at) return;
-        let cover = null; if (more.mask !== undefined) { const mask = this.files.picture(g, more.mask, colours); cover = mask && this.put(mask); if (!cover) return; }
-        if ((many + 1) * FLOATS > this.list.length) { const list = new Float32Array(this.list.length * 2); list.set(this.list); this.list = list; }
-        const l = this.list; let i = many++ * FLOATS;
-        l[i++] = x; l[i++] = y; l[i++] = its.w; l[i++] = rows; l[i++] = at[0]; l[i++] = at[1]; l[i++] = at[2]; l[i++] = 0;
-        l[i++] = cover ? 0 : more.blend || 0; l[i++] = side ? 1 + more.half : 0; l[i++] = side ? more.rows : 0; l[i++] = its.h; l[i++] = cover ? cover[0] : 0; l[i++] = cover ? cover[1] : 0; l[i++] = cover ? cover[2] : -1; l[i++] = cover ? more.blend : side ? more.from : 0;
-        if (more.id && !side) this.hits.push(more.id, its, x, y, rows);
-      });
-      if (this.full && !again) { this.empty(); continue; }
-      const finer = scale < 0.9 && Math.max(width, height) * 2 <= gl.getParameter(gl.MAX_TEXTURE_SIZE) ? 2 : 1;  // from far away four dots are made into one
-      this.target(finer * width, finer * height, finer > 1);
-      gl.viewport(0, 0, finer * width, finer * height); gl.clearColor(0.07, 0.08, 0.1, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.uniform4f(this.view, left, top, 2 * scale / width, 2 * scale / height); gl.uniform4f(this.ends, left, top + height / scale, scale * finer, 0);
-      gl.bufferData(gl.ARRAY_BUFFER, this.list.subarray(0, many * FLOATS), gl.DYNAMIC_DRAW); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, many);
-      if (finer > 1) { gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.big.frame); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null); gl.blitFramebuffer(0, 0, 2 * width, 2 * height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.LINEAR); }
-      this.many = many; this.left = left; this.top = top; this.scale = scale; return;
+      this.full = false; still = this.ground(sight, f);
+      const wets = [sight.version, this.kind, box, Object.values(f.water)].join();
+      if (wets !== this.wets) { this.lacks = false; this.water.clear(); sight.wet(f, this.files, (...what) => this.lay(this.water, sight.key, box, ...what)); this.wets = this.lacks ? '' : wets; this.send('wet', this.water); }
+      const faint = []; this.solid.clear(); this.faint.clear();
+      sight.movers(f, this.files, (...what) => { const more = what[5]; if (more.blend || more.mask !== undefined) faint.push([sight.key, what]); else this.lay(this.solid, sight.key, box, ...what); });
+      for (const [key, what] of faint.sort((a, b) => a[0] - b[0])) this.lay(this.faint, key, box, ...what);
+      if (!this.full || again) break;
+      this.empty();
     }
+    this.send('solid', this.solid); this.send('faint', this.faint);
+    const finer = scale < 0.9 && Math.max(width, height) * 2 <= gl.getParameter(gl.MAX_TEXTURE_SIZE) ? 2 : 1;  // from far away four dots are made into one
+    this.target(finer * width, finer * height);
+    gl.viewport(0, 0, finer * width, finer * height); gl.depthMask(true); gl.clearColor(0.07, 0.08, 0.1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.uniform4f(this.view, left, top, 2 * scale / width, 2 * scale / height); gl.uniform4f(this.ends, left, top + height / scale, scale * finer, 0);
+    gl.disable(gl.BLEND); this.show('still', ...still); this.show('wet', 0, this.water.many); this.show('solid', 0, this.solid.many);
+    gl.enable(gl.BLEND); gl.depthMask(false); this.show('faint', 0, this.faint.many);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.big.frame); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.blitFramebuffer(0, 0, finer * width, finer * height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, finer > 1 ? gl.LINEAR : gl.NEAREST);
+    this.left = left; this.top = top; this.scale = scale; this.seen = [f.row0, f.row1];
   }
   // who is drawn at a dot of the canvas: 'u12' a person, 'b7' a building, 't3' a tree, or null
   at(x, y, wanted = () => true) {
-    const px = Math.floor(x / this.scale + this.left), py = Math.floor(y / this.scale + this.top), hits = this.hits || [];
-    for (let i = hits.length - 5; i >= 0; i -= 5) {
-      const its = hits[i + 1], a = px - Math.floor(hits[i + 2]), b = py - Math.floor(hits[i + 3]);
-      if (a >= 0 && b >= 0 && a < its.w && b < hits[i + 4] && its.pixels[b * its.w + a] & 1 && wanted(hits[i])) return hits[i];
-    }
-    return null;
+    if (!this.seen) return null;
+    const px = Math.floor(x / this.scale + this.left), py = Math.floor(y / this.scale + this.top); let best = null;
+    const look = hits => { for (const hit of hits) { const a = px - Math.floor(hit.x), b = py - Math.floor(hit.y); if (a >= 0 && b >= 0 && a < hit.its.w && b < hit.rows && (!best || hit.key >= best.key) && hit.its.pixels[b * hit.its.w + a] & 1 && wanted(hit.id)) best = hit; } };
+    for (let row = Math.max(this.seen[0], Math.floor(py / 8) - 13); row <= this.seen[1]; row++) if (this.rows[row]) look(this.rows[row].batch.hits);
+    for (const batch of [this.solid, this.faint]) look(batch.hits);
+    return best && best.id;
   }
 }
-if (typeof module !== 'undefined') module.exports = {Sight, Files, AT, ON_TOP, WATER};
+if (typeof module !== 'undefined') module.exports = {Sight, Files, Screen, AT, ON_TOP, WATER};

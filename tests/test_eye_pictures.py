@@ -380,15 +380,18 @@ def test_pictures_are_taken_out_of_the_games_files(tmp_path, game):
         ],
     )
     side = file_of_pictures(5, [(image(30, 9), struct.pack("<60H", *range(60)))])
-    ask = """[[30, 3, ''], [2, 0, 'tile'], [2, 0, 'top'], [2, 0, 'side'], [9, 0, 'side']].map(([g, c, part]) => { const its = files.picture(g, 0, c, part || undefined); return its && [its.w, its.h, its.dx, its.dy, [...its.pixels].slice(0, 6), its.pixels.filter(p => p & 1).length]; }).concat([files.picture(2, 1, 0, 'top')])"""
+    ask = """[[30, 3, ''], [2, 0, 'tile'], [2, 0, 'top'], [2, 0, 'side'], [9, 0, 'side']].map(([g, c, part]) => { const its = files.picture(g, 0, part || undefined); return its && [its.w, its.h, its.dx, its.dy, [...its.pixels].slice(0, 6), its.pixels.filter(p => p & 1).length]; }).concat([files.picture(2, 1, 'top'), files.paint(30, 3), files.colours(303)[7], files.paint(2, 3)])"""
     red, green = 0b11111_00000_00001_1, 0b00000_11111_00000_1
     assert run(tmp_path, [answer(game)], ask, {MEN: man, LAND: hut, SIDES: side}) == [
-        [3, 2, 0, 0, [0, red, red, red, red, red], 5],
+        [3, 2, 0, 0, [0, 15, 15, 15, 15, 15], 5],  # the number of the colour; the row of a player's colours says which it is
         [30, 16, 0, 0, [0] * 6, 256],
         [2, 9, -3, -2, [0b00000_00000_11111_1, 0, 0, 0, 0, 0], 1],
         None,
         [30, 2, 0, 0, [1, 3, 5, 7, 9, 11], 60],
         None,
+        303,
+        red,
+        -1,
     ]
     assert green & 1
 
