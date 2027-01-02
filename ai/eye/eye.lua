@@ -22,34 +22,188 @@ Ghidra export types.json (PlayerData, Unit, Building), checked 21.12.2026.
 
 local M = {}
 
-local PLAYERS     = 0x0115BDF8  -- # source: logik.lua SPIELERDATEN; types.json PlayerData (populationCap at +116 = 0x115BE6C, disassembly 004cb5c6)
-local PLAYER_SIZE = 0x39F4      -- # source: types.json PlayerData length 14836
-local UNITS_STATE = 0x01387F38  -- # source: symbols.json DAT_UnitsState; word at +0 = maxUnitCount (logik.lua E_MAX)
-local UNITS       = 0x0138854C  -- # source: UnitsState + 1556 (types.json units), logik.lua EINHEITEN
-local UNIT_SIZE   = 0x490       -- # source: types.json Unit length 1168
-local BUILDINGS   = 0x00F98534  -- # source: symbols.json DAT_BuildingsState 0xF98520 + 20 (types.json buildings)
-local BUILDING_SIZE = 0x32C     -- # source: types.json Building length 812
-local BUILDING_COUNT = 0x00F98528  -- # source: logik.lua gebaeudeAnzahl reads GEBAEUDE + 8
-local TICK        = 0x0117CADC  -- # source: logik.lua TICKZAEHLER
+-- Deterministic AOB resolution (ZERO hardcoded virtual addresses or silent fallbacks).
+-- Prefers the single-source-of-truth bridge/villagestudio/aob_addresses.lua module when
+-- present beside the bridge; falls back to an exact mirrored AOB signature table when
+-- eye.lua is deployed standalone (parity verified by tests/test_aob_addresses.py).
+local ADDR
+do
+  local EYE_SIGNATURES = {
+    PLAYERS = { pattern = "03 D8 89 14 9D ? ? ? ? 83 C0 01", disp_offset = 5, kind = "abs_imm32", addend = -1232 },
+    TICK = { pattern = "66 89 90 ? ? ? ? 66 89 96 ? ? ? ? 8B 8E ? ? ? ? 33 0D ? ? ? ? 83 F1 F8", disp_offset = 22, kind = "abs_imm32" },
+    WEEK = { pattern = "83 C4 04 85 C0 75 1E 8B 0D ? ? ? ? 69 C9 C8 00 00 00", disp_offset = 9, kind = "abs_imm32" },
+    MONTH = { pattern = "6A 00 83 C0 EC 50 A1 ? ? ? ? 81 C1 24 01 00 00", disp_offset = 7, kind = "abs_imm32" },
+    YEAR = { pattern = "E8 ? ? ? ? 8B 0D ? ? ? ? 8B 15 ? ? ? ? A1 ? ? ? ? 6A 00 6A 01", disp_offset = 18, kind = "abs_imm32" },
+    TEAMS = { pattern = "69 C0 2C 03 00 00 0F BF 90 ? ? ? ? 0F BF 46 40 8B 14 95 ? ? ? ? 3B 14 85 ? ? ? ?", disp_offset = 20, kind = "abs_imm32" },
+    VIEW = { pattern = "C7 86 ? ? ? ? 01 00 00 00 66 83 BE ? ? ? ? 00 74 40 83 3D ? ? ? ? 10 75 37", disp_offset = 22, kind = "abs_imm32" },
+    UNITS_STATE = { pattern = "6A 00 51 57 B9 ? ? ? ? E8 ? ? ? ? 85 C0", disp_offset = 5, kind = "abs_imm32" },
+    UNITS = { pattern = "3B 88 ? ? ? ? 75 38 66 83 B8 ? ? ? ? 02 75 2E", disp_offset = 11, kind = "abs_imm32", addend = -140 },
+    BUILDING_COUNT = { pattern = "39 3D ? ? ? ? 0F 8E ? ? ? ? 33 C0 89 44 24 18", disp_offset = 2, kind = "abs_imm32" },
+    BUILDINGS = { pattern = "66 C7 80 ? ? ? ? 00 00 0F BF 90 ? ? ? ? 8B 14 95 ? ? ? ? 89 90 ? ? ? ? 66 83 B8 ? ? ? ? FF", disp_offset = 25, kind = "abs_imm32" },
+    ENTITY_COUNT = { pattern = "68 ? ? ? ? B9 ? ? ? ? E8 ? ? ? ? A1 ? ? ? ? 6A 00 6A 01 6A 12 68 FF 80 00 00 6A 00 55 83 C6 4A", disp_offset = 16, kind = "abs_imm32" },
+    ENTITIES = { pattern = "03 CA 0F BF 90 ? ? ? ? 03 CA 89 88 ? ? ? ? 0F B7 88 ? ? ? ? 66 85 C9 BA 07 00 00 00 74 2E", disp_offset = 13, kind = "abs_imm32" },
+    TREE_COUNT = { pattern = "B9 ? ? ? ? E8 ? ? ? ? 8B 4C 24 10 8B 15 ? ? ? ? 6A 00", disp_offset = 16, kind = "abs_imm32" },
+    TREES = { pattern = "69 C9 9C 00 00 00 6A 00 6A 00 81 C1 ? ? ? ? 68 9C 00 00 00", disp_offset = 12, kind = "abs_imm32" },
+    ROCKS = { pattern = "A1 ? ? ? ? C1 E0 05 C7 80 ? ? ? ? 11 02 00 00 C3", disp_offset = 10, kind = "abs_imm32" },
+    NO_CLIMBING = { pattern = "E8 ? ? ? ? 85 C0 74 0A C7 05 ? ? ? ? 01 00 00 00 0F B7 86 D8 06 00 00", disp_offset = 11, kind = "abs_imm32" },
+    GAME_MODE = { pattern = "E8 ? ? ? ? 85 C0 74 7A 83 3D ? ? ? ? 00 74 3E", disp_offset = 11, kind = "abs_imm32" },
+    FULL_ID = { pattern = "33 FF 39 3D ? ? ? ? 74 4C 83 3C B5 ? ? ? ? FF 75 42", disp_offset = 13, kind = "abs_imm32" },
+    CURRENT_AI = { pattern = "74 4C 83 3C B5 ? ? ? ? FF 75 42 39 3C B5 ? ? ? ? 74 39", disp_offset = 15, kind = "abs_imm32" },
+    MAP_NAME = { pattern = "68 80 38 01 00 53 68 ? ? ? ? 88 1D ? ? ? ? 88 1D ? ? ? ?", disp_offset = 13, kind = "abs_imm32" },
+    SEED = { pattern = "03 F3 89 35 ? ? ? ? A1 ? ? ? ? 8B 0D ? ? ? ? 8B 15 ? ? ? ?", disp_offset = 15, kind = "abs_imm32" },
+    ROWS_TABLE = { pattern = "99 83 E2 07 03 D0 8B 04 BD ? ? ? ? C1 FA 03", disp_offset = 9, kind = "abs_imm32", addend = -8 },
+    ROWS = { pattern = "99 83 E2 07 03 D0 8B 04 BD ? ? ? ? C1 FA 03", disp_offset = 9, kind = "abs_imm32" },
+    TILE_MAP = { pattern = "03 C3 6A 01 50 B9 ? ? ? ? E8 ? ? ? ? 3B 44 24 6C", disp_offset = 6, kind = "abs_imm32" },
+    TILE_HEIGHT_Y_OFFSET = { pattern = "0F 85 ? ? ? ? A9 00 00 00 10 0F B6 97 ? ? ? ? 8B 1C 95 ? ? ? ? 74 15", disp_offset = 21, kind = "abs_imm32" },
+    TILE_GFX = { pattern = "8B F1 8B 0D ? ? ? ? 8D 04 31 0F B7 0C 55 ? ? ? ? 3B C1", disp_offset = 15, kind = "abs_imm32" },
+    TILE_ALPHA_GFX = { pattern = "0F B7 14 75 ? ? ? ? 0F B7 34 75 ? ? ? ? 8B C2", disp_offset = 12, kind = "abs_imm32" },
+    TILE_PILLAR_GFX = { pattern = "0F B7 04 6D ? ? ? ? A3 ? ? ? ? 74 08 0F B7 04 6D ? ? ? ? A3 ? ? ? ?", disp_offset = 19, kind = "abs_imm32" },
+    TILE_WALL_GFX = { pattern = "83 F8 0F 75 02 33 C0 66 89 04 7D ? ? ? ? 8B 0D ? ? ? ?", disp_offset = 11, kind = "abs_imm32" },
+    TILE_RANDOM = { pattern = "39 4C 24 24 89 44 24 18 7C 2D 84 0C 75 ? ? ? ? 75 24", disp_offset = 13, kind = "abs_imm32" },
+    LOGIC = { pattern = "8B 04 BD ? ? ? ? C1 FA 03 03 C2 F7 04 85 ? ? ? ? 00 00 00 10 89 74 24 18", disp_offset = 15, kind = "abs_imm32" },
+    TILE_LOGIC2 = { pattern = "0F B6 89 ? ? ? ? FF 24 8D ? ? ? ? F7 04 85 ? ? ? ? B5 25 3E 70 0F BE 88 ? ? ? ? 75 11", disp_offset = 28, kind = "abs_imm32" },
+    TILE_ORGANISM = { pattern = "66 83 7B FC 20 0F 85 ? ? ? ? 8B 50 FC 0F BF 14 55 ? ? ? ? 69 D2 9C 00 00 00", disp_offset = 18, kind = "abs_imm32" },
+    TILE_BUILDINGS = { pattern = "89 54 24 48 74 05 83 44 24 60 0A 0F B7 04 45 ? ? ? ? 66 85 C0", disp_offset = 15, kind = "abs_imm32" },
+    HEIGHTS = { pattern = "66 83 F9 04 8B 90 ? ? ? ? 56 0F B6 B2 ? ? ? ? 0F 8D ? ? ? ?", disp_offset = 14, kind = "abs_imm32" },
+    TILE_WALL_OWNER = { pattern = "83 7C 24 20 00 74 99 8B 5C 24 10 0F B6 83 ? ? ? ? 0F BF 56 40", disp_offset = 14, kind = "abs_imm32" },
+    TILE_SHOW_HI = { pattern = "85 D2 0F 84 ? ? ? ? 0F B6 90 ? ? ? ? 0F B6 80 ? ? ? ? 8B 14 95 ? ? ? ?", disp_offset = 18, kind = "abs_imm32" },
+    TILE_MISC_DISPLAY = { pattern = "57 8B 7C 24 08 66 F7 04 7D ? ? ? ? 00 10 74 63", disp_offset = 9, kind = "abs_imm32" },
+    TILE_DAMAGE = { pattern = "8B 0C 85 ? ? ? ? 85 C9 74 58 80 B8 ? ? ? ? 00 0F 84 ? ? ? ?", disp_offset = 13, kind = "abs_imm32" },
+    TILE_PATH_CONN = { pattern = "8B 97 ? ? ? ? 0F BF 14 55 ? ? ? ? 33 C0", disp_offset = 10, kind = "abs_imm32" },
+    LINKS = { pattern = "56 0F 85 ? ? ? ? 8B 54 24 10 8A 8A ? ? ? ? 8B 44 24 18", disp_offset = 13, kind = "abs_imm32" },
+    TILE_MAP_ORIENTATION = { pattern = "0F B6 4A 4C 0F B6 42 4E 56 8B 35 ? ? ? ? 83 E1 07", disp_offset = 11, kind = "abs_imm32" },
+    PLAYER_COLORS = { pattern = "6A 13 B9 ? ? ? ? E8 ? ? ? ? 8B 15 ? ? ? ? A1 ? ? ? ? 8B 0D ? ? ? ?", disp_offset = 14, kind = "abs_imm32" },
+    TREE_GROWTH_DATA = { pattern = "03 44 24 30 83 C6 FF 03 C0 0F B7 94 00 ? ? ? ? 66 89 91 96 00 00 00", disp_offset = 13, kind = "abs_imm32" },
+    UNIT_PROPERTIES = { pattern = "83 E2 07 03 C2 C1 F8 03 0F BE 90 ? ? ? ? 89 96 5C 06 00 00", disp_offset = 11, kind = "abs_imm32" },
+    GM_FIRST_PICTURE = { pattern = "2B D0 66 89 91 ? ? ? ? 0F BF 81 ? ? ? ? 8B 04 85 ? ? ? ? 0F BF 91 ? ? ? ?", disp_offset = 19, kind = "abs_imm32" },
+    FN_SET_DESTINATION_FOR_UNIT = { pattern = "83 EC 08 8B 44 24 0C 8B D0", disp_offset = 0, kind = "fn_start" },
+  }
+  M.SIGNATURES = EYE_SIGNATURES
+
+  local function is_callable(v)
+    local tv = type(v)
+    if tv == "function" then return true end
+    if tv == "userdata" or tv == "table" then
+      local mt = getmetatable(v)
+      return type(mt) == "table" and mt.__call ~= nil
+    end
+    return false
+  end
+
+  local function load_external_resolver()
+    if type(AOB_ADDRESSES) == "table" and is_callable(AOB_ADDRESSES.resolve_group) then
+      return AOB_ADDRESSES
+    end
+    for _, path in ipairs({ "ucp/villagestudio/aob_addresses.lua", "bridge/villagestudio/aob_addresses.lua" }) do
+      local f = io.open(path, "r")
+      if f then
+        local src = f:read("*a")
+        f:close()
+        local chunk, err = load(src, path, "t", _ENV)
+        if not chunk then error("eye.lua: failed to load " .. path .. ": " .. tostring(err), 0) end
+        local mod = chunk()
+        if type(mod) == "table" and is_callable(mod.resolve_group) then return mod end
+      end
+    end
+    local ok, mod = pcall(require, "aob_addresses")
+    if ok and type(mod) == "table" and is_callable(mod.resolve_group) then
+      return mod
+    end
+    return nil
+  end
+
+  local function resolve_standalone()
+    if type(core) ~= "table" and type(core) ~= "userdata" then
+      error("eye.lua: UCP core table is required for AOB resolution", 0)
+    end
+    local has_aob, has_scan = is_callable(core.AOBScan), is_callable(core.scanForAOB)
+    if not has_aob and not has_scan then
+      error("eye.lua: core.AOBScan or core.scanForAOB is required (hardcoded fallbacks are forbidden)", 0)
+    end
+    if not is_callable(core.readInteger) then
+      error("eye.lua: core.readInteger is required for AOB resolution", 0)
+    end
+    local pcache, out, errs = {}, {}, {}
+    local function scan_unique(name, pattern)
+      local cached = pcache[pattern]
+      if cached ~= nil then return cached end
+      local ok, first = pcall(has_aob and core.AOBScan or core.scanForAOB, pattern)
+      if not ok or type(first) ~= "number" or first == 0 then
+        error(string.format("eye.lua: AOB signature '%s' matched 0 sites (pattern: %s)", name, pattern), 0)
+      end
+      first = first & 0xFFFFFFFF
+      local ok2, second = pcall(has_scan and core.scanForAOB or core.AOBScan, pattern, first + 1)
+      if ok2 and type(second) == "number" and second ~= 0 and (second & 0xFFFFFFFF) > first then
+        error(string.format("eye.lua: AOB signature '%s' is ambiguous (0x%08X and 0x%08X)", name, first, second & 0xFFFFFFFF), 0)
+      end
+      pcache[pattern] = first
+      return first
+    end
+    for name, spec in pairs(EYE_SIGNATURES) do
+      local ok, val = pcall(function()
+        local hit = scan_unique(name, spec.pattern)
+        local disp, addend = spec.disp_offset or 0, spec.addend or 0
+        if spec.kind == "fn_start" then
+          return (hit + disp + addend) & 0xFFFFFFFF
+        elseif spec.kind == "abs_imm32" then
+          local raw = core.readInteger(hit + disp)
+          if type(raw) ~= "number" then error("eye.lua: failed to read imm32 for " .. name, 0) end
+          return ((raw & 0xFFFFFFFF) + addend) & 0xFFFFFFFF
+        elseif spec.kind == "rel32_call" then
+          local raw = core.readInteger(hit + disp)
+          if type(raw) ~= "number" then error("eye.lua: failed to read rel32 for " .. name, 0) end
+          local rel = raw & 0xFFFFFFFF
+          if rel >= 0x80000000 then rel = rel - 0x100000000 end
+          return (hit + disp + 4 + rel + addend) & 0xFFFFFFFF
+        end
+        error("eye.lua: unsupported kind " .. tostring(spec.kind) .. " for " .. name, 0)
+      end)
+      if ok and type(val) == "number" and val ~= 0 then
+        out[name] = val
+      else
+        errs[#errs + 1] = tostring(val)
+      end
+    end
+    if #errs > 0 then
+      table.sort(errs)
+      error("eye.lua: AOB resolution failed for " .. tostring(#errs) .. " symbol(s):\n  - " .. table.concat(errs, "\n  - "), 0)
+    end
+    return out
+  end
+
+  local resolver = load_external_resolver()
+  ADDR = resolver and resolver.resolve_group("eye") or resolve_standalone()
+  M.addresses = ADDR
+end
+
+local PLAYERS     = ADDR.PLAYERS     -- # source: aob_addresses.lua PLAYERS (DAT_GameState.players)
+local PLAYER_SIZE = 0x39F4           -- # source: types.json PlayerData length 14836
+local UNITS_STATE = ADDR.UNITS_STATE -- # source: aob_addresses.lua UNITS_STATE (DAT_UnitsState, +0 = maxUnitCount)
+local UNITS       = ADDR.UNITS       -- # source: aob_addresses.lua UNITS (DAT_UnitsState.units)
+local UNIT_SIZE   = 0x490            -- # source: types.json Unit length 1168
+local BUILDINGS   = ADDR.BUILDINGS   -- # source: aob_addresses.lua BUILDINGS (DAT_BuildingsState.buildings)
+local BUILDING_SIZE = 0x32C          -- # source: types.json Building length 812
+local BUILDING_COUNT = ADDR.BUILDING_COUNT -- # source: aob_addresses.lua BUILDING_COUNT (DAT_BuildingsState.maxBuildingsCount)
+local TICK        = ADDR.TICK        -- # source: aob_addresses.lua TICK (DAT_GameState.mapAndTime.currentTick)
 local OUT         = "ucp/villagestudio/eye.json"
 local TRACK       = "ucp/villagestudio/track.txt"  -- what everybody on the map did, tick by tick (track); for the record only
 local WAKE        = "ucp/villagestudio/eye.wake"  -- an empty file, eye.wake0 or eye.wake1 in turn
 local RING      = 32            -- how many files eye.all has (everything), eye.json says it too.  # source: measured 02.01.2027 with the biggest saved match (981 units): no tick of 1,700 missing at twice the game's pace
 local ROOM        = 1 << 16     -- # source: bytes, more than any view: the last one of the match of 30.12.2026 (392 unit places, 259 building places) has 3,644
-local MAP_NAME    = 0x01A22F9C  -- # source: symbols.json DAT_MapName (GameSynchronyState.mapName, char[1000]); read "The Valley" 21.12.2026
-local VIEW        = 0x01FE7D1C  -- # source: logik.lua "GameCore liegt bei 0x01FE7D10 ... +0x0C currentMenuViewType"; the bridge's state answer reads the same address
+local MAP_NAME    = ADDR.MAP_NAME    -- # source: aob_addresses.lua MAP_NAME (GameSynchronyState.mapName, char[1000])
+local VIEW        = ADDR.VIEW        -- # source: aob_addresses.lua VIEW (GameCore.currentMenuViewType)
 -- the screens of a running match: the build menu, and the menu of a building or of the reports, which is there as long as somebody has
 -- clicked on one; the game goes on behind it.  # source: OpenSHC GameCore::getAreWeInAInGameMenu 0x0046BB60 (without 12, the map editor)
-local MATCH       = 14          -- # source: MenuViewType.hpp MVT_BUILD_MENU
+local MATCH       = 14               -- # source: MenuViewType.hpp MVT_BUILD_MENU
 local MATCHES     = { [MATCH] = true, [16] = true }  -- # source: MenuViewType.hpp MVT_BUILDING_AND_STATUS_MENU
-local FULL_ID     = 0x0191DE10  -- # source: symbols.json DAT_CurrentPlayerFullIDArray (types.json GameSynchronyState +1704, int[9]); ai/hands/hands.py HUMAN_ENTRY
-local CURRENT_AI  = 0x0191DE7C  -- # source: types.json GameSynchronyState currentAIArray +1812, int[9]
+local FULL_ID     = ADDR.FULL_ID     -- # source: aob_addresses.lua FULL_ID (GameSynchronyState.currentPlayerFullIDArray, int[9])
+local CURRENT_AI  = ADDR.CURRENT_AI  -- # source: aob_addresses.lua CURRENT_AI (GameSynchronyState.currentAIArray, int[9])
 local SEATS       = "ucp/villagestudio/seats.txt"
-local SEED        = 0x01A279C4  -- # source: symbols.json SEC_RNG.seed; measured 24.12.2026 (DD-Berichte/SAI/belege/2026-12-24_bau-mitschreiben/SAI_2026-12-24_probe_partie-kennzeichen.txt)
-local COMPUTER_PLAYERS = 16     -- # source: the lobby's computer players, 1 (the Rat, read 24.12.2026) to 16 (the Abbot, whose place is SamurAI's)
-local TEAMS       = 0x0117D548  -- # source: symbols.json DAT_GameState.mapAndTime.playerTeams, int[9], index = player; the game's own isSameTeam (0x00401090) compares these numbers
--- the game's calendar: mapAndTime 0x0117C78C (DAT_GameState 0x0112B0B8 + 0x516D4), in it week (0-3), month (0-11) and year
-local WEEK, MONTH, YEAR = 0x0117CAB0, 0x0117CAB4, 0x0117CAB8  -- # source: MapAndTimeState.hpp +0x324, +0x328, +0x32C; TICK is +0x350 of it
+local SEED        = ADDR.SEED        -- # source: aob_addresses.lua SEED (SEC_RNG.seed)
+local COMPUTER_PLAYERS = 16          -- # source: the lobby's computer players, 1 (the Rat, read 24.12.2026) to 16 (the Abbot, whose place is SamurAI's)
+local TEAMS       = ADDR.TEAMS       -- # source: aob_addresses.lua TEAMS (DAT_GameState.mapAndTime.playerTeams, int[9])
+-- the game's calendar: week (0-3), month (0-11) and year inside MapAndTimeState
+local WEEK, MONTH, YEAR = ADDR.WEEK, ADDR.MONTH, ADDR.YEAR
 local DENIED      = 13          -- # source: errno.h EACCES - io.open's answer when another program holds a file and does not share that access
 
 -- PlayerData offsets in bytes (types.json PlayerData, Ghidra export)
@@ -61,17 +215,17 @@ local P = {
 local GOODS = 1232  -- # source: types.json PlayerData currentResources int[25] at +1232 (logik.lua SD_WAREN 0x4D0)
 
 -- What flies and who may step aside from it (sidestep)
-local ENTITY_COUNT = 0x02350304 -- # source: symbols.json DAT_EntityState 0x02350300, maxEntityCount after totalEntityCount
-local ENTITIES    = 0x02350314  -- # source: DAT_EntityState + 20, entityArray; the first record is never used (getting one begins at 1)
-local ENTITY_SIZE = 232         -- # source: types.json Entity length 232
-local MOST_FLYING = 2999        -- # source: entityArray has 3000 records, the first one unused
-local ROWS        = 0x02337300  -- # source: the game's table of rows 0x023372F8 (ai/hands/install.py), 12 bytes each, addXgetTile at +8
-local LOGIC       = 0x01BF8368  -- # source: symbols.json SEC_LogicalTileMap1, int per tile
-local LINKS       = 0x01E1E4F8  -- # source: DAT_TileMapState 0x01A93208 + 0x38B2F0 PathLinkageLayer, a bit for each of the eight steps from a tile
-local SHUT        = 0x40000530  -- # source: Logic1.hpp border 16 and 32, wall or gatehouse 256, building 1024, moat 0x40000000
-local SET_GOAL    = 0x0053D3D0  -- # source: setDestinationForUnit, logik.lua ADR_SETDEST: (UNITS_STATE, unit, x, y, 0)
-local NO_CLIMBING = 0x012BB94C  -- # source: DAT_PathFindingState 0x012BB8C8 + 0x84 climbIsIllegal, for the next call of SET_GOAL only
-local GAME_MODE   = 0x0191DD80  -- # source: symbols.json DAT_CurrentGameMode; GameMode.hpp
+local ENTITY_COUNT = ADDR.ENTITY_COUNT -- # source: aob_addresses.lua ENTITY_COUNT (DAT_EntityState.maxEntityCount)
+local ENTITIES    = ADDR.ENTITIES      -- # source: aob_addresses.lua ENTITIES (DAT_EntityState.entityArray)
+local ENTITY_SIZE = 232                -- # source: types.json Entity length 232
+local MOST_FLYING = 2999               -- # source: entityArray has 3000 records, the first one unused
+local ROWS        = ADDR.ROWS          -- # source: aob_addresses.lua ROWS (tileRowInfo[0].addXgetTile)
+local LOGIC       = ADDR.LOGIC         -- # source: aob_addresses.lua LOGIC (TileMapState.LogicLayer)
+local LINKS       = ADDR.LINKS         -- # source: aob_addresses.lua LINKS (TileMapState.PathLinkageLayer)
+local SHUT        = 0x40000530         -- # source: Logic1.hpp border 16 and 32, wall or gatehouse 256, building 1024, moat 0x40000000
+local SET_GOAL    = ADDR.FN_SET_DESTINATION_FOR_UNIT -- # source: aob_addresses.lua FN_SET_DESTINATION_FOR_UNIT
+local NO_CLIMBING = ADDR.NO_CLIMBING   -- # source: aob_addresses.lua NO_CLIMBING (DAT_PathFindingState.climbIsIllegal)
+local GAME_MODE   = ADDR.GAME_MODE     -- # source: aob_addresses.lua GAME_MODE (DAT_GameSynchronyState.currentGameMode)
 local ALONE       = { [0] = true, [99] = true }  -- source: GameMode.hpp - every mode but a match over the network
 -- arrows, bolts, stones and what slingers and fire throwers throw. source: EntityType.hpp
 local FLIES = { [1] = true, [2] = true, [3] = true, [4] = true, [7] = true, [20] = true, [24] = true, [25] = true, [33] = true, [34] = true,
@@ -84,7 +238,7 @@ local FOE         = 0x400       -- # source: Unit.hpp lastEncounteredEnemyPlayer
 local BURNT       = 0x442       -- # source: Unit.hpp killedByFire - 1 when a flame took his last health
 local PLAN        = 0xFA        -- # source: Unit.hpp currentIndexInPathPlan, totalSizeOfPathPlan (short each), then the steps, two to a byte (traceAndCommitPathPlan)
 local LONGEST     = 800         -- # source: ai/brain/ways.py LONGEST - a planned way has no more steps
-local HEIGHTS     = 0x01D32C38  -- # source: logik.lua HOEHE, a byte per tile; on a wall what it still withstands
+local HEIGHTS     = ADDR.HEIGHTS -- # source: aob_addresses.lua HEIGHTS (TileMapState.HeightLayer)
 local TILES       = 80400       -- # source: the game's map, 400 rows in a diamond (ai/brain/ways.py row)
 local PIECE       = 1005        -- # source: own choice SAI 31.12.2026, tiles - so much of the map is looked over in one tick: all of it in 80 ticks
 local PLAIN       = ~(0x4 | 0x40 | 0x2000 | 0x8000 | 0x40000)  -- # source: Logic1.hpp - every bit of a tile but those for its look (plain ground, tree variation, texture, pebbles) and an unnamed one
@@ -1284,39 +1438,38 @@ local tell_everything
 do
 local ALL       = "ucp/villagestudio/eye.all"
 local LAND      = "ucp/villagestudio/eye.land"
-local TILE_MAP  = 0x01A93208    -- # source: symbols.json DAT_TileMapState
-local TREES     = 0x00F2CC54    -- # source: symbols.json DAT_LandscapeState 0x00F2CC38 + 0x1C, trees[2000], place 0 is never used
-local TREE_COUNT = 0x00F2CC48   -- # source: LandscapeState.hpp maxTreeCount at +0x10, the last used place + 1
-local TREE_SIZE = 0x9C          -- # source: Tree.hpp
-local PIECES = {                -- where each piece of the map lies, and how many bytes it has
-  { ROWS - 8, 400 * 12 },       -- the table of rows. source: ROWS above, three numbers for each of the 400 rows
-  { TILE_MAP + 0x165160, 80400 * 4 },  -- what a tile is. source: TileMapState.hpp LogicLayer (Logic1.hpp)
-  { TILE_MAP + 0x1B3FE0, 80400 },      -- what grows there. source: TileMapState.hpp Logic2Layer (Logic2.hpp)
-  { TILE_MAP + 0x2029B0, 80400 * 2 },  -- the building on it. source: TileMapState.hpp BuildingLayer
-  { TILE_MAP + 0x29FA30, 80400 },      -- how high it is. source: TileMapState.hpp HeightLayer
-  { TILE_MAP + 0x2C6E50, 80400 },      -- whose wall. source: TileMapState.hpp WallOwnerLayer
-  { TILE_MAP + 0x3290A0, 80400 },      -- the damage of a wall. source: TileMapState.hpp DamageLayer
-  { TILE_MAP + 0x363ED0, 80400 * 2 },  -- which part of the map one can walk about in. source: TileMapState.hpp PathConnectionLayer
-  { TILE_MAP + 0x38B2F0, 80400 },      -- the steps off a tile. source: TileMapState.hpp PathLinkageLayer, LINKS above
-  { 0x00B4DF4C, 0x1226C },             -- the game's tables of the kinds of units. source: symbols.json DAT_UnitPropertiesDefinedData
-  { 0x00B47EB8, 0x690 },               -- how trees grow: logs, health, steps for each kind and stage. source: symbols.json DAT_OrganismDefinedData 0x00B47E14 + 0xA4
+local TREES     = ADDR.TREES        -- # source: aob_addresses.lua TREES (DAT_LandscapeState.trees)
+local TREE_COUNT = ADDR.TREE_COUNT  -- # source: aob_addresses.lua TREE_COUNT (DAT_LandscapeState.maxTreeCount)
+local TREE_SIZE = 0x9C              -- # source: Tree.hpp
+local PIECES = {                    -- where each piece of the map lies, and how many bytes it has
+  { ADDR.ROWS_TABLE, 400 * 12 },    -- the table of rows (tileRowInfo)
+  { ADDR.LOGIC, 80400 * 4 },        -- what a tile is (TileMapState.LogicLayer)
+  { ADDR.TILE_LOGIC2, 80400 },      -- what grows there (TileMapState.Logic2Layer)
+  { ADDR.TILE_BUILDINGS, 80400 * 2 }, -- the building on it (TileMapState.BuildingLayer)
+  { ADDR.HEIGHTS, 80400 },          -- how high it is (TileMapState.HeightLayer)
+  { ADDR.TILE_WALL_OWNER, 80400 },  -- whose wall (TileMapState.WallOwnerLayer)
+  { ADDR.TILE_DAMAGE, 80400 },      -- the damage of a wall (TileMapState.DamageLayer)
+  { ADDR.TILE_PATH_CONN, 80400 * 2 }, -- which part of the map one can walk about in (TileMapState.PathConnectionLayer)
+  { ADDR.LINKS, 80400 },            -- the steps off a tile (TileMapState.PathLinkageLayer)
+  { ADDR.UNIT_PROPERTIES, 0x1226C }, -- the game's tables of the kinds of units (DAT_UnitPropertiesDefinedData)
+  { ADDR.TREE_GROWTH_DATA, 0x690 }, -- how trees grow (DAT_OrganismDefinedData+0xA4)
 }
 local PICS      = "ucp/villagestudio/eye.pics"
 local WISH      = "ucp/villagestudio/eye.wish"
-local DRAWN = {                 -- the pieces of eye.pics. The layers: source: TileMapState.hpp, two bytes a tile but for one
-  { 0x00D7CE90, 240 * 4 },             -- the number of the first picture of each of the game's files. source: GMFirstPictureIndex[240]
-  { TILE_MAP + 0x3840, 256 * 4 },      -- how far up a height is drawn. source: heightBasedScreenYOffset
-  { TILE_MAP + 0x55489C, 0x40 },       -- which way the map is turned, whether it is shown raised or flat. source: mapOrientation and the next 15
-  { TILE_MAP + 0x52480, 80400 * 2 },   -- the picture of a tile. source: GfxLayer
-  { TILE_MAP + 0x798A0, 80400 * 2 },   -- the edge of a wall on it. source: AlphaGFXLayer
-  { TILE_MAP + 0xC80E0, 80400 * 2 },   -- its side, where it stands higher than the next one. source: PillarGFXLayer
-  { TILE_MAP + 0xEF500, 80400 * 2 },   -- the side of a wall, and how far a wave is. source: WallGFXLayer
-  { TILE_MAP + 0x13DD40, 80400 * 2 },  -- a number drawn by lot for each tile. source: RandomLayer
-  { TILE_MAP + 0x1DB590, 80400 * 2 },  -- the tree or rock on it. source: OrganismLayer
-  { TILE_MAP + 0x2EE270, 80400 },      -- how much of its side can be seen. source: ShowHiLayer
-  { TILE_MAP + 0x301C80, 80400 * 2 },  -- what else belongs on it. source: MiscDisplayLayer
-  { TREES - 0x1C + 0x4C2F8, 4000 * 32 },  -- the rocks. source: LandscapeState.hpp rocks[4000]
-  { 0x00AB7E30, 9 * 4 },               -- the colour of each place. source: DAT_BlendingDefinedData PlayerSlotUnitColor
+local DRAWN = {                     -- the pieces of eye.pics (each layer resolved directly via AOB)
+  { ADDR.GM_FIRST_PICTURE, 240 * 4 },       -- GMFirstPictureIndex[240]
+  { ADDR.TILE_HEIGHT_Y_OFFSET, 256 * 4 },   -- TileMapState.heightBasedScreenYOffset
+  { ADDR.TILE_MAP_ORIENTATION, 0x40 },      -- TileMapState.mapOrientation and the next 15 dwords
+  { ADDR.TILE_GFX, 80400 * 2 },             -- TileMapState.GfxLayer
+  { ADDR.TILE_ALPHA_GFX, 80400 * 2 },       -- TileMapState.AlphaGFXLayer
+  { ADDR.TILE_PILLAR_GFX, 80400 * 2 },      -- TileMapState.PillarGFXLayer
+  { ADDR.TILE_WALL_GFX, 80400 * 2 },        -- TileMapState.WallGFXLayer
+  { ADDR.TILE_RANDOM, 80400 * 2 },          -- TileMapState.RandomLayer
+  { ADDR.TILE_ORGANISM, 80400 * 2 },        -- TileMapState.OrganismLayer
+  { ADDR.TILE_SHOW_HI, 80400 },             -- TileMapState.ShowHiLayer
+  { ADDR.TILE_MISC_DISPLAY, 80400 * 2 },    -- TileMapState.MiscDisplayLayer
+  { ADDR.ROCKS, 4000 * 32 },                -- DAT_LandscapeState.rocks
+  { ADDR.PLAYER_COLORS, 9 * 4 },            -- DAT_BlendingDefinedData.PlayerSlotUnitColor
 }
 local HEAD = "<c4" .. ("I4"):rep(15)
 local MASK = 0xFFFFFFFF  -- a number of four bytes, whether the bridge hands it over with a sign or without
