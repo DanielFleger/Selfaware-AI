@@ -1,0 +1,747 @@
+"""Which pictures belong to whom: ai/catalog/looks.json, so that the page can draw a match of which only the lives were written down
+(lives.py) - who was where and did what, but not which picture the game showed.
+
+    py -3.11 ai/eye/looks.py <folder of the source of OpenSHC> <folder of the game> <saved game> ...
+
+makes the catalogue anew. It holds numbers of pictures, never a picture. Three sources, each for what it tells for sure:
+- the game's code: which row of pictures a unit goes through in which state (UpdateSwordsman and its like), and the tables for it in the exe
+- the saved games: what a building of a kind looks like tile by tile, which state hides a unit, and which of the code's rows is really seen
+- updateUnits 0x0053D3E0: how the picture of a walking unit is reckoned, the same for all: direction + first of the row + 8 * step
+
+`test` tells of how many units in the saved games the picture that stands there is among those the catalogue gives for them.
+"""
+
+import glob
+import json
+import os
+import re
+import struct
+import sys
+from array import array
+from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from ai.eye import saved  # noqa: E402 - the folder of the repo has to be on the path first
+from ai.eye import scene as scenes  # noqa: E402
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "catalog", "looks.json")
+PROPERTIES = 0x00B4DF4C  # source: DAT_UnitPropertiesDefinedData; +0x14 the functions, +0x154 the file of pictures, +0x294 how many pictures one is made of, +0x8B78 the rows
+ORGANISMS, BUILT = (
+    0x00B47E14,
+    0x005B7974,
+)  # source: DAT_OrganismDefinedData and DAT_BuildingDefinedData; +0xC74 how a tree sways, +0x7E1C how a flag waves
+# how a walking unit goes through its pictures: {loopAnimationType: (how many steps, pictures from one step to the next)}. source: updateUnits
+LOOPS = {
+    16: (16, 8),
+    21: (16, 8),
+    14: (7, 16),
+    18: (18, 8),
+    24: (24, 8),
+    8: (8, 16),
+    9: (8, 8),
+    12: (12, 8),
+    17: (16, 1),
+}
+TURN = "u.facingDirectionMapOrientationCorrected"
+PILE, INN, GROUND_TILES = 10, 22, 80400
+UNIT = ("unitType", "state", "gfxNumber", "facingDirectionMapOrientationCorrected", "animationSheetFrameOffset", "loopAnimationType", "logicalState", "isHidden")  # fmt: skip
+UNIT += (
+    "resourceToDeposit",
+    "spriteID",
+    "overlaySpriteID",
+    "graphicSize",
+    "overlayImageID",
+    "imageID2",
+    "calculatedOwnerPlayerIndex",
+    "owner",
+    "fixedRng",
+)
+UNIT += (
+    "overlayImageYOffset",
+    "imageID2YOffset_OR_trailImageID",
+    "gfxYOffset",
+    "renderBatchMode",
+    "spriteOriginX",
+    "spriteOriginY",
+)
+
+
+# ---- what the code says
+def plain(text):
+    """The code of one update function with short names: u. for the unit, T. for the rows of pictures."""
+    text = re.sub(r"//[^\n]*|/\*.*?\*/", "", text, flags=re.S)
+    text = re.sub(
+        r"(DAT_UnitsState\.|this->)units\[(DAT_CurrentUnitSlotID|_slot|unitID)\]\s*\.", "u.", text
+    )
+    text = re.sub(r"DAT_UnitPropertiesDefinedData\s*\.animationFrames\s*\.", "T.", text)
+    return re.sub(
+        r"\s+",
+        " ",
+        text.replace("OpenSHC::Map::Units::States::", "").replace("OpenSHC::Map::Units::", ""),
+    )
+
+
+def closed(text, at):
+    """Where the brace closes that was opened just before."""
+    depth = 1
+    while depth:
+        depth += {"{": 1, "}": -1}.get(text[at], 0)
+        at += 1
+    return at
+
+
+def cases(text):
+    """[(names of states, what is done in them)]: of a switch over the state or of a row of ifs."""
+    found, switch = [], re.search(r"switch \( ?(?:\(?\w*\)? ?)?u\.state\.\w+ ?\) ?\{", text)
+    if not switch:
+        at, one = 0, r"(?:\w*[sS]tate|u\.state\.\w+) == \w+"
+        for its in re.finditer(r"if \((%s(?: \|\| %s)*)\) \{" % (one, one), text):
+            if its.start() >= at:
+                at = closed(text, its.end())
+                found.append((re.findall(r"== (\w+)", its[1]), text[its.end() : at - 1]))
+        return found
+    at, end, names, start, depth = switch.end(), closed(text, switch.end()) - 1, [], None, 0
+    label = re.compile(r"(?:case ([\w:]+)|default) ?:(?!:)")
+    while at < end:
+        depth += {"{": 1, "}": -1}.get(text[at], 0)
+        its = label.match(text, at) if not depth else None
+        if its:
+            if start is not None and text[start:at].strip():
+                found.append((names, text[start:at]))
+                names = []
+            names, start = [*names, its[1] or "default"], its.end()
+        at = its.end() if its else at + 1
+    return [*found, (names, text[start:end])]
+
+
+def reckoned(term):
+    """[what each of the eight directions adds, the first picture, how far it is to the next one] of the term for a picture, else None."""
+    term = re.sub(
+        r"\(char\)T\.\w+ ?\[u\.animationCycleNumber\]",
+        "F",
+        term.replace(TURN, "D").replace("u.animationFrame", "F").replace("direction", "D"),
+    )
+    term = (
+        term.replace("spriteOffset", "0").replace("gfxBase", "0").replace("/", "//")
+    )  # of the other lord and of the jester's second suit
+    if re.search(r"[^DF\d\s()+*/%-]", term):
+        return None
+    value = lambda turn, frame: eval(term, {"__builtins__": {}}, {"D": turn, "F": frame})  # noqa: E731, S307 - only numbers and signs, as tested above
+    turns = [value(turn, 0) for turn in range(8)]
+    return [[one - min(turns) for one in turns], min(turns), value(0, 1) - value(0, 0)]
+
+
+def rows(text, tables):
+    """{walk: [[kind of loop, first picture]], still: [[pictures, ticks for each, first, directions, step]]} of what is done in one state."""
+    walk, still, names, first, every, fresh = [], [], [], None, 1, False
+    for its in re.finditer(
+        r"u\.(gfxNumber|animationFrame|animationSheetFrameOffset|loopAnimationType|animationSpeed) ?= ?([^=;][^;]*);",
+        text,
+    ):
+        what, term = its[1], its[2].strip()
+        if what == "animationSpeed":
+            every = int(term) + 1 if term.isdigit() else every
+        elif what == "animationSheetFrameOffset":
+            first = [int(one) for one in re.findall(r"\b\d+\b", term.split("?")[-1])]
+            walk += [[walk[-1][0], one] for one in first] if walk else []
+        elif what == "loopAnimationType" and term.isdigit() and int(term) in LOOPS:
+            walk += [[int(term), one] for one in first or [None]]
+        elif what == "animationFrame" and (row := re.search(r"T\.(\w+)", term)):
+            names = [row[1]] if fresh else [*names, row[1]]
+            fresh = False
+        elif what == "gfxNumber" and (its := reckoned(term)):
+            frames = (
+                [
+                    [
+                        one
+                        for one in tables[name][
+                            : next((n for n, one in enumerate(tables[name]) if one <= 0), None)
+                        ]
+                    ]
+                    for name in dict.fromkeys(names)
+                ]
+                if its[2]
+                else [[0]]
+            )
+            still += [
+                [row, every if its[2] else 1, its[1], its[0], its[2]] for row in frames if row
+            ]
+            fresh = True
+    return {"walk": walk, "still": still}
+
+
+def code(source, exe):
+    """{kind: {state: rows}}, the kinds that hide nothing of their own; and the names of the states."""
+    units = os.path.join(source, "Map", "Units")
+    states = {}
+    for path in glob.glob(os.path.join(units, "States", "*.hpp")):
+        with open(path, encoding="utf-8", errors="replace") as file:
+            states |= {
+                name: int(number, 0)
+                for name, number in re.findall(r"\b(US\w*)\s*=\s*(0x[0-9a-fA-F]+|\d+)", file.read())
+            }
+    with open(os.path.join(source, "Map", "AnimationFrameData.hpp"), encoding="utf-8") as file:
+        tables = {
+            name: struct.unpack(
+                "%sb" % many, exe.read(PROPERTIES + 0x8B78 + int(at, 16), int(many))
+            )
+            for name, many, at in re.findall(r"char (\w+)\[(\d+)\]; // (0x\w+)", file.read())
+        }
+    does = {}
+    for path in glob.glob(os.path.join(units, "Update*.cpp")):
+        with open(path, encoding="utf-8", errors="replace") as file:
+            text = file.read()
+        its = does.setdefault(
+            int(re.search(r"FUNCTION: STRONGHOLDCRUSADER (0x\w+)", text)[1], 16),
+            defaultdict(lambda: {"walk": [], "still": []}),
+        )
+        text = plain(text)
+        blocks = cases(text)
+        # UpdateLord handles all six deaths in a single branch outside its state tests.
+        death = re.search(r"isUnitInDeathState\([^)]*\) != FALSE\) \{", text)
+        if death:
+            names = [name for name in states if name.startswith(("US_DEATH_", "US_STONE_DEATH_"))]
+            blocks.append((names, text[death.end() : closed(text, death.end()) - 1]))
+        for names, part in blocks:
+            found = rows(part, tables)
+            for name in names:
+                if name.split("::")[-1] in states:
+                    for what, those in found.items():
+                        its[states[name.split("::")[-1]]][what] += those
+    functions = struct.unpack("<80I", exe.read(PROPERTIES + 0x14, 320))
+    return {kind: does[at] for kind, at in enumerate(functions) if at in does}, states
+
+
+def moves(source, exe):
+    """{kind of building: {which of its pictures: [a picture every so many ticks, the pictures]}}, 0 for animationFrame: the rows UpdateBakery and its like take for
+    animationFrame. Which of the rows is next hangs on what its worker does, which the lives tell only roughly: they are played in turn."""
+    text = open(
+        os.path.join(source, "Map", "Buildings", "BuildingDefinedData.hpp"), encoding="utf-8"
+    ).read()
+    where = {
+        name: (int(at, 16), int(many))
+        for name, many, at in re.findall(r"(\w+Frames\w*)\[(\d+)\]; // (0x\w+)", text)
+    }
+    (path,) = glob.glob(os.path.join(source, "**", "BuildingType.hpp"), recursive=True)
+    kinds = {
+        name.replace("_", ""): int(number, 0)
+        for name, number in re.findall(r"BT_(\w+) = (\w+)", open(path, encoding="utf-8").read())
+    }
+    found = {}
+    for path in glob.glob(os.path.join(source, "Map", "Buildings", "Update*.cpp")):
+        name = (
+            re.sub(r"^(Good|Bad)Building|s?Workshop$", "", os.path.basename(path)[6:-4])
+            .replace("Armorer", "Armourer")
+            .replace("HuntersPost", "HuntersHut")
+        )
+        kind = kinds.get(name.upper())
+        code = re.sub(r"\s+", " ", re.sub(r"//[^\n]*", "", open(path, encoding="utf-8").read()))
+        if kind is None or "animationFrame =" not in code:
+            continue
+        rows = []
+        for name, its, after in re.findall(
+            r"frame = (?:\(char\))? ?DAT_BuildingDefinedData ?\.(\w+Frames\w*) ?\[([^;]*);(.{0,420})",
+            code,
+            flags=re.I,
+        ):
+            add = re.search(r"\] \+ (\d+)$", its) or re.search(
+                r"animationFrame = frame \+ (\d+);", after
+            )
+            if (
+                "Shared" not in name
+                and "Secondary" not in name
+                and "GateHouse" not in name
+                and "DrawBridge" not in name
+                and name in where
+            ):
+                rows.append((*where[name], int(add[1]) if add else 0))
+        frames = []
+        for at, many, add in dict.fromkeys(rows):
+            row = struct.unpack("%db" % many, exe.read(BUILT + at, many))
+            frames += [
+                one + add for one in row[: next((n for n, one in enumerate(row) if one <= 0), many)]
+            ]
+        if frames:
+            found[kind] = {
+                0: [4, frames]
+            }  # source: animAdvanceThrottle, 4 in nearly all buildings of 35 saved games
+    wings, sacks = (
+        exe.read(BUILT + where["MillAnimationFrames%d" % n][0], 16) for n in (1, 2)
+    )  # source: UpdateMill; every second tick
+    found[kinds["MILL"]] = {
+        4: [2, [one for one in wings if one]],
+        1: [2, [one + 15 for one in sacks if one]],
+    }
+    return found
+
+
+# ---- what the saved games show
+def field(part, raw, at, name):
+    where, form, *_ = scenes.MEMORY[part][name]
+    return struct.unpack_from("<" + form, raw, at + where)[0]
+
+
+def opened(job):
+    """(units, buildings, walls and moats) of one saved game, as far as the catalogue needs them."""
+    path, folder = job
+    try:
+        whole, land, drawn = saved.views(saved.Memory(path, folder))
+    except (OSError, ValueError, IndexError, struct.error):  # of another game or broken
+        return [], [], []
+    head, its = scenes.HEAD.unpack_from(whole), layers(land, LAND) | layers(drawn, PICS)
+    files = sorted((number, place) for place, number in enumerate(its["first"]) if number > 0)
+
+    def picture(number):
+        """file * 10000 + place in it: the same in every game, which the number is not"""
+        begins, name = max((one for one in files if one[0] <= number), default=(0, 0))
+        return name * 10000 + number - begins if number else 0
+
+    sites = range(64 + head[5] * head[6], 64 + head[5] * head[6] + head[7] * head[8], head[8])
+
+    def roof(at):
+        """(the kind of building he stands on, how high above its tile)"""
+        site = its["site"][field("unit", whole, at, "tile")]
+        return (
+            (
+                field("building", whole, sites[site - 1], "buildingType"),
+                field("unit", whole, at, "buildingHeight"),
+            )
+            if site
+            else None
+        )
+
+    people = [
+        {"roof": roof(at)} | {name: field("unit", whole, at, name) for name in UNIT}
+        for at in range(64, 64 + head[5] * head[6], head[6])
+        if field("unit", whole, at, "logicalState")
+    ]
+    return people, houses(whole, its, head, picture), walls(its, picture)
+
+
+def layers(raw, forms):
+    """The layers of eye.land or eye.pics by name."""
+    many = scenes.HEAD.unpack_from(raw)[3]
+    sizes, at, found = struct.unpack_from("<%di" % many, raw, 64), 64 + 4 * many, {}
+    for size, (name, form) in zip(sizes, forms, strict=False):
+        found[name] = array(form, raw[at : at + size])
+        at += size
+    return found
+
+
+LAND = (
+    ("rows", "i"),
+    ("logic", "I"),
+    ("growth", "B"),
+    ("site", "H"),
+    ("height", "B"),
+    ("whose", "B"),
+    ("damage", "B"),
+)
+PICS = (
+    ("first", "i"),
+    ("lifts", "i"),
+    ("looked", "i"),
+    ("gfx", "H"),
+    ("edge", "H"),
+    ("side", "H"),
+    ("wallSide", "H"),
+    ("random", "H"),
+    ("organism", "h"),
+    ("sideRows", "B"),
+    ("misc", "H"),
+)
+NUMBERS = ("gfx", "side", "wallSide")  # these layers hold numbers of pictures
+TILE = (
+    "gfx",
+    "side",
+    "edge",
+    "wallSide",
+    "sideRows",
+    "misc",
+    "logic",
+    "growth",
+)  # what is kept of a tile, and after it how high it is
+# the fields of a building that pictures.js draws by (its AT.building), in bytes from the beginning of the record; the colour and the place are not among them
+DRAWN = (
+    (0x0, 8),
+    (0xC, 4),
+    (0x1C, 12),
+    (0x34, 20),
+    (0x60, 44),
+    (0x9E, 36),
+    (0x102, 2),
+    (0x118, 4),
+    (0x292, 6),
+)
+WALL, CRENEL, STAIRS, MOAT = 0x100, 0x200, 0x800, 0x40000000  # source: Logic1.hpp
+AROUND = ((0, -1), (1, 0), (0, 1), (-1, 0))
+
+
+def spot(its, x, y):
+    """The number of a tile in the layers, or None beside the map."""
+    if not 0 <= y < scenes.SIZE or not 0 <= x - its["rows"][3 * y] < (
+        2 * y + 2 if y < 200 else 2 * (400 - y)
+    ):
+        return None
+    return its["rows"][3 * y + 2] + x
+
+
+def houses(whole, its, head, picture):
+    """One entry for each building: what it is and does, the drawn bytes of its record and its tiles."""
+    at, found = 64 + head[5] * head[6], []
+    reach = range(-1, 17)  # no building is wider than 16 tiles
+    for nr in range(1, head[7] + 1):
+        here = at + (nr - 1) * head[8]
+        kind, x, y, turn, ware, stock, staff, sleeps, fire, health, most, state, active = (
+            field("building", whole, here, name)
+            for name in ("buildingType", "x", "y", "buildingVariation", "currentStoredResourceType", "currentNumberOfResource", "currentEmployeeCount", "sleeping", "fireDuration", "currentHealth", "maxHealth", "logicalState", "buildingIsVisuallyActive")
+        )  # fmt: skip
+        near = (
+            {(a, b): n for b in reach for a in reach if (n := spot(its, x + a, y + b)) is not None}
+            if state
+            else {}
+        )
+        mine = {place: n for place, n in near.items() if its["site"][n] == nr}
+        if not mine:
+            continue
+        beside = Counter(
+            its["height"][n]
+            for (a, b), n in near.items()
+            if not its["site"][n] and any((a + p, b + q) in mine for p, q in AROUND)
+        )
+        ground = beside.most_common(1)[0][0] if beside else 0
+        found.append({
+            "kind": kind, "turn": turn, "ware": ware, "stock": stock, "busy": bool(active if kind == INN else staff), "sleeps": bool(sleeps or fire), "hurt": health < most,
+            "record": b"".join(whole[here + a : here + a + many] for a, many in DRAWN).hex(),
+            "tiles": [[a, b, *(picture(its[name][n]) if name in NUMBERS else its[name][n] for name in TILE), its["height"][n] - ground] for (a, b), n in mine.items()],
+        })  # fmt: skip
+    camera = Counter(
+        corner for one in found if (corner := footprint_camera(one["tiles"])) is not None
+    )
+    facing = camera.most_common(1)[0][0] if camera else None
+    for one in found:
+        one["camera"] = facing
+    return found
+
+
+def footprint_camera(tiles):
+    """The camera that numbered a complete square footprint in the save."""
+    size = int(len(tiles) ** 0.5)
+    if size < 2 or size * size != len(tiles):
+        return None
+    xs, ys, graphics = ({tile[n] for tile in tiles} for n in (0, 1, 2))
+    if len(xs) != size or len(ys) != size or len(graphics) != len(tiles):
+        return None
+    if max(graphics) - min(graphics) != len(tiles) - 1:
+        return None
+    # getBuildingSizeIndexMappingData uses a different diagonal order per camera.
+    x, y, *_ = max(tiles, key=lambda tile: tile[2])
+    return {
+        (min(xs), min(ys)): 0,
+        (max(xs), min(ys)): 2,
+        (max(xs), max(ys)): 4,
+        (min(xs), max(ys)): 6,
+    }.get((x, y))
+
+
+def walls(its, picture):
+    """[(what it is, which neighbours are the same, its tile)] of the whole walls and the moats. Neighbours: 1, 2, 4, 8 for the four sides."""
+    found = []
+    for y in range(scenes.SIZE):
+        for x in range(scenes.SIZE):
+            n = spot(its, x, y)
+            logic = its["logic"][n] if n is not None else 0
+            if not logic & (WALL | MOAT) or logic & STAIRS or its["site"][n] or its["damage"][n]:
+                continue
+            what = "moat" if logic & MOAT else "crenel" if logic & CRENEL else "wall"
+            sides = (spot(its, x + a, y + b) for a, b in AROUND)
+            mask = sum(
+                1 << k
+                for k, m in enumerate(sides)
+                if m is not None and its["logic"][m] & (MOAT if what == "moat" else WALL)
+            )
+            found.append(
+                (
+                    what,
+                    mask,
+                    (
+                        *(
+                            picture(its[name][n]) if name in NUMBERS else its[name][n]
+                            for name in TILE
+                        ),
+                        its["height"][n],
+                    ),
+                )
+            )
+    return found
+
+
+def people(seen, told, states):
+    """What each kind of unit looks like, from the code where it says it and from the saved games where it does not."""
+    once = {number for name, number in states.items() if re.search(r"DEATH|CORPSE", name)}
+    of = defaultdict(list)
+    for one in seen:
+        of[one["unitType"]].append(one)
+    found = {}
+    for kind in sorted(of.keys() | told.keys()):
+        mine, most = of[kind], lambda those: Counter(those).most_common(1)[0][0]
+        its = found[kind] = {"states": {}, "hidden": []}
+        if mine:
+            its |= {
+                name: most(one[field_] for one in mine)
+                for name, field_ in (
+                    ("gm", "spriteID"),
+                    ("over", "overlaySpriteID"),
+                    ("size", "graphicSize"),
+                )
+            }
+            its["origin"] = most((one["spriteOriginX"], one["spriteOriginY"]) for one in mine)
+            fits = {
+                "owner": lambda one: one["owner"],
+                "some8": lambda one: one["fixedRng"] & 7,
+                "some9": lambda one: one["fixedRng"] % 9,
+                "none": lambda one: 0,
+            }
+            its["colour"] = max(
+                fits,
+                key=lambda name: sum(
+                    fits[name](one) == one["calculatedOwnerPlayerIndex"] for one in mine
+                ),
+            )
+        by = defaultdict(list)
+        for one in mine:
+            by[one["state"]].append(one)
+        for state in sorted(by.keys() | told.get(kind, {}).keys()):
+            those, rule = by[state], told.get(kind, {}).get(state, {"walk": [], "still": []})
+            if those and all(one["isHidden"] for one in those):
+                its["hidden"].append(state)
+                continue
+            look = {}
+            walks = [one for one in those if one["loopAnimationType"] in LOOPS]
+            loops = Counter(
+                (one["loopAnimationType"], one["animationSheetFrameOffset"]) for one in walks
+            )
+            walk = (
+                list(loops.most_common(1)[0][0])
+                if loops
+                else next((one for one in rule["walk"] if one[1] is not None), None)
+            )
+            if walk:
+                look["walk"] = walk
+                wares = defaultdict(Counter)
+                for one in walks:
+                    wares[one["resourceToDeposit"]][
+                        one["loopAnimationType"], one["animationSheetFrameOffset"]
+                    ] += 1
+                wares = {ware: list(those.most_common(1)[0][0]) for ware, those in wares.items()}
+                look |= {"wares": wares} if any(its != walk for its in wares.values()) else {}
+            stands = [one for one in those if not one["loopAnimationType"]]
+            faces = {one["facingDirectionMapOrientationCorrected"] & 7 for one in stands}
+            if len(faces) == 1 and len(stands) > 20:  # all of them look the same way
+                look["faces"] = faces.pop()
+            still = [
+                *rule["still"],
+                *(one for other in told.get(kind, {}).values() for one in other["still"]),
+            ]
+
+            def shows(row, one):
+                return one["gfxNumber"] in {
+                    row[2]
+                    + row[3][one["facingDirectionMapOrientationCorrected"] & 7]
+                    + frame * row[4]
+                    for frame in row[0]
+                }
+
+            used = []
+            for one in stands:
+                row = next((row for row in still if shows(row, one)), None)
+                if row is None:  # the code above does not tell it: this very picture
+                    row = [[0], 1, one["gfxNumber"], [0] * 8, 0]
+                used.append(json.dumps(row))
+            count = Counter(used)
+            known = [
+                json.loads(row) for row, many in count.most_common(6) if many * 20 >= len(used)
+            ]
+            known += [row for row in rule["still"] if row not in known] if len(used) < 20 else []
+            if known:
+                look["still"] = known[:8]
+            if state in once:
+                look["once"] = 1
+                # The update function knows the whole fall. A saved game may only show its last pose.
+                if rule["still"]:
+                    fall = max(rule["still"], key=lambda row: len(set(row[0])))
+                    look["still"] = [fall]
+                    ends = {row[2] for row in rule["still"] if not row[4]}
+                    if fall[4] and len(ends) == 1:
+                        look["end"] = ends.pop()
+            for name, other, high in (
+                ("over", "overlayImageID", "overlayImageYOffset"),
+                ("third", "imageID2", "imageID2YOffset_OR_trailImageID"),
+            ):
+                its2 = Counter(
+                    (one[other] - one["gfxNumber"], one[high])
+                    for one in those
+                    if one["graphicSize"] >= (2 if name == "over" else 3)
+                    and one["graphicSize"] != (4 if name == "over" else 0)
+                    and one[other] > 0
+                )
+                look |= {name: list(its2.most_common(1)[0][0])} if its2 else {}
+            if look:
+                its["states"][state] = look
+        for what in ("walk", "still"):  # for a state nobody has told of
+            all_of_them = Counter(
+                json.dumps(look[what])
+                for look in its["states"].values()
+                if what in look and not look.get("once")
+            )
+            its |= {what: json.loads(all_of_them.most_common(1)[0][0])} if all_of_them else {}
+    return found
+
+
+def trees(job):
+    """Counter((kind, file, origin)) of the trees of one saved game."""
+    path, folder = job
+    try:
+        whole, *_ = saved.views(saved.Memory(path, folder))
+    except (OSError, ValueError, IndexError, struct.error):
+        return Counter()
+    head = scenes.HEAD.unpack_from(whole)
+    begin = 64 + head[5] * head[6] + head[7] * head[8]
+    fields = ("treeType", "treeGmID", "gmOriginX", "gmOriginY")
+    return Counter(
+        tuple(field("tree", whole, at, name) for name in fields)
+        for at in range(begin, begin + head[11] * head[12], head[12])
+        if field("tree", whole, at, "state")
+    )
+
+
+def edges(seen):
+    """{wall, crenel, moat: {the same neighbours: the commonest tile}}: only the commonest height of each, which is the whole wall."""
+    high = {
+        what: Counter(tile[-1] for one, _, tile in seen if one == what).most_common(1)[0][0]
+        for what in ("wall", "crenel", "moat")
+    }
+    of = defaultdict(Counter)
+    for what, mask, tile in seen:
+        if tile[-1] == high[what]:
+            of[what, mask][tile] += 1
+    return {
+        what: {mask: of[one, mask].most_common(1)[0][0] for one, mask in sorted(of) if one == what}
+        for what in high
+    }
+
+
+def samples(seen):
+    """{kind: [[turn, ware, stock, at work, record, tiles]]}: one of each sort, whole rather than hurt, and the commonest turn first."""
+    of = defaultdict(list)
+    for one in seen:
+        of[one["kind"]].append(one)
+    found = {}
+    for kind, those in sorted(of.items()):
+        size = Counter(len(one["tiles"]) for one in those).most_common(1)[0][0]
+        turns = Counter(one["turn"] for one in those)
+        keep = {}
+        for one in sorted(
+            those,
+            key=lambda one: (
+                one["camera"] != 0,
+                one["hurt"],
+                one["sleeps"],
+                abs(len(one["tiles"]) - size),
+            ),
+        ):
+            key = (
+                (one["turn"], one["ware"], one["stock"])
+                if kind == PILE
+                else (one["turn"], one["busy"])
+            )
+            keep.setdefault(key, one)
+        keep = sorted(keep.values(), key=lambda one: (-turns[one["turn"]], not one["busy"]))
+        found[kind] = [
+            [one["turn"], one["ware"], one["stock"], int(one["busy"]), one["record"], one["tiles"]]
+            for one in keep
+        ]
+    return found
+
+
+def made(source, folder, paths):
+    exe = saved.Exe(os.path.join(folder, saved.EXE))
+    told, states = code(source, exe)
+    with ProcessPoolExecutor(6) as pool:
+        parts = list(pool.map(opened, [(path, folder) for path in paths]))
+    seen = [one for units, *_ in parts for one in units]
+    looks = {
+        "people": people(seen, told, states),
+        "houses": samples([one for _, built, _ in parts for one in built]),
+    }
+    looks["moves"] = moves(source, exe)
+    roofs = defaultdict(Counter)
+    for one in seen:
+        if one["roof"] and one["roof"][1] and not one["isHidden"]:
+            roofs[one["roof"][0]][one["roof"][1]] += 1
+    looks["roofs"] = {
+        kind: count.most_common(1)[0][0]
+        for kind, count in sorted(roofs.items())
+        if sum(count.values()) > 20
+    }
+    with ProcessPoolExecutor(6) as pool:
+        grown = sum(pool.map(trees, [(path, folder) for path in paths]), Counter())
+    looks["trees"] = {
+        kind: its for (kind, *its), _ in sorted(grown.items(), key=lambda one: one[1])
+    }  # the commonest of each kind is put in last
+    looks["walls"] = edges([one for *_, those in parts for one in those])
+    for name, at, many in (
+        ("sways", ORGANISMS + 0xC74, 168),
+        ("waves", BUILT + 0x7E1C, 52),
+    ):  # both end with a zero
+        row = struct.unpack("%db" % many, exe.read(at, many))
+        looks[name] = row[: row.index(0) if 0 in row else many]
+    return looks, seen
+
+
+def pictures(looks, kind, state, turn, ware=0):
+    """All pictures the catalogue gives for somebody."""
+    its = looks["people"].get(kind, {})
+    look = its.get("states", {}).get(state) or its
+    found = set()
+    for walk in (look.get("walk"), look.get("wares", {}).get(ware)):
+        if walk:
+            many, step = LOOPS[walk[0]]
+            found |= {
+                walk[1] + (turn * 16 if walk[0] == 17 else turn) + n * step for n in range(many)
+            }
+    for row, _, first, turns, step in look.get("still", ()):
+        found |= {first + turns[turn] + frame * step for frame in row}
+    return found
+
+
+def test(looks, seen):
+    """(how many units have a picture the catalogue knows, how many there are, the commonest of the others)"""
+    seen = [one for one in seen if not one["isHidden"]]
+    bad = Counter(
+        (one["unitType"], one["state"])
+        for one in seen
+        if one["gfxNumber"]
+        not in pictures(
+            looks,
+            one["unitType"],
+            one["state"],
+            one["facingDirectionMapOrientationCorrected"] & 7,
+            one["resourceToDeposit"],
+        )
+    )
+    return len(seen) - sum(bad.values()), len(seen), bad.most_common(12)
+
+
+def main(argv):
+    looks, seen = made(argv[0], argv[1], argv[2:])
+    with open(OUT, "w", encoding="utf-8", newline="\n") as file:
+        json.dump(looks, file, separators=(",", ":"))
+        file.write("\n")
+    print("%d of %d units, others: %s" % test(looks, seen))
+    print({kind: len(those) for kind, those in looks["houses"].items()}, os.path.getsize(OUT))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

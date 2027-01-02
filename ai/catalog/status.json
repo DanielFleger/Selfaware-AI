@@ -1,0 +1,211 @@
+{
+ "_about": "The fixed words for what a unit, a building or a tree is doing. Every part of SamurAI uses these words and no others, each with the one meaning that stands here. body: what the body does, told by the game. work: what a worker does, told by the game. task: what a fighter is there for, told by the game where its state says so, else by the plan he belongs to. building: how a building fares. tree: how a tree fares. reasons: for each reason of an order (ai/brain/army.py REASONS) its word, why he does it and what comes after it. bands: what the soldiers of a computer lord are for, by aiUnitBehaviourType of their record, and the function of the game that sends them. groups: which kinds of units are what. Of 'task' the words are a proposal of 31.12.2026 that is still being talked over; all the others follow from the game.",
+ "body": {
+  "stands": { "de": "steht", "means": "He is on his feet and goes nowhere." },
+  "walks": { "de": "läuft", "means": "He is on his way from one tile to another." },
+  "loads": { "de": "lädt oder zielt", "means": "He makes a shot ready." },
+  "shoots": { "de": "schießt", "means": "He lets go an arrow, a stone, fire or oil." },
+  "fights": { "de": "kämpft", "means": "He fights hand to hand." },
+  "breaks": { "de": "schlägt auf Gebäude", "means": "He strikes at a building or a wall." },
+  "climbs": { "de": "klettert", "means": "He goes up or down a wall, a ladder or into a tunnel." },
+  "digs": { "de": "gräbt", "means": "He digs a moat or a tunnel." },
+  "fills": { "de": "schüttet zu", "means": "He fills in a moat." },
+  "works": { "de": "arbeitet", "means": "He makes something or serves an engine." },
+  "decides": { "de": "entscheidet", "means": "The game picks what he does next; it lasts a moment." },
+  "dies": { "de": "stirbt", "means": "He is lost: he falls, burns or fades away." }
+ },
+ "work": {
+  "jobless": { "de": "Ohne Arbeit", "means": "Free for a workplace or to become a soldier." },
+  "to_work": { "de": "Weg zur Arbeit", "means": "On the way to his workplace, tree, field or patient." },
+  "works": { "de": "Arbeitet", "means": "He does what his trade is there for." },
+  "hauls": { "de": "Holt oder bringt Ware", "means": "On the way with goods, or on the way to fetch some." },
+  "stuck": { "de": "Stockt", "means": "He cannot go on: goods, room in the store or a free mill are missing. Here income is lost." },
+  "rests": { "de": "Pause", "means": "He takes the break the game gives him, or waits for something to grow." }
+ },
+ "task": {
+  "free": { "de": "Frei", "means": "He has no plan.", "means_de": "Hat keinen Plan.", "ends": "when he gets one" },
+  "marches": { "de": "Anmarsch", "means": "On the way to the place where the next step begins.", "means_de": "Ist auf dem Weg zu dem Ort, an dem der nächste Schritt beginnt.", "ends": "when he is there" },
+  "gathers": { "de": "Sammeln", "means": "He stands at the gathering place because people are still missing.", "means_de": "Steht am Sammelpunkt, weil noch Leute fehlen.", "ends": "when all are there whom the plan needs" },
+  "waits": { "de": "Warten", "means": "All are there, only the moment is missing.", "means_de": "Alle sind da, es fehlt nur der Zeitpunkt.", "ends": "when the sign is given" },
+  "guards": { "de": "Wache", "means": "He has a fixed place and watches over it: keep, lord, farm or wall.", "means_de": "Hat einen festen Platz und passt dort auf: Bergfried, Lord, Hof oder Mauer.", "ends": "when an enemy comes or a plan needs him" },
+  "defends": { "de": "Verteidigen", "means": "He goes at an enemy who is at her place or at an ally's.", "means_de": "Geht auf einen Gegner los, der bei uns oder beim Verbündeten ist.", "ends": "when the enemy is dead or gone" },
+  "attacks": { "de": "Angreifen", "means": "He goes at enemy fighters or the lord, outside her own castle.", "means_de": "Geht auf gegnerische Kämpfer oder den Lord los, außerhalb der eigenen Burg.", "ends": "when the target is dead" },
+  "raids": { "de": "Überfallen", "means": "He destroys buildings or kills workers and leaves again.", "means_de": "Zerstört Gebäude oder tötet Arbeiter und geht dann wieder.", "ends": "when the target is destroyed" },
+  "covers": { "de": "Decken", "means": "He protects another group of hers while it does its task.", "means_de": "Schützt eine andere eigene Gruppe, während die ihre Aufgabe macht.", "ends": "when the other group is done" },
+  "retreats": { "de": "Rückzug", "means": "Out of danger to a safe place.", "means_de": "Geht aus der Gefahr an einen sicheren Ort.", "ends": "when nobody can hit him there" },
+  "digs": { "de": "Graben", "means": "He digs a moat.", "means_de": "Hebt einen Burggraben aus.", "ends": "when the marked tiles are dug" },
+  "fills": { "de": "Zuschütten", "means": "He fills in a moat.", "means_de": "Schüttet einen Burggraben zu.", "ends": "when the lane is filled" },
+  "holds_ladder": { "de": "Leiter stellen", "means": "He holds a ladder at a wall.", "means_de": "Hält eine Leiter an der Mauer.", "ends": "when the ladder falls or nobody climbs any more" },
+  "tunnels": { "de": "Tunnel graben", "means": "He brings a wall down from below.", "means_de": "Bringt eine Mauer von unten zum Einsturz.", "ends": "when the tunnel falls in" },
+  "mans_engine": { "de": "Gerät bauen oder bedienen", "means": "He builds a siege engine or belongs to its crew.", "means_de": "Baut ein Belagerungsgerät oder gehört zu seiner Mannschaft.", "ends": "when he leaves the engine" },
+  "pours_oil": { "de": "Öl gießen", "means": "He fetches pitch, fills the pot and pours it.", "means_de": "Holt Pech, füllt den Topf und gießt.", "ends": "when he gets another order" }
+ },
+ "building": {
+  "burns": { "de": "Brennt", "means": "It is on fire." },
+  "asleep": { "de": "Stillgelegt", "means": "Its owner has sent the workers home." },
+  "cut_off": { "de": "Abgeschnitten", "means": "It needs workers, and none can walk from the camp fire to its entrance." },
+  "unstaffed": { "de": "Ohne Arbeiter", "means": "It needs workers and has none." },
+  "runs": { "de": "In Betrieb", "means": "At least one of its workers is there or on his way." },
+  "stands": { "de": "Steht", "means": "It needs no workers." }
+ },
+ "tree": {
+  "grows": { "de": "Wächst", "means": "It stands and is not full-grown: cut now it gives fewer logs." },
+  "grown": { "de": "Ausgewachsen", "means": "It stands and gives the most logs." },
+  "withers": { "de": "Verdorrt", "means": "It is past its best: nobody goes to cut it any more." },
+  "chopped": { "de": "Wird gefällt", "means": "Somebody has struck at it." },
+  "falls": { "de": "Fällt", "means": "It is coming down." },
+  "lies": { "de": "Liegt am Boden", "means": "It is being carried off, log by log." },
+  "burns": { "de": "Brennt", "means": "It is on fire." },
+  "ripe": { "de": "Äpfel reif", "means": "An apple tree with apples to pick." },
+  "scenery": { "de": "Nur Zierde", "means": "A shrub, or a tree nobody cuts." }
+ },
+ "harm": {
+  "arrow": {
+   "de": "Pfeil",
+   "means": "An arrow hit him.",
+   "by": "processEntityDamageToUnit",
+   "at": "0x00531920"
+  },
+  "stone": {
+   "de": "Schleuderstein",
+   "means": "A stone out of a sling hit him.",
+   "by": "processEntityDamageToUnit",
+   "at": "0x00531920"
+  },
+  "bolt": {
+   "de": "Armbrustbolzen",
+   "means": "A bolt out of a crossbow hit him.",
+   "by": "processEntityDamageToUnit",
+   "at": "0x00531920"
+  },
+  "engine": {
+   "de": "Geschoss einer Kriegsmaschine",
+   "means": "A siege engine or an engine on a tower hit him.",
+   "by": "processEntityDamageToUnit",
+   "at": "0x00531920"
+  },
+  "blow": {
+   "de": "Schlag im Nahkampf",
+   "means": "Somebody beside him struck him.",
+   "by": "processUnitAttackOtherUnit",
+   "at": "0x00531220"
+  },
+  "fire": {
+   "de": "Feuer",
+   "means": "He stands in a fire or burns.",
+   "by": "processFireDamageToUnit",
+   "at": "0x00532460"
+  },
+  "pit": {
+   "de": "Fallgrube",
+   "means": "He stepped into a killing pit.",
+   "by": "processDamageFromKillingPit",
+   "at": "0x00419800"
+  },
+  "collapse": {
+   "de": "Einsturz",
+   "means": "The building he stood on came down.",
+   "by": "processDamageToUnitsOnBuilding",
+   "at": "0x004106D0"
+  },
+  "hewn": {
+   "de": "Mit der Waffe eingerissen",
+   "means": "Somebody strikes at the building.",
+   "by": "processDamageToBuildingWithoutUnit",
+   "at": "0x00409300"
+  },
+  "thrown": {
+   "de": "Geschoss einer Kriegsmaschine",
+   "means": "An engine shoots at the building.",
+   "by": "processEntityHitBuildingOrUnit",
+   "at": "0x00407190"
+  },
+  "flames": {
+   "de": "Feuer",
+   "means": "The building burns; every 20 ticks that takes some of it.",
+   "by": "updateBuildings",
+   "at": "0x00422E20"
+  },
+  "repair": {
+   "de": "Repariert",
+   "means": "Its owner had it repaired.",
+   "by": "ActionRepairTower",
+   "at": "0x00466260"
+  },
+  "several": {
+   "de": "Mehrere Treffer",
+   "means": "Several attack him at once, and the amount fits none of them alone.",
+   "by": "processUnitAttackOtherUnit / processEntityDamageToUnit",
+   "at": "0x00531220 / 0x00531920"
+  },
+  "unknown": {
+   "de": "ungeklärt",
+   "means": "Neither the game nor the tables tell what it was.",
+   "by": null,
+   "at": null
+  }
+ },
+ "reasons": {
+  "guard_home": { "word": "guards", "why": "Kein anderer Auftrag; beim Bergfried hilft er gegen jeden Angriff.", "then": "Bleibt, bis ein Gegner kommt oder ein Plan ihn braucht." },
+  "guards_lord": { "word": "guards", "why": "Er schützt den Lord vor Meuchelmördern, die niemand kommen sieht.", "then": "Bleibt beim Lord." },
+  "lord_fights": { "word": "defends", "why": "Ein Gegner steht am Bergfried, und der Lord gewinnt sicher.", "then": "Geht danach zum Bergfried zurück." },
+  "lord_returns": { "word": "retreats", "why": "Draußen gibt es nichts mehr zu gewinnen, oder es wird gefährlich.", "then": "Bleibt am Bergfried." },
+  "gather_for_strike": { "word": "gathers", "why": "Für den nächsten Angriff sind noch nicht genug da.", "then": "Zieht los, sobald genug da sind." },
+  "watches_farms": { "word": "guards", "why": "Bis zum nächsten Auftrag passt er auf Höfe und Arbeitsplätze auf.", "then": "Zieht los, sobald ein Plan ihn braucht." },
+  "covers_strike": { "word": "covers", "why": "Er beschießt die, die sonst unsere Angreifer treffen.", "then": "Geht zurück, wenn der Angriff vorbei ist." },
+  "harries": { "word": "raids", "why": "Ohne Arbeiter bekommt der Gegner keine Waren.", "then": "Reitet weg, sobald jemand ihn treffen kann." },
+  "rings_home": { "word": "guards", "why": "Im Ring um den Bergfried trifft er jeden, der näher kommt.", "then": "Bleibt, bis ein Plan ihn braucht." },
+  "sets_out": { "word": "marches", "why": "Von hier aus lässt ihn das Spiel nicht direkt loslaufen.", "then": "Bekommt gleich sein eigentliches Ziel." },
+  "raid_gathers": { "word": "gathers", "why": "Vor der Burg warten alle aufeinander, damit sie gemeinsam zuschlagen.", "then": "Zündet dann ein Gebäude an." },
+  "raid_covers": { "word": "marches", "why": "Dieser Weg liegt am wenigsten im Schussfeld des Gegners.", "then": "Zündet dort das Gebäude an." },
+  "raid_pays": { "word": "raids", "why": "Der Brand kostet den Gegner mehr als uns die Leute, die dabei fallen.", "then": "Sucht das nächste Gebäude." },
+  "digs_moat": { "word": "digs", "why": "Der Graben hält Angreifer von der Burg fern.", "then": "Gräbt das nächste Feld." },
+  "clears_moat": { "word": "free", "why": "Er stand auf einem Feld, das ausgehoben werden soll.", "then": "Geht zurück an seine Aufgabe." },
+  "threat_at_home": { "word": "defends", "why": "Ein Gegner steht an unserem Bergfried.", "then": "Nimmt den nächsten Gegner oder geht zurück." },
+  "raid_at_home": { "word": "defends", "why": "Gegner sind bei unseren Gebäuden.", "then": "Nimmt den nächsten Gegner oder geht zurück." },
+  "unseen_at_home": { "word": "defends", "why": "Jemand, den man nicht sieht, reißt unsere Gebäude ab.", "then": "Sucht weiter oder geht zurück." },
+  "ally_threatened": { "word": "marches", "why": "Der Verbündete hat mehr Gegner an der Burg als eigene Kämpfer.", "then": "Greift dort die Gegner an." },
+  "threat_at_ally": { "word": "defends", "why": "Der Verbündete wird angegriffen.", "then": "Nimmt den nächsten Gegner oder geht nach Hause." },
+  "campaign_assault": { "word": "attacks", "why": "Gemeinsamer Vorstoß gegen gegnerische Verteidigung und Lord.", "then": "Bricht durch oder rückt zum nächsten Ziel vor." },
+  "campaign_harass": { "word": "raids", "why": "Schnelle Störangriffe gegen Wirtschaft und Belagerungsgeräte des Gegners.", "then": "Zieht sich zurück oder wechselt das Ziel, sobald Gegenwehr kommt." },
+  "strike_gathers": { "word": "gathers", "why": "Von diesem Ort aus geht es gemeinsam hinein.", "then": "Wartet auf das Zeichen, dann geht es hinein." },
+  "strike_guards": { "word": "attacks", "why": "Dieser Gegner ist der Gruppe zu nahe gekommen.", "then": "Geht zurück zur Gruppe." },
+  "strike_hunts": { "word": "attacks", "why": "Diese Gegner stehen allein; alle zusammen gewinnen sicher.", "then": "Nimmt die nächsten oder geht zum Sammelplatz." },
+  "strike_waits": { "word": "waits", "why": "Außer Sicht warten alle auf den Zeitpunkt.", "then": "Geht mit allen zusammen hinein." },
+  "strike_covers": { "word": "marches", "why": "Dieser Weg liegt am wenigsten im Schussfeld des Gegners.", "then": "Reißt dort das Gebäude ab." },
+  "strike_house": { "word": "raids", "why": "Ohne dieses Gebäude verliert der Gegner Waren oder Truppen.", "then": "Nimmt das nächste Gebäude oder den Lord." },
+  "strike_lord": { "word": "attacks", "why": "Fällt der Lord, ist der Gegner besiegt.", "then": "Danach ist dieser Gegner aus dem Spiel." },
+  "strike_leaves": { "word": "retreats", "why": "Für einen allein lohnt sich hier nichts mehr.", "then": "Wartet außer Sicht auf die anderen." },
+  "strike_holds": { "word": "waits", "why": "Kein weiterer Angriff lohnt sich gerade.", "then": "Schlägt zu, wenn der Gegner Neues baut." },
+  "strike_sappers": { "word": "gathers", "why": "Am Graben wartet er auf die Angreifer.", "then": "Schüttet dann den Graben zu." },
+  "strike_fills": { "word": "fills", "why": "Die Angreifer dahinter kommen sonst nicht hinüber.", "then": "Macht weiter, bis der Weg frei ist." }
+ },
+ "bands": {
+  "1": { "why": "Burgbesatzung des Computergegners: steht dort, wo der Bauplan der Burg Soldaten vorsieht.", "by": "assignUnitToATribe", "at": "0x004D2660" },
+  "2": { "why": "Überfalltrupp des Computergegners: geht auf Gebäude der Wirtschaft los.", "by": "aiGiveRaidInstructions", "at": "0x004D2A70" },
+  "4": { "why": "Äußere Streife des Computergegners: läuft zwischen seinen Gebäuden außerhalb der Burg.", "by": "aiGiveOuterPatrolCommand", "at": "0x004D28B0" },
+  "5": { "why": "Gräber des Computergegners: hebt seinen Burggraben aus.", "by": "aiAddUnitToMoatDiggerTribe", "at": "0x004CC840" },
+  "6": { "why": "Ausfalltrupp des Computergegners (Schützen): geht dorthin, wo zuletzt ein Feind war.", "by": "commandSortieRangedTribe", "at": "0x004CD7B0" },
+  "7": { "why": "Ausfalltrupp des Computergegners (Nahkämpfer): geht dorthin, wo zuletzt ein Feind war.", "by": "aiRecruitSortieMeleeUnits", "at": "0x004CD690" },
+  "10": { "why": "Angriff des Computergegners: Ingenieur für die Belagerungsgeräte.", "by": "addUnitToSmallestBehaviourTypeTribe", "at": "0x004CCD20" },
+  "11": { "why": "Angriff des Computergegners: schüttet Gräben zu.", "by": "addUnitToSmallestBehaviourTypeTribe", "at": "0x004CCD20" },
+  "12": { "why": "Angriff des Computergegners: Meuchelmörder.", "by": "addUnitToSmallestBehaviourTypeTribe", "at": "0x004CCD20" },
+  "13": { "why": "Angriff des Computergegners: Vorhut, die den Sturm anführt.", "by": "addUnitToSmallestBehaviourTypeTribe", "at": "0x004CCD20" },
+  "14": { "why": "Angriff des Computergegners: bringt Leitern an die Mauer.", "by": "addUnitToSmallestBehaviourTypeTribe", "at": "0x004CCD20" },
+  "15": { "why": "Angriff des Computergegners: gräbt Tunnel unter die Mauer.", "by": "addUnitToSmallestBehaviourTypeTribe", "at": "0x004CCD20" },
+  "16": { "why": "Angriff des Computergegners: umkreist während der Belagerung die Burg.", "by": "addUnitToSmallestBehaviourTypeTribe", "at": "0x004CCD20" },
+  "17": { "why": "Angriff des Computergegners: Rückhalt, bleibt hinten, bis die Burg offen ist.", "by": "addUnitToSmallestBehaviourTypeTribe", "at": "0x004CCD20" },
+  "18": { "why": "Angriff des Computergegners: geht auf Truppen los statt auf Mauern.", "by": "addUnitToSmallestBehaviourTypeTribe", "at": "0x004CCD20" },
+  "19": { "why": "Angriff des Computergegners: bewacht die Belagerungsgeräte.", "by": "addUnitToSmallestBehaviourTypeTribe", "at": "0x004CCD20" },
+  "20": { "why": "Angriff des Computergegners: Hauptmacht.", "by": "addUnitToSmallestBehaviourTypeTribe", "at": "0x004CCD20" },
+  "21": { "why": "Angriff des Computergegners: Belagerungsgerät.", "by": "addUnitToSmallestBehaviourTypeTribe", "at": "0x004CCD20" },
+  "22": { "why": "Störgerät des Computergegners: beschießt Gebäude außerhalb der Burg.", "by": "recruitHarrassingSiegeEngines", "at": "0x004CD2A0" },
+  "50": { "why": "Kommt aus einem Außenposten.", "by": "UpdateOutpostBuilding", "at": "0x00411540" }
+ },
+ "groups": {
+  "worker": [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 31, 32, 33, 34, 35, 36, 53],
+  "fighter": [5, 22, 23, 24, 25, 26, 27, 28, 29, 30, 37, 70, 71, 72, 73, 74, 75, 76],
+  "engine": [39, 40, 41, 58, 59, 60, 61, 77],
+  "lord": [55]
+ }
+}

@@ -75,6 +75,8 @@ def pushed(monkeypatch, tmp_path, views):
     monkeypatch.setattr(
         page, "view", lambda data, *more: [data["tick"], data.get("map"), data.get("view")]
     )
+    # who writes the lives down reads the same files beside the page: here he would take the views away from it
+    monkeypatch.setattr(page.Newest, "follow", lambda *arguments: None)
     page.serve(str(tmp_path / "eye.json"), {}, {}, {})
 
     sent = []

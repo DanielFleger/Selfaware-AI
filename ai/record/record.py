@@ -211,6 +211,7 @@ VERBS = (
     "recruit_euro",  # "number" European barracks recruits of "unit_type"
     "reload_siege",  # reload boulder ammo on siege engine or tribe "target" ("by_tribe")
     "send_goods",  # allied tribute of "amount" units of "ware" to seat "to"
+    "open_gate",  # hold an own gatehouse "building" open for outgoing strike units
 )
 ORDER_ANSWERS = (
     "queued",  # the game took it into its command queue

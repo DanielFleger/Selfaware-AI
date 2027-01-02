@@ -115,6 +115,7 @@ GATE_CLOSE, GATE_OPEN, GATE_AUTO = (
     11,
     12,
 )  # source: OpenSHC GateCommand.hpp GC_CLOSE, GC_OPEN, GC_NONE
+GATE, GATE_OPENS = GATE_CMD, GATE_OPEN
 DRAWBRIDGE_CMD = 37  # source: OpenSHC GameCommandType.hpp GCT_UNKNOWN_37
 DRAWBRIDGE_CLOSE, DRAWBRIDGE_OPEN = (
     10,
@@ -509,6 +510,12 @@ def fills_moats(bridge):
     """Whether a game's bridge knows the order for slaves to fill in a moat ("angriff" with "zuschuetten"), from the text of its
     logik.lua. Without it she plays as well, only no castle behind water is opened (ai/brain/sappers.py)."""
     return "a.zuschuetten" in bridge
+
+
+def clicks(bridge):
+    """Whether a game's bridge knows the walk that goes as the game's own move command (AS_A_CLICK; install.py), from the text of its
+    logik.lua. Without it no shooter she raises stays where she sends him."""
+    return "not a.%s and" % AS_A_CLICK in bridge
 
 
 def works_engines(bridge):
@@ -1074,6 +1081,15 @@ class Hands:
             payload["einheiten"] = [int(nr) for nr in target]
         order = {"player": self.slot, "stance": payload}
         return "abgesetzt=true" in self.stamped(self.ask(order, "STANCE"))
+
+    def open_gate(self, number, uid):
+        """Open this gate of hers like a click does: it stays open for 600 ticks, whoever comes near (ai/brain/gate.py). True when the
+        game took the command."""
+        order = {
+            "player": self.slot,
+            "spielbefehl": {"nr": GATE, "werte": [number, GATE_OPENS, uid]},
+        }
+        return "abgesetzt=true" in self.stamped(self.ask(order, "SPIELBEFEHL"))
 
     def gate_open_close(self, building, state, uid=None):
         """Open, close, or set auto on an own gatehouse via `GCT_OPEN_OR_CLOSE_GATE = 45` (logik.lua `cmd.gate`).

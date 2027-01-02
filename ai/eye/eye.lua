@@ -44,6 +44,8 @@ local SEATS       = "ucp/villagestudio/seats.txt"
 local SEED        = 0x01A279C4  -- # source: symbols.json SEC_RNG.seed; measured 24.12.2026 (DD-Berichte/SAI/belege/2026-12-24_bau-mitschreiben/SAI_2026-12-24_probe_partie-kennzeichen.txt)
 local COMPUTER_PLAYERS = 16     -- # source: the lobby's computer players, 1 (the Rat, read 24.12.2026) to 16 (the Abbot, whose place is SamurAI's)
 local TEAMS       = 0x0117D548  -- # source: symbols.json DAT_GameState.mapAndTime.playerTeams, int[9], index = player; the game's own isSameTeam (0x00401090) compares these numbers
+-- the game's calendar: mapAndTime 0x0117C78C (DAT_GameState 0x0112B0B8 + 0x516D4), in it week (0-3), month (0-11) and year
+local WEEK, MONTH, YEAR = 0x0117CAB0, 0x0117CAB4, 0x0117CAB8  -- # source: MapAndTimeState.hpp +0x324, +0x328, +0x32C; TICK is +0x350 of it
 local GAME_OVER   = 0x0117D500  -- # source: OpenSHC DAT_GameState (0x0112B0B8) + mapAndTime (0x516D4) + gameOver (0xD74), BOOLEnum int
 -- # source: OpenSHC DAT_GameState (0x0112B0B8) + mapAndTime (0x516D4) + playerIsAlive[9] (0x27B4), short[9].
 -- NOTE (OpenSHC checkSkirmishGameDefeat.cpp:124): once gameOver becomes non-zero, the engine overwrites
@@ -243,8 +245,12 @@ local buf, prevBufLen = {}, 0
 local startListeBuf   = { 246, 246, 246, 246, 246, 246, 246, 246 }
 local spawnCornersBuf = { 0, 0, 0, 0, 0, 0, 0, 0 }
 
-local HEAD_FMT =
-  '{"write":%d,"cost":{"n":%d,"last":%d,"max":%d,"sum":%d,"read":%d},"tick":%d,"view":%d,"game_over":%d,"seed":%d,"max_units":%d,"building_slots":%d,"seats_kept":%d,"dodged":%d,"dodge_failed":%d,"map":'
+local ENVELOPE_HEAD_FMT =
+  '{"write":%d,"cost":{"n":%d,"last":%d,"max":%d,"sum":%d,"read":%d},' ..
+  '"whole":{"n":%d,"last":%d,"max":%d,"sum":%d,"failed":%d},'
+local BODY_HEAD_FMT =
+  '"tick":%d,"view":%d,"game_over":%d,"seed":%d,"week":%d,"month":%d,"year":%d,' ..
+  '"max_units":%d,"building_slots":%d,"seats_kept":%d,"dodged":%d,"dodge_failed":%d,"map":'
 local SPAWN_FMT =
   ',"startliste":[%d,%d,%d,%d,%d,%d,%d,%d],"spawn_corners":[%d,%d,%d,%d,%d,%d,%d,%d],"players":['
 local PLAYER_FMT =
@@ -489,7 +495,7 @@ local function read_i2_array9(addr)
   return out
 end
 
-local function snapshot_json(tick, view, gameOver, seed, writeNum)
+local function snapshot_body(tick, view, gameOver, seed)
   local readInt = core.readInteger
 
   -- Clear any stale counts left over from a previously aborted pcall
@@ -529,9 +535,9 @@ local function snapshot_json(tick, view, gameOver, seed, writeNum)
 
   local n = 0
   n = n + 1; buf[n] = sfmt(
-    HEAD_FMT,
-    writeNum, cost.n, cost.last, cost.max, cost.sum, cost.read,
-    tick, view, gameOver, seed, maxUnits, nb, kept, dodged, dodge_failed
+    BODY_HEAD_FMT,
+    tick, view, gameOver, seed, readInt(WEEK) or 0, readInt(MONTH) or 0, readInt(YEAR) or 0,
+    maxUnits, nb, kept, dodged, dodge_failed
   )
   n = n + 1; buf[n] = cachedMapJson
   n = n + 1; buf[n] = sfmt(
@@ -686,8 +692,6 @@ local function snapshot_json(tick, view, gameOver, seed, writeNum)
   bldKeyCount = 0
 
   n = n + 1; buf[n] = '},"written":'
-  n = n + 1; buf[n] = writeNum
-  n = n + 1; buf[n] = "}"
   for i = n + 1, prevBufLen do buf[i] = nil end
   prevBufLen = n
   return tconcat(buf, "", 1, n)
@@ -802,144 +806,296 @@ end
 -- (READ, processUnitMove, teleportUnitToUnitXAndY). So he hears it late in the step he is in, and loses nothing by it.
 -- Not in a match over the network: what is told here only this computer hears, and the two games would drift apart.
 -- Who has an order to attack, dig or climb goes on with it, and so does whoever stands on a wall.
-local flying = {}    -- the number of a projectile in the game's list -> the number it was born with
-local aside = {}     -- her unit -> what it steps aside from, and where it goes on to
-local set_goal = nil
+local sidestep = (function()
+  local flying = {}    -- the number of a projectile in the game's list -> the number it was born with
+  local aside = {}     -- her unit -> what it steps aside from, and where it goes on to
+  local set_goal = nil
 
-local function tile_number(x, y) return int(ROWS + y * 12) + x end
+  local function tile_number(x, y) return int(ROWS + y * 12) + x end
 
-local function man(nr, rs)
-  local at = UNITS + nr * UNIT_SIZE
-  local m = {}
-  m.state, m.kind, m.owner, m.uid = sunpack("<I2I2xxxxxxI2I4", rs(at + 0x8C, 16))
-  if m.state == 0 or m.state == 12 then return nil end
-  m.x, m.y, m.tile = sunpack("<i2i2xxxxxxxxxxxxi4", rs(at + 0xC4, 20))
-  m.to_x, m.to_y, m.walks, m.step = sunpack("<i2i2xxxxxxi2i2", rs(at + 0xEC, 14))
-  m.climbs, m.dying = sunpack("<i2xxxxxxxxxxi2", rs(at + 0x294, 14))
-  m.faces = sunpack("<i2", rs(at + 0x2B4, 2))
-  m.hidden = sunpack("<i2", rs(at + 0x358, 2))
-  m.told = sunpack("<i2", rs(at + 0x39C, 2))
-  if m.climbs ~= 0 or m.dying ~= 0 or m.hidden ~= 0 or m.told ~= 0 then return nil end
-  -- 2 he walks, 0 he stands; 5 somebody has stopped him on his way and he fights: until that is over the goal in his record is the
-  -- one he will walk on to, and nobody may put another in its place (READ, saveUnitStateBeforeInterruption, resumeMovementAfterInterruption)
-  m.fights = m.walks == 5
-  if m.walks ~= 0 and m.walks ~= 2 and not m.fights then return nil end
-  m.walks = m.walks == 2
-  return m
-end
-
--- how far a tile lies from the line on which this flies, in tiles
-local function off_line(shot, x, y)
-  local dx, dy = shot.tx - shot.x, shot.ty - shot.y
-  local long = math.sqrt(dx * dx + dy * dy)
-  if long == 0 then return math.max(math.abs(x - shot.tx), math.abs(y - shot.ty)) end
-  return math.abs(dx * (y - shot.y) - dy * (x - shot.x)) / long
-end
-
-local function apart(x, y, shot) return math.max(math.abs(x - shot.tx), math.abs(y - shot.ty)) end
-
--- whether this comes down where he is, or where he will be when he walks on: shooters aim ahead of him
-local function meets(shot, m)
-  if not m.walks then return apart(m.x, m.y, shot) <= 1 and off_line(shot, m.x, m.y) < 0.75 end
-  local step = STEPS[m.faces + 1]
-  if not step then return false end
-  for n = 0, 6 do
-    if apart(m.x + n * step[1], m.y + n * step[2], shot) <= 1 then return true end
+  local function man(nr, rs)
+    local at = UNITS + nr * UNIT_SIZE
+    local m = {}
+    m.state, m.kind, m.owner, m.uid = sunpack("<I2I2xxxxxxI2I4", rs(at + 0x8C, 16))
+    if m.state == 0 or m.state == 12 then return nil end
+    m.x, m.y, m.tile = sunpack("<i2i2xxxxxxxxxxxxi4", rs(at + 0xC4, 20))
+    m.to_x, m.to_y, m.walks, m.step = sunpack("<i2i2xxxxxxi2i2", rs(at + 0xEC, 14))
+    m.climbs, m.dying = sunpack("<i2xxxxxxxxxxi2", rs(at + 0x294, 14))
+    m.faces = sunpack("<i2", rs(at + 0x2B4, 2))
+    m.hidden = sunpack("<i2", rs(at + 0x358, 2))
+    m.told = sunpack("<i2", rs(at + 0x39C, 2))
+    if m.climbs ~= 0 or m.dying ~= 0 or m.hidden ~= 0 or m.told ~= 0 then return nil end
+    -- 2 he walks, 0 he stands; 5 somebody has stopped him on his way and he fights: until that is over the goal in his record is the
+    -- one he will walk on to, and nobody may put another in its place (READ, saveUnitStateBeforeInterruption, resumeMovementAfterInterruption)
+    m.fights = m.walks == 5
+    if m.walks ~= 0 and m.walks ~= 2 and not m.fights then return nil end
+    m.walks = m.walks == 2
+    return m
   end
-  return false
-end
 
--- the tile beside him that lies out of the line of flight, of these the one nearest to where he goes; nil where there is none
-local function beside(m, shot, rs)
-  local here = tile_number(m.x, m.y)
-  if here ~= m.tile or int(LOGIC + here * 4) & SHUT ~= 0 then return nil end
-  local links, best, least = sbyte(rs(LINKS + here, 1), 1) or 0, nil, nil
-  for d, step in ipairs(STEPS) do
-    if links >> (d - 1) & 1 == 1 then
-      local x, y = m.x + step[1], m.y + step[2]
-      local off = off_line(shot, x, y)
-      if off >= 0.9 and int(LOGIC + tile_number(x, y) * 4) & SHUT == 0 then
-        local far = m.walks and math.max(math.abs(m.to_x - x), math.abs(m.to_y - y)) or 0
-        if best == nil or far - off / 10 < least then best, least = { x, y }, far - off / 10 end
+  -- how far a tile lies from the line on which this flies, in tiles
+  local function off_line(shot, x, y)
+    local dx, dy = shot.tx - shot.x, shot.ty - shot.y
+    local long = math.sqrt(dx * dx + dy * dy)
+    if long == 0 then return math.max(math.abs(x - shot.tx), math.abs(y - shot.ty)) end
+    return math.abs(dx * (y - shot.y) - dy * (x - shot.x)) / long
+  end
+
+  local function apart(x, y, shot) return math.max(math.abs(x - shot.tx), math.abs(y - shot.ty)) end
+
+  -- whether this comes down where he is, or where he will be when he walks on: shooters aim ahead of him
+  local function meets(shot, m)
+    if not m.walks then return apart(m.x, m.y, shot) <= 1 and off_line(shot, m.x, m.y) < 0.75 end
+    local step = STEPS[m.faces + 1]
+    if not step then return false end
+    for n = 0, 6 do
+      if apart(m.x + n * step[1], m.y + n * step[2], shot) <= 1 then return true end
+    end
+    return false
+  end
+
+  -- the tile beside him that lies out of the line of flight, of these the one nearest to where he goes; nil where there is none
+  local function beside(m, shot, rs)
+    local here = tile_number(m.x, m.y)
+    if here ~= m.tile or int(LOGIC + here * 4) & SHUT ~= 0 then return nil end
+    local links, best, least = sbyte(rs(LINKS + here, 1), 1) or 0, nil, nil
+    for d, step in ipairs(STEPS) do
+      if links >> (d - 1) & 1 == 1 then
+        local x, y = m.x + step[1], m.y + step[2]
+        local off = off_line(shot, x, y)
+        if off >= 0.9 and int(LOGIC + tile_number(x, y) * 4) & SHUT == 0 then
+          local far = m.walks and math.max(math.abs(m.to_x - x), math.abs(m.to_y - y)) or 0
+          if best == nil or far - off / 10 < least then best, least = { x, y }, far - off / 10 end
+        end
       end
     end
+    return best
   end
-  return best
-end
 
-local function go(nr, x, y)
-  set_goal = set_goal or core.exposeCode(SET_GOAL, 5, 1)
-  local taken = set_goal(UNITS_STATE, nr, x, y, 0)
-  core.writeInteger(NO_CLIMBING, 0)  -- the game does so itself on every way out of it that was read
-  return taken
-end
-
-local function sidestep()
-  local rs = get_bulk_reader()
-  if rs == nil or int(VIEW) ~= MATCH or not ALONE[int(GAME_MODE)] or next(hers) == nil then
-    flying, aside = {}, {}
-    return
+  local function go(nr, x, y)
+    set_goal = set_goal or core.exposeCode(SET_GOAL, 5, 1)
+    local taken = set_goal(UNITS_STATE, nr, x, y, 0)
+    core.writeInteger(NO_CLIMBING, 0)  -- the game does so itself on every way out of it that was read
+    return taken
   end
-  local many = math.max(0, math.min(int(ENTITY_COUNT), MOST_FLYING))
-  local list = many > 0 and rs(ENTITIES + ENTITY_SIZE, many * ENTITY_SIZE) or ""
-  local teams, new, now = nil, {}, {}
-  for i = 1, many do
-    local at = (i - 1) * ENTITY_SIZE + 1
-    local state, kind = sunpack("<I2I2", list, at + 0x28)
-    if state ~= 0 and state ~= 3 and FLIES[kind] then
-      local owner, uid = sunpack("<I2xxI4", list, at + 0x2C)
-      now[i] = uid
-      if flying[i] ~= uid then
-        teams = teams or read_i4_array9(TEAMS)
-        local x, y, tx, ty = sunpack("<i2i2xxi2i2", list, at + 0x38)
-        new[#new + 1] = { nr = i, uid = uid, team = teams[owner + 1], x = x / 8 - 0.5, y = y / 8 - 0.5, tx = tx // 8, ty = ty // 8 }
+
+  return function()
+    local rs = get_bulk_reader()
+    if rs == nil or int(VIEW) ~= MATCH or not ALONE[int(GAME_MODE)] or next(hers) == nil then
+      flying, aside = {}, {}
+      return
+    end
+    local many = math.max(0, math.min(int(ENTITY_COUNT), MOST_FLYING))
+    local list = many > 0 and rs(ENTITIES + ENTITY_SIZE, many * ENTITY_SIZE) or ""
+    local teams, new, now = nil, {}, {}
+    for i = 1, many do
+      local at = (i - 1) * ENTITY_SIZE + 1
+      local state, kind = sunpack("<I2I2", list, at + 0x28)
+      if state ~= 0 and state ~= 3 and FLIES[kind] then
+        local owner, uid = sunpack("<I2xxI4", list, at + 0x2C)
+        now[i] = uid
+        if flying[i] ~= uid then
+          teams = teams or read_i4_array9(TEAMS)
+          local x, y, tx, ty = sunpack("<i2i2xxi2i2", list, at + 0x38)
+          new[#new + 1] = { nr = i, uid = uid, team = teams[owner + 1], x = x / 8 - 0.5, y = y / 8 - 0.5, tx = tx // 8, ty = ty // 8 }
+        end
       end
     end
-  end
-  flying = now
-  if #new > 0 then
-    local unitHi = unit_scan_upper(int(UNITS_STATE))
-    for nr = 1, unitHi do
-      local kind, owner = sunpack("<I2xxxxxxI2", rs(UNITS + nr * UNIT_SIZE + 0x8E, 10))
-      if hers[owner] and STEPS_ASIDE[kind] ~= nil and not aside[nr] then
-        local m = man(nr, rs)
-        if m and not m.fights and (m.walks or not STEPS_ASIDE[kind]) then
-          for _, shot in ipairs(new) do
-            if shot.team ~= teams[owner + 1] and meets(shot, m) then
-              aside[nr] = { uid = m.uid, shot = shot }
-              break
+    flying = now
+    if #new > 0 then
+      local unitHi = unit_scan_upper(int(UNITS_STATE))
+      for nr = 1, unitHi do
+        local kind, owner = sunpack("<I2xxxxxxI2", rs(UNITS + nr * UNIT_SIZE + 0x8E, 10))
+        if hers[owner] and STEPS_ASIDE[kind] ~= nil and not aside[nr] then
+          local m = man(nr, rs)
+          if m and not m.fights and (m.walks or not STEPS_ASIDE[kind]) then
+            for _, shot in ipairs(new) do
+              if shot.team ~= teams[owner + 1] and meets(shot, m) then
+                aside[nr] = { uid = m.uid, shot = shot }
+                break
+              end
             end
           end
         end
       end
     end
-  end
-  for nr, his in pairs(aside) do
-    local m = man(nr, rs)
-    local settled = m and not m.fights and (not m.walks or (m.step >= 4 and m.tile == tile_number(m.x, m.y)))
-    if not m or m.uid ~= his.uid then
-      aside[nr] = nil
-    elseif not his.to then
-      if flying[his.shot.nr] ~= his.shot.uid then
-        aside[nr] = nil  -- it has come down
-      elseif settled then
-        his.to = beside(m, his.shot, rs)
-        if his.to then
-          his.on = m.walks and { m.to_x, m.to_y } or nil
-          core.writeInteger(NO_CLIMBING, 1)
-          go(nr, his.to[1], his.to[2])
-          dodged = dodged + 1
+    for nr, his in pairs(aside) do
+      local m = man(nr, rs)
+      local settled = m and not m.fights and (not m.walks or (m.step >= 4 and m.tile == tile_number(m.x, m.y)))
+      if not m or m.uid ~= his.uid then
+        aside[nr] = nil
+      elseif not his.to then
+        if flying[his.shot.nr] ~= his.shot.uid then
+          aside[nr] = nil  -- it has come down
+        elseif settled then
+          his.to = beside(m, his.shot, rs)
+          if his.to then
+            his.on = m.walks and { m.to_x, m.to_y } or nil
+            core.writeInteger(NO_CLIMBING, 1)
+            go(nr, his.to[1], his.to[2])
+            dodged = dodged + 1
+          end
+          if not his.on then aside[nr] = nil end
         end
-        if not his.on then aside[nr] = nil end
+      elseif m.walks and (m.to_x ~= his.to[1] or m.to_y ~= his.to[2]) then
+        aside[nr] = nil  -- he has heard another order
+      elseif settled and (not m.walks or (m.x == his.to[1] and m.y == his.to[2])) then
+        go(nr, his.on[1], his.on[2])
+        aside[nr] = nil
       end
-    elseif m.walks and (m.to_x ~= his.to[1] or m.to_y ~= his.to[2]) then
-      aside[nr] = nil  -- he has heard another order
-    elseif settled and (not m.walks or (m.x == his.to[1] and m.y == his.to[2])) then
-      go(nr, his.on[1], his.on[2])
-      aside[nr] = nil
     end
   end
-end
+end)()
+
+-- Everything about everybody (31.12.2026). The view above tells how many there are of each kind; this tells who each of them is:
+-- the game's whole record of every unit, every building and every tree goes out as it lies in memory, and the layers of the map with it.
+-- What the bytes mean stands in ai/catalog/memory.json and is read by ai/eye/scene.py: here nothing is taken apart, because
+-- that would cost the game's thread time for every single number, while a whole piece of memory is one call.
+--   eye.all   at every view: 16 numbers (magic, number of the view, tick, screen, seed, last unit place, size of a unit's record,
+--             last building place, size of a building's record, number of the map in eye.land, when the eye was loaded, last tree place,
+--             size of a tree's record, last place of a thing, size of a thing's record, number of the pictures in eye.pics), the records
+--             from place 1 on, and the number of the view once more. Outside a match there are no records in it.
+--   eye.land  whenever a tile of the map has changed: 16 numbers (magic, number of the map, tick, how many pieces, when the eye was loaded),
+--             the size of each piece, the pieces, and the number once more.
+--   eye.pics  the same for what the game draws: which picture each tile shows, and what it takes to put it on the screen. Only while
+--             somebody looks at the game's pictures on the eye's page, and so are the records of the things (arrows, fire, smoke, flags):
+--             the page's server writes into eye.wish up to which view it wants them (ai/eye/pictures.py), and without it nothing is read.
+-- They stay open and are written over like eye.json. While one is being written its first number is 0, and the right one is
+-- put there last. Who reads takes the beginning once more afterwards: the same number, not 0, means nobody wrote in between.
+-- what this part costs the game, by os.clock, and how often it broke off with an error; every view shows both
+local whole = { n = 0, last = 0, max = 0, sum = 0, failed = 0 }
+
+local tell_everything = (function()
+  local ALL       = "ucp/villagestudio/eye.all"
+  local LAND      = "ucp/villagestudio/eye.land"
+  local TILE_MAP  = 0x01A93208    -- # source: symbols.json DAT_TileMapState
+  local TREES     = 0x00F2CC54    -- # source: symbols.json DAT_LandscapeState 0x00F2CC38 + 0x1C, trees[2000], place 0 is never used
+  local TREE_COUNT = 0x00F2CC48   -- # source: LandscapeState.hpp maxTreeCount at +0x10, the last used place + 1
+  local TREE_SIZE = 0x9C          -- # source: Tree.hpp
+  local PIECES = {                -- where each piece of the map lies, and how many bytes it has
+    { ROWS - 8, 400 * 12 },       -- the table of rows. source: ROWS above, three numbers for each of the 400 rows
+    { TILE_MAP + 0x165160, 80400 * 4 },  -- what a tile is. source: TileMapState.hpp LogicLayer (Logic1.hpp)
+    { TILE_MAP + 0x1B3FE0, 80400 },      -- what grows there. source: TileMapState.hpp Logic2Layer (Logic2.hpp)
+    { TILE_MAP + 0x2029B0, 80400 * 2 },  -- the building on it. source: TileMapState.hpp BuildingLayer
+    { TILE_MAP + 0x29FA30, 80400 },      -- how high it is. source: TileMapState.hpp HeightLayer
+    { TILE_MAP + 0x2C6E50, 80400 },      -- whose wall. source: TileMapState.hpp WallOwnerLayer
+    { TILE_MAP + 0x3290A0, 80400 },      -- the damage of a wall. source: TileMapState.hpp DamageLayer
+    { TILE_MAP + 0x363ED0, 80400 * 2 },  -- which part of the map one can walk about in. source: TileMapState.hpp PathConnectionLayer
+    { TILE_MAP + 0x38B2F0, 80400 },      -- the steps off a tile. source: TileMapState.hpp PathLinkageLayer, LINKS above
+    { 0x00B4DF4C, 0x1226C },             -- the game's tables of the kinds of units. source: symbols.json DAT_UnitPropertiesDefinedData
+    { 0x00B47EB8, 0x690 },               -- how trees grow: logs, health, steps for each kind and stage. source: symbols.json DAT_OrganismDefinedData 0x00B47E14 + 0xA4
+  }
+  local PICS      = "ucp/villagestudio/eye.pics"
+  local WISH      = "ucp/villagestudio/eye.wish"
+  local DRAWN = {                 -- the pieces of eye.pics. The layers: source: TileMapState.hpp, two bytes a tile but for one
+    { 0x00D7CE90, 240 * 4 },             -- the number of the first picture of each of the game's files. source: GMFirstPictureIndex[240]
+    { TILE_MAP + 0x3840, 256 * 4 },      -- how far up a height is drawn. source: heightBasedScreenYOffset
+    { TILE_MAP + 0x55489C, 0x40 },       -- which way the map is turned, whether it is shown raised or flat. source: mapOrientation and the next 15
+    { TILE_MAP + 0x52480, 80400 * 2 },   -- the picture of a tile. source: GfxLayer
+    { TILE_MAP + 0x798A0, 80400 * 2 },   -- the edge of a wall on it. source: AlphaGFXLayer
+    { TILE_MAP + 0xC80E0, 80400 * 2 },   -- its side, where it stands higher than the next one. source: PillarGFXLayer
+    { TILE_MAP + 0xEF500, 80400 * 2 },   -- the side of a wall, and how far a wave is. source: WallGFXLayer
+    { TILE_MAP + 0x13DD40, 80400 * 2 },  -- a number drawn by lot for each tile. source: RandomLayer
+    { TILE_MAP + 0x1DB590, 80400 * 2 },  -- the tree or rock on it. source: OrganismLayer
+    { TILE_MAP + 0x2EE270, 80400 },      -- how much of its side can be seen. source: ShowHiLayer
+    { TILE_MAP + 0x301C80, 80400 * 2 },  -- what else belongs on it. source: MiscDisplayLayer
+    { TREES - 0x1C + 0x4C2F8, 4000 * 32 },  -- the rocks. source: LandscapeState.hpp rocks[4000]
+    { 0x00AB7E30, 9 * 4 },               -- the colour of each place. source: DAT_BlendingDefinedData PlayerSlotUnitColor
+  }
+  local HEAD = "<c4" .. ("I4"):rep(15)
+  local MASK = 0xFFFFFFFF  -- a number of four bytes, whether the bridge hands it over with a sign or without
+  local all_file = nil
+  local land_of = { path = LAND, magic = "LND1", pieces = PIECES, number = 0, held = {} }
+  local pics_of = { path = PICS, magic = "PIC1", pieces = DRAWN, number = 0, held = {} }
+  local born = (type(os) == "table" and os.time and os.time() or 0) & MASK  -- when this game loaded the eye: the numbers begin anew with every start of the game
+
+  local function open_over(path)
+    local f = io.open(path, "w+b")
+    if f and f.setvbuf then pcall(f.setvbuf, f, "full", ROOM) end
+    return f
+  end
+
+  -- Writes a file over: closed to readers with the number 0, then what it says, then open again with its number.
+  local function write_over(f, number, head, ...)
+    return f:seek("set", 0) and f:write(HEAD:pack(head[1], 0, table.unpack(head, 2))) and f:flush()
+      and f:write(...) and f:flush()
+      and f:seek("set", 0) and f:write(HEAD:pack(head[1], number, table.unpack(head, 2))) and f:flush()
+  end
+
+  -- Writes the pieces of `its` file when one of them is another than the last time.
+  local function pieces(its, tick)
+    local changed = false
+    for i, piece in ipairs(its.pieces) do
+      local now = core.readString(piece[1], piece[2])
+      if now ~= its.held[i] then its.held[i], changed = now, true end
+    end
+    if not changed then return end
+    its.file = its.file or open_over(its.path)
+    local sizes = {}
+    for i, piece in ipairs(its.pieces) do sizes[i] = piece[2] end
+    its.number = its.number + 1
+    local head = { its.magic, tick & MASK, #sizes, born, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+    if not write_over(its.file, its.number, head, ("<" .. ("i4"):rep(#sizes)):pack(table.unpack(sizes)), tconcat(its.held),
+        ("<i4"):pack(its.number)) then
+      its.held = {}  -- the next view writes it again
+      error(its.path)
+    end
+  end
+
+  -- Whether somebody wants the pictures of this view: "born number", up to which view of which start of the game.
+  local function wished(number)
+    local f = io.open(WISH, "r")
+    if not f then return false end
+    local text = f:read(40)
+    f:close()
+    local of, last = (text or ""):match("^(%d+) (%d+)$")
+    return of ~= nil and tonumber(of) == born and number <= tonumber(last)
+  end
+
+  local function everything(tick, view, number)
+    local units, buildings, trees, things, pictures = 0, 0, 0, 0, 0
+    if view == MATCH then
+      units = math.max(0, math.min(int(UNITS_STATE), MAX_UNIT_ID))  -- source: UnitsState.hpp units[2500], place 0 is never used
+      buildings = math.max(0, math.min(int(BUILDING_COUNT), MAX_BUILDING_ID))  -- source: BuildingsState.hpp buildings[2000]
+      trees = math.max(0, math.min(int(TREE_COUNT) - 1, 1999))
+      pieces(land_of, tick)
+      if wished(number) then
+        things = math.max(0, math.min(int(ENTITY_COUNT) - 1, MOST_FLYING))  -- source: EntityState.hpp entityArray[3000], the last used place + 1
+        pieces(pics_of, tick)
+        pictures = pics_of.number
+      else
+        pics_of.held = {}
+      end
+    end
+    all_file = all_file or open_over(ALL)
+    local head = { "EYE1", tick & MASK, view & MASK, int(SEED) & MASK, units, UNIT_SIZE, buildings, BUILDING_SIZE, land_of.number,
+      born, trees, TREE_SIZE, things, ENTITY_SIZE, pictures }
+    if not write_over(all_file, number, head, units > 0 and core.readString(UNITS + UNIT_SIZE, units * UNIT_SIZE) or "",
+        buildings > 0 and core.readString(BUILDINGS + BUILDING_SIZE, buildings * BUILDING_SIZE) or "",
+        trees > 0 and core.readString(TREES + TREE_SIZE, trees * TREE_SIZE) or "",
+        things > 0 and core.readString(ENTITIES + ENTITY_SIZE, things * ENTITY_SIZE) or "", ("<i4"):pack(number)) then
+      error("eye.all")
+    end
+  end
+
+  return function(tick, view, number)
+    local clock = type(os) == "table" and os.clock or nil
+    local wt0 = clock and clock() or 0
+    if not pcall(everything, tick, view, number) then
+      whole.failed = whole.failed + 1
+      for _, f in pairs({ all_file, land_of.file, pics_of.file }) do
+        if f then pcall(f.close, f) end
+      end
+      all_file = nil
+      for _, its in ipairs({ land_of, pics_of }) do its.file, its.held = nil, {} end
+    end
+    if clock then
+      local us = mfloor((clock() - wt0) * 1000000)
+      if us < 0 then us = 0 end
+      whole.n, whole.last, whole.max, whole.sum = whole.n + 1, us, math.max(whole.max, us), whole.sum + us
+    end
+  end
+end)()
 
 local PREV        = OUT .. ".prev"
 
@@ -1100,9 +1256,19 @@ function M.tick()
   local clock = type(os) == "table" and os.clock or nil
   local t0 = clock and clock() or 0
   local nextWrite = writeSeq + 1
-  local ok, encoded = pcall(snapshot_json, t, view, gameOver, seed, nextWrite)
+  local ok, body = pcall(snapshot_body, t, view, gameOver, seed)
   if not ok then return end
   local t1 = clock and clock() or 0
+  local wholeDelta = 0
+  if get_bulk_reader() ~= nil then
+    tell_everything(t, view, nextWrite)  -- before eye.json, whose bell wakes who waits for both; it has a cost of its own
+    if clock then wholeDelta = clock() - t1 end
+  end
+  local encoded = sfmt(
+    ENVELOPE_HEAD_FMT,
+    nextWrite, cost.n, cost.last, cost.max, cost.sum, cost.read,
+    whole.n, whole.last, whole.max, whole.sum, whole.failed
+  ) .. body .. nextWrite .. "}"
   local called, written = pcall(write_in_place, encoded)
   -- a view that could not be written is NOT counted as written, and neither is the one before it: the next call writes,
   -- whatever tick and screen it finds - also when that is the first call of the next match at the same tick
@@ -1116,7 +1282,7 @@ function M.tick()
   lastTick, lastView, lastGameOver, lastSeed = t, view, gameOver, seed
   costSeed, costLastTick = seed, t
   if clock then  -- cost of this write in microseconds, shown with the next one
-    local us = mfloor((clock() - t0) * 1000000)
+    local us = mfloor((clock() - t0 - wholeDelta) * 1000000)
     local rd = mfloor((t1 - t0) * 1000000)
     if us < 0 then us = 0 end
     if rd < 0 then rd = 0 end

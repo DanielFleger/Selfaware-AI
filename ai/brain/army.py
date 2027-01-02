@@ -2239,6 +2239,8 @@ class Council:
         self.mode = "guard"
         self.playing = {"guard"}  # everything her fighters do at this picture (MODES)
         self.given = {}  # unit -> (verb, where or whom) of its last order
+        # unit -> (what it is there for at this picture (REASONS), the verb, where or whom), also when it has nothing new to hear
+        self.tasks = {}
         self.stood = {}  # unit -> the tile it stood at when it last got an order
         # unit -> [at which picture it last got one, the tile the game took for it, how many times it was the same as before]
         self.told = {}
@@ -2345,6 +2347,7 @@ class Council:
         self.mode = "guard"
         self.playing = {"guard"}
         self.given.clear()
+        self.tasks.clear()
         self.stood.clear()
         self.told.clear()
         self.pictures = 0
@@ -2766,6 +2769,7 @@ class Council:
             self._explicit_target_units.discard(dead)
         for nr in reused:
             self.given.pop(nr, None)
+            self.tasks.pop(nr, None)
             self.stood.pop(nr, None)
             self.told.pop(nr, None)
             self.led.pop(nr, None)
@@ -2903,7 +2907,7 @@ class Council:
         plan += striking + raiding + digging
         self.playing = {order["mode"] for units, order in plan if units} or {"guard"}
         self.mode = min(self.playing, key=RANK.index)
-        orders, everybody = [], s
+        orders, everybody, self.tasks = [], s, {}
         hers = self._part("lord", lambda seen: self._lord(seen, plan), s)
         if hers:
             lord = s["lord_unit"]
@@ -2916,6 +2920,7 @@ class Council:
         for units, order in planned_all:
             aim = (order["verb"], order[AIM[order["verb"]]])
             reason = order["because"]["reason"]
+            self.tasks.update(dict.fromkeys(units, (reason, *aim)))
             new = [nr for nr in units if self.given.get(nr) != aim or self._stalled(s, nr, aim)]
             if not new:
                 continue

@@ -1197,6 +1197,7 @@ def test_shc_aufstellen_o_onlyai_team_slicing_and_start_gold(monkeypatch):
     }
     monkeypatch.setattr(shc, "zustand", lambda: {"antwortet": True, "ansicht": shc.HAUPTMENUE})
     monkeypatch.setattr(shc, "until_screen", lambda wanted: {"ansicht": wanted})
+    monkeypatch.setattr(shc, "lobby_ready", lambda: None)
     monkeypatch.setattr(shc, "kartenliste", lambda neu=False: (["Drawn and Quartered"], [10]))
     monkeypatch.setattr(shc, "senden", fake_senden)
     monkeypatch.setattr(shc, "lesen_nach", lambda commands, warte=None: dict(first))
@@ -1261,6 +1262,7 @@ def test_shc_aufstellen_fairness_guard_before_mutations_and_start_gold_readback(
     }
     monkeypatch.setattr(shc, "zustand", lambda: {"antwortet": True, "ansicht": shc.HAUPTMENUE})
     monkeypatch.setattr(shc, "until_screen", lambda wanted: {"ansicht": wanted})
+    monkeypatch.setattr(shc, "lobby_ready", lambda: None)
     monkeypatch.setattr(shc, "kartenliste", lambda neu=False: (["Drawn and Quartered"], [10]))
     monkeypatch.setattr(shc, "lesen_nach", lambda commands, warte=None: dict(first))
 

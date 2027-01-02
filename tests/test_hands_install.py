@@ -18,6 +18,9 @@ def load(name):
 install, hands = load("install"), load("hands")
 # the part of the bridge's order that picks kind and aim, shortened from logik.lua
 BRIDGE = """return function(a)
+    if laufDirekt and type(a.lauf) == "table" then
+      return "direct", a.lauf[1], a.lauf[2]
+    end
     local art, zielNr, zielUid = "halt", 0, 0
     if a.ziel then
       art, zielNr = "unit", tonumber(a.ziel)
@@ -25,6 +28,8 @@ BRIDGE = """return function(a)
       art, zielNr, zielUid = "dig", tonumber(a.graben[1]) or 0, tonumber(a.graben[2]) or 0
     elseif type(a.mauer) == "table" then
       art, zielNr, zielUid = "wall", 0, 0
+    elseif type(a.lauf) == "table" then
+      art, zielNr, zielUid = "move", a.lauf[1], a.lauf[2]
     end
     return art, zielNr, zielUid
 end
@@ -44,6 +49,19 @@ def test_the_game_is_told_to_fill_that_tile_and_the_other_orders_stay():
     assert order(lua.eval("{graben = {120, 87}}")) == ("dig", 120, 87)
     assert order(lua.eval("{ziel = 5}")) == ("unit", 5, 0)
     assert order(lua.eval("{mauer = {1, 2}}")) == ("wall", 0, 0)
+
+
+def test_a_recruit_walks_by_the_games_own_command_and_everybody_else_directly():
+    lua = pytest.importorskip("lupa").LuaRuntime()
+    lua.execute("laufDirekt = true")
+    for known in (False, True):
+        bridge = install.with_orders(BRIDGE) if known else BRIDGE
+        order = lua.execute(bridge)
+        assert hands.clicks(bridge) is known
+        assert order(lua.eval("{lauf = {120, 87}}")) == ("direct", 120, 87)
+        first = order(lua.eval("{lauf = {120, 87}, %s = true}" % hands.AS_A_CLICK))
+        assert first == ("move" if known else "direct", 120, 87)
+    assert install.with_orders(bridge) == bridge
 
 
 def test_the_file_keeps_its_line_ends_and_a_strange_bridge_is_left_alone(tmp_path):

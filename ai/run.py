@@ -250,6 +250,7 @@ takings = load("samurai_takings", "ai", "brain", "takings.py")
 castle = load("samurai_castle", "ai", "brain", "castle.py")
 mason = load("samurai_mason", "ai", "brain", "mason.py")
 ditch = load("samurai_ditch", "ai", "brain", "ditch.py")
+gate = load("samurai_gate", "ai", "brain", "gate.py")
 ground = load("samurai_ground", "ai", "brain", "ground.py")
 works = load("samurai_works", "ai", "brain", "works.py")
 shops = load("samurai_shops", "ai", "brain", "shops.py")
@@ -1028,6 +1029,7 @@ class Player:
         # how long that has taken her in this look
         self.between, self.at_work, self.glanced, self.mustering = None, False, 0.0, False
         self.press = None  # her quick hand (hands.Press), one for all her places; without it nobody hears an order twice
+        self.show_tasks = None  # puts what her fighters are there for beside the eye (task_file); without it nobody is told
         # what the storms of her earlier matches cost against what she had reckoned (aims.Aims.learn): one list for all her
         # places, so that what one of them learns the others know at once
         self.learnt = [] if learnt is None else learnt
@@ -1670,6 +1672,8 @@ class Player:
         self._last_siege_refusal = None
         self._last_siege_dispatch = None
         self._last_dispatch_outcomes = []
+        self._unit_hand_outcomes = {}
+        self.gates_open = {}  # {number of a gate of hers: the tick she last held it open for those who go out (ai/brain/gate.py)}
         self._lead_strike_cache = None
         self.water = None  # the moat around her granary (ditch.Ditch)
         # enemy -> the kinds of the largest army he has had in the field in this match (army.watch_chest)
@@ -13811,6 +13815,121 @@ class Player:
                     self._last_focus_fire = {}
                     self.focus_fire_map = {}
         self.press_on(tick)
+        self.hold_gate(tick, picture, home_crisis=home_crisis)
+        if self.show_tasks is not None:
+            self.show_tasks(
+                self.slot,
+                view.get("seed"),
+                tick,
+                self.council.tasks,
+                mind=self._mind_xray_snapshot(),
+                hand=self._hand_xray_snapshot(picture.get("positions")),
+            )
+
+    def _mind_xray_snapshot(self):
+        """Compact declarative Mind summary for Augen Replay X-Ray (`tasks<place>.json`), or None."""
+        dec = self.mind_decision
+        if dec is None:
+            return None
+        intents = {}
+        for domain, attr in (
+            ("portfolio", "portfolio_intent"),
+            ("economy", "economy_intent"),
+            ("military", "military_intent"),
+            ("castle", "castle_intent"),
+            ("team", "team_intent"),
+        ):
+            intent = getattr(dec, attr, None)
+            if intent is not None and getattr(intent, "action", None):
+                intents[domain] = str(intent.action)
+        blocked_gates = [
+            {
+                "gate": str(g.gate_name),
+                "reason": str(g.reason),
+                "provenance": str(getattr(g, "provenance_kind", "")),
+            }
+            for g in (getattr(dec, "audit_trace", None) or ())
+            if not getattr(g, "passed", True)
+        ]
+        return {
+            "strategy": str(getattr(dec, "active_strategy", "")),
+            "ace": str(getattr(dec, "active_ace", "")),
+            "fairness": str(getattr(dec, "fairness_profile", "")),
+            "wits": str(getattr(dec, "wits_tier", "")),
+            "intents": intents,
+            "blocked_gates": blocked_gates,
+        }
+
+    def _hand_xray_snapshot(self, positions=None):
+        """Per-unit Hand dispatch/refusal snapshot for Augen Replay X-Ray (`tasks<place>.json`)."""
+        unit_map = getattr(self, "_unit_hand_outcomes", None)
+        merged = {}
+        if isinstance(unit_map, dict):
+            if positions is not None:
+                stale = [nr for nr in unit_map if nr not in positions]
+                for nr in stale:
+                    unit_map.pop(nr, None)
+            for nr, info in unit_map.items():
+                merged[int(nr)] = dict(info)
+        for out in getattr(self, "_last_dispatch_outcomes", None) or ():
+            units = out.get("units") or ()
+            entry = {
+                "status": str(out.get("status") or out.get("answer") or ""),
+                "reason": str(out.get("reason") or ""),
+                "verb": str(out.get("verb") or ""),
+                "tick": int(out.get("tick", 0)),
+                "adjusted": bool(out.get("adjusted", False)),
+            }
+            for nr in units:
+                nr_i = int(nr)
+                if positions is None or nr_i in positions:
+                    merged[nr_i] = dict(entry)
+        return {str(nr): info for nr, info in merged.items()} if merged else None
+
+    def hold_gate(self, tick, picture, *, home_crisis=False):
+        """Keep her gate open while outgoing strike troops pass through (gate.to_open), never during a home crisis."""
+        listed, positions = picture.get("listed"), picture["positions"]
+        mind_dec = getattr(self, "mind_decision", None)
+        mil_params = getattr(getattr(mind_dec, "military_intent", None), "params", None) or {}
+        home_crisis_active = bool(
+            home_crisis
+            or picture.get("home_crisis")
+            or picture.get("mind_emergency_defense")
+            or mil_params.get("home_crisis_active")
+        )
+        if self.stopped or not listed or picture["home"] is None or home_crisis_active:
+            return
+        leave = [
+            (positions[nr], way[-1])
+            for nr, way in self.council.strikes.path.items()
+            if way and nr in positions
+        ]
+        for number, uid in gate.to_open(
+            listed, self.slot, picture["home"], leave, picture["hostile"].values()
+        ):
+            since = self.gates_open.get(number)
+            if since is not None and tick - since < gate.STAYS / 2:  # it is open yet
+                continue
+            order = {"verb": "open_gate", "building": number, "purpose": "strike"}
+            try:
+                if hasattr(self.hands, "gate_open_close"):
+                    taken = self.hands.gate_open_close(number, hands.GATE_OPEN, uid=uid)
+                else:
+                    taken = self.hands.open_gate(number, uid)
+            except hands.NotStamped:
+                self.note("order", tick, answer="not_stamped", **order)
+                self.halt(tick, "Der Befehl zum Öffnen des Tores")
+                return
+            except hands.NoAnswer:
+                self.note("order", tick, answer="no_answer", **order)
+                return
+            self.note("order", tick, answer="queued" if taken else "refused", **order)
+            if since is None or tick - since > gate.STAYS:
+                self.say(
+                    "Takt %d: hält ihr Tor offen. Zweck: Ihre Meuchelmörder sollen zusammen hinauskommen, auch wenn Gegner in der Nähe sind."
+                    % tick
+                )
+            self.gates_open[number] = tick
 
     @staticmethod
     def _build_guard_grid(hostile, hostile_kinds, cell=10):
@@ -16435,6 +16554,9 @@ class Player:
                 1 for told in answers if getattr(told, "answer", None) == "queued"
             )
         self._last_dispatch_outcomes = []
+        unit_hand_map = getattr(self, "_unit_hand_outcomes", None)
+        if unit_hand_map is None:
+            unit_hand_map = self._unit_hand_outcomes = {}
         for idx, ((order, what, aim, first), told) in enumerate(zip(go, answers, strict=True)):
             verb, units = order["verb"], order["units"]
             line = {name: order[name] for name in ("verb", "mode", "units", "because")}
@@ -16449,17 +16571,47 @@ class Player:
                 )
             out_meta = outcomes.get(idx)
             if out_meta is not None:
+                hand_status = str(getattr(out_meta, "status", "") or told.answer)
+                hand_reason = str(getattr(out_meta, "reason", "") or "")
+                hand_adjusted = bool(getattr(out_meta, "adjusted", False))
                 self._last_dispatch_outcomes.append(
                     {
                         "tick": int(tick),
                         "verb": verb,
                         "units": list(units),
                         "answer": told.answer,
-                        "status": str(getattr(out_meta, "status", "")),
-                        "reason": str(getattr(out_meta, "reason", "")),
+                        "status": hand_status,
+                        "reason": hand_reason,
                         "commands": int(getattr(out_meta, "commands", 0)),
+                        "adjusted": hand_adjusted,
                     }
                 )
+            else:
+                hand_status = str(told.answer)
+                if told.answer == "no_way":
+                    hand_reason = "no_walkable_tile"
+                elif told.answer == "refused":
+                    hand_reason = (
+                        "rejected" if what in ("attack_ground", "building") else "lord_lock"
+                    )
+                elif told.answer == "not_stamped":
+                    hand_reason = "not_stamped"
+                else:
+                    hand_reason = ""
+                hand_adjusted = bool(
+                    what in hands.TO_A_TILE
+                    and told.spot is not None
+                    and tuple(told.spot) != tuple(aim)
+                )
+            unit_entry = {
+                "status": hand_status,
+                "reason": hand_reason,
+                "verb": str(verb),
+                "tick": int(tick),
+                "adjusted": hand_adjusted,
+            }
+            for u_nr in units:
+                unit_hand_map[int(u_nr)] = dict(unit_entry)
             self.note("order", tick, **line, answer=told.answer)
             if told.answer == "no_way":
                 self.no_way[verb, tuple(aim)] = first
@@ -20834,6 +20986,44 @@ def mark(view, written):
     return (written, view.get("write"), view["tick"], view.get("map"), view.get("view"))
 
 
+def task_file(folder):
+    """A function that puts what the fighters of a place are there for beside the eye, as tasks<place>.json: the scene (ai/eye/scene.py)
+    reads it, so that everybody can see of each of them what he is doing and why. Optionally carries the seat's declarative Mind
+    intent/blocked gates (`mind`) and per-unit Hand dispatch/refusal outcomes (`hand`). Written only when something has changed, or
+    the match has gone back to an earlier tick (a save was loaded). When somebody has the file open just then, the next look tries
+    again. show.forget(place) takes the file away when she no longer plays there, show.forget() those of all places: orders nobody
+    stands behind any more would explain what her men do under somebody else."""
+    shown = {}
+
+    def forget(place=None):
+        for one in [place] if place else range(1, 9):
+            shown.pop(one, None)
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(folder, "tasks%d.json" % one))
+
+    def show(place, seed, tick, tasks, mind=None, hand=None):
+        state = (seed, tasks, mind, hand)
+        was = shown.get(place)
+        if was and was[0] == state and was[1] <= tick:
+            return
+        path = os.path.join(folder, "tasks%d.json" % place)
+        payload = {"seed": seed, "tick": tick, "units": tasks}
+        if mind:
+            payload["mind"] = mind
+        if hand:
+            payload["hand"] = hand
+        try:
+            with io.open(path + ".new", "w", encoding="utf-8") as file:
+                json.dump(payload, file)
+            os.replace(path + ".new", path)
+        except OSError:
+            return
+        shown[place] = (copy.deepcopy(state), tick)
+
+    show.forget = forget
+    return show
+
+
 def refresh_eye(bridge):
     """Put the repo's eye.lua next to the bridge if the one there differs. True when it was replaced. The game loads the
     file once, so this helps only before the game starts."""
@@ -21591,6 +21781,15 @@ def main(argv):
 
         journals = []  # one for each place she has played since she was started
 
+        show_tasks = task_file(bridge)
+        show_tasks.forget()  # those of a starter that was closed or died
+        atexit.register(show_tasks.forget)
+
+        def gives_up(place):
+            """She no longer plays this place."""
+            drop_seat(held, bridge, [p for p in player.players if p not in (None, place)])
+            show_tasks.forget(place)
+
         def make(place, how, speak, *, frozen_prior=None):
             """A Player for one place of the match, with the record of that place."""
             from pathlib import Path
@@ -21620,7 +21819,7 @@ def main(argv):
             )
             if not eff_frozen:
                 journals.append(journal)
-            return Player(
+            one = Player(
                 asks.ask,
                 table,
                 read_file,
@@ -21631,9 +21830,7 @@ def main(argv):
                 journal=journal,
                 since=since,
                 snapshot_ticks=snapshot_ticks,
-                release=lambda: drop_seat(
-                    held, bridge, [p for p in player.players if p not in (None, place)]
-                ),
+                release=lambda: gives_up(place),
                 how=how,
                 lock=lord_lock,
                 seat_kept=seat_kept,
@@ -21663,6 +21860,8 @@ def main(argv):
                 ),
                 engine_config=engine_config,
             )
+            one.show_tasks = show_tasks
+            return one
 
         press, eye = hands.Press(asks.ride), Eye(eye_file)
         player = Seats(

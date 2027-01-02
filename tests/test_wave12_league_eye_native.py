@@ -321,8 +321,10 @@ def test_p01_single_resolved_root_binding_hillclimb_and_explicit_dir(tmp_path, m
 class _SparseMemory:
     """Byte-addressed sparse RAM stand-in supporting BOTH bulk `readString(addr, len)` and scalars."""
 
+    _PAGE = 1 << 16
+
     def __init__(self) -> None:
-        self._bytes: dict[int, int] = {}
+        self._pages: dict[int, bytearray] = {}
         self.calls: dict[str, int] = {
             "readString": 0,
             "readInteger": 0,
@@ -331,8 +333,20 @@ class _SparseMemory:
         }
 
     def write_bytes(self, addr: int, data: bytes) -> None:
-        for i, b in enumerate(data):
-            self._bytes[addr + i] = b
+        page_sz = self._PAGE
+        pos = 0
+        rem = len(data)
+        cur = addr
+        while rem > 0:
+            pidx, off = divmod(cur, page_sz)
+            take = min(rem, page_sz - off)
+            page = self._pages.get(pidx)
+            if page is None:
+                page = self._pages[pidx] = bytearray(page_sz)
+            page[off : off + take] = data[pos : pos + take]
+            cur += take
+            pos += take
+            rem -= take
 
     def write_i32(self, addr: int, val: int) -> None:
         self.write_bytes(addr, struct.pack("<i", int(val)))
@@ -341,19 +355,31 @@ class _SparseMemory:
         self.write_bytes(addr, struct.pack("<h", int(val)))
 
     def write_u8(self, addr: int, val: int) -> None:
-        self._bytes[addr] = int(val) & 0xFF
+        pidx, off = divmod(addr, self._PAGE)
+        page = self._pages.get(pidx)
+        if page is None:
+            page = self._pages[pidx] = bytearray(self._PAGE)
+        page[off] = int(val) & 0xFF
 
     def write_cstring(self, addr: int, text: str) -> None:
         self.write_bytes(addr, text.encode("latin-1") + b"\x00")
 
     def read_bytes(self, addr: int, length: int) -> bytes:
-        buf = bytearray(length)
-        get = self._bytes.get
-        for i in range(length):
-            v = get(addr + i)
-            if v:
-                buf[i] = v
-        return bytes(buf)
+        page_sz = self._PAGE
+        out = bytearray(length)
+        pos = 0
+        rem = length
+        cur = addr
+        while rem > 0:
+            pidx, off = divmod(cur, page_sz)
+            take = min(rem, page_sz - off)
+            page = self._pages.get(pidx)
+            if page is not None:
+                out[pos : pos + take] = page[off : off + take]
+            cur += take
+            pos += take
+            rem -= take
+        return bytes(out)
 
     def read_string(self, addr: int, length: int | None = None) -> bytes | str:
         self.calls["readString"] += 1
@@ -361,7 +387,9 @@ class _SparseMemory:
             out = bytearray()
             cur = addr
             while len(out) < 1024:
-                b = self._bytes.get(cur, 0)
+                pidx, off = divmod(cur, self._PAGE)
+                page = self._pages.get(pidx)
+                b = page[off] if page is not None else 0
                 if b == 0:
                     break
                 out.append(b)
@@ -379,7 +407,9 @@ class _SparseMemory:
 
     def read_u8(self, addr: int) -> int:
         self.calls["readByte"] += 1
-        return self._bytes.get(addr, 0)
+        pidx, off = divmod(addr, self._PAGE)
+        page = self._pages.get(pidx)
+        return page[off] if page is not None else 0
 
     def total_reads(self) -> int:
         return sum(self.calls.values())
@@ -539,6 +569,8 @@ def test_p15_and_p02_eye_lua_chunked_reads_equivalence_and_spawn_geometry(tmp_pa
     # Strip non-deterministic os.clock timing metadata before asserting bit-for-bit parity
     snap_bulk.pop("cost", None)
     snap_scalar.pop("cost", None)
+    snap_bulk.pop("whole", None)
+    snap_scalar.pop("whole", None)
     assert snap_bulk == snap_scalar
 
     # Verify spawn geometry (`startliste` + inverted `spawn_corners`, 246 sentinel handled!)
