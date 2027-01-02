@@ -1,7 +1,6 @@
 """Start SamurAI and let her play.
 
-Daniel 22.12.2026: "ein kleiner test im spiel ob ich selbstaendig ohne deine hilfe die samurai starten kann und sie kann
-schon selbstaendig spiele und ich kann gegen sie spielen".
+The aim of 22.12.2026: whoever plays starts her alone, without help, and plays against her.
 
     py -3.11 ai/run.py                   starts the game if it is not running, then plays every skirmish she is chosen in
                                          - every place that shows SamurAI, as Daniel's ally or on the other side
