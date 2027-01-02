@@ -57,28 +57,24 @@ from itertools import count, islice
 
 
 def _load_native():
-    """Load `ai/_native.py` once as singleton `samurai__native` / `ai._native`, or None if absent."""
-    existing = sys.modules.get("samurai__native") or sys.modules.get("ai._native")
-    if existing is not None:
-        sys.modules.setdefault("samurai__native", existing)
-        sys.modules.setdefault("ai._native", existing)
-        return existing
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_native.py")
-    if not os.path.isfile(path):
-        return None
-    spec = importlib.util.spec_from_file_location("samurai__native", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["samurai__native"] = module
-    try:
-        spec.loader.exec_module(module)
-    except BaseException:
-        if sys.modules.get("samurai__native") is module:
-            del sys.modules["samurai__native"]
-        return None
-    sys.modules.setdefault("ai._native", module)
-    return module
+    loader = sys.modules.get("samurai__loader") or sys.modules.get("ai._loader")
+    if loader is None:
+        path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_loader.py"
+        )
+        if not os.path.isfile(path):
+            return None
+        spec = importlib.util.spec_from_file_location("samurai__loader", path)
+        if spec is None or spec.loader is None:
+            return None
+        loader = importlib.util.module_from_spec(spec)
+        sys.modules["samurai__loader"] = loader
+        try:
+            spec.loader.exec_module(loader)
+        except BaseException:
+            sys.modules.pop("samurai__loader", None)
+            return None
+    return loader.load_native()
 
 
 _native = _load_native()
@@ -399,7 +395,11 @@ class Ways:
         known, here, before = {}, {}, set()
         rim = [(x, y) for y in (top, bottom) for x in range(left, right + 1)]
         rim += [(x, y) for x in (left, right) for y in range(top, bottom + 1)]
-        rim = {place: self._lies(place) for place in map(cell, filter(on_map, rim))}
+        rim = {
+            place: (self._lies(place), self.link[place]) for place in map(cell, filter(on_map, rim))
+        }
+        read_passages = []
+        passage_dict = self.passage
         for y, line in enumerate(lines[1:], top):
             first, last = row(y)
             words = line.split()
@@ -420,6 +420,8 @@ class Ways:
                 self.number[place] = n
                 if n:
                     here.setdefault(n, []).append(place)
+                if place in passage_dict:
+                    read_passages.append(place)
                 place += 1
         for number in before | here.keys():
             old, cells = self.stands.pop(number, (0, ()))
@@ -431,13 +433,42 @@ class Ways:
             }
             if cells:
                 self.stands[number] = kind or old, sorted(cells)
-        new = [place for place, was in rim.items() if self._lies(place) != was]
-        for x, y in {tile_of(place + off) for place in new for off in OFF}:
-            if on_map((x, y)) and not (left <= x <= right and top <= y <= bottom):
-                self._relink(
-                    cell((x, y))
-                )  # from there steps lead into the rectangle, or no longer do
+        for place in read_passages:
+            if place in self.passage:
+                more = self.link[place] & ~self._link(place)
+                if more:
+                    self.passage[place] = more
+                else:
+                    self.passage.pop(place, None)
+        changed_rim = [
+            place for place, was in rim.items() if (self._lies(place), self.link[place]) != was
+        ]
+        relink_outside = set()
+        for place in changed_rim:
+            blocked = bool(
+                self.logic[place] & (CLOSED | MOAT | MERLON | BORDER)
+                and not (self.logic[place] & FORD)
+            )
+            p_link = self.link[place]
+            for d, off in enumerate(OFF):
+                nbr = place + off
+                nx, ny = tile_of(nbr)
+                if on_map((nx, ny)) and not (left <= nx <= right and top <= ny <= bottom):
+                    rev_bit = 1 << ((d + 4) % 8)
+                    if nbr in self.passage and (self.passage[nbr] & rev_bit):
+                        if blocked or not (p_link & (1 << d)):
+                            rem = self.passage[nbr] & ~rev_bit
+                            if rem:
+                                self.passage[nbr] = rem
+                            else:
+                                self.passage.pop(nbr, None)
+                    relink_outside.add(nbr)
+        for nbr in relink_outside:
+            self._relink(nbr)  # from there steps lead into the rectangle, or no longer do
         self._passages(here)
+        self.climbing.clear()
+        self._steep_snap = None
+        self._wet_cache.clear()
         self._rev += 1
         tick = int(head[1])
         if max(left, top) <= 0 and min(right, bottom) >= SIZE - 1:
@@ -449,12 +480,17 @@ class Ways:
         return self.logic[place], self.height[place], self.kind[place]
 
     def _shut(self, cells):
-        """Forget the passages of a building that is gone."""
+        """Forget the passages of a building that is gone or closed."""
         for place in cells:
             self.passage.pop(place, None)
             for d, off in enumerate(OFF):
-                if place + off in self.passage:
-                    self.passage[place + off] &= ~(1 << (d + 4) % 8)
+                nbr = place + off
+                if nbr in self.passage:
+                    rem = self.passage[nbr] & ~(1 << (d + 4) % 8)
+                    if rem:
+                        self.passage[nbr] = rem
+                    else:
+                        self.passage.pop(nbr, None)
 
     def _relink(self, place):
         new_bits = self._link(place) | self.passage.get(place, 0)
@@ -463,10 +499,13 @@ class Ways:
             self._rev += 1
 
     def _passages(self, numbers):
-        """Note the steps through keep doors and open gates: the map of the game has them, the rule does not."""
+        """Note the steps through keep doors, open gates, drawbridges, and siege towers: the map of
+        the game has them, the rule does not."""
         for number in numbers:
+            if number not in self.stands:
+                continue
             kind, cells = self.stands[number]
-            if kind in KEEPS or kind in GATES or kind == SIEGE_TOWER:
+            if kind in KEEPS or kind in GATES or kind in (BRIDGE, SIEGE_TOWER):
                 for place in {c + off for c in cells for off in AROUND}:
                     more = self.link[place] & ~self._link(place)
                     if more:
@@ -521,6 +560,9 @@ class Ways:
         for place in {c + off for c in changed for off in AROUND}:
             self._relink(place)
         if changed or new or gone or owner_changed or afire_changed:
+            self.climbing.clear()
+            self._steep_snap = None
+            self._wet_cache.clear()
             self._rev += 1
         return new, gone
 
@@ -587,6 +629,9 @@ class Ways:
             if kind != BRIDGE:  # below it lies the moat, at height 0
                 self.height[place] = level
         cells = [*site.values()]
+        blocked = [place for place in cells if self.logic[place] & (WALL | BUILT | KEEP | CLOSED)]
+        if blocked:
+            self._shut(blocked)
         self.stands[number] = kind, cells
         if kind not in FARMS:
             return cells
@@ -696,12 +741,18 @@ class Ways:
         """A copy of the map on which these cells of a moat are land again, low and level. source: removeMoat 0x005113F0"""
         new = copy(self)
         new.link, new.logic, new.height = self.link[:], self.logic[:], self.height[:]
+        new.passage = dict(self.passage)
         new.climbing, new._steep_snap, new._wet_cache = {}, None, {}
         new._uid = next(_WAY_IDS)
         new._rev = self._rev + 1
         for place in cells:
             new.logic[place] &= ~MOAT
             new.height[place] = LEVEL
+            if not (new.logic[place] & (KEEP | WALL)) and new.kind[place] not in (
+                KEEP_DOOR,
+                SIEGE_TOWER,
+            ):
+                new.passage.pop(place, None)
         for place in {place + off for place in cells for off in AROUND}:
             new._relink(place)
         return new
@@ -750,10 +801,14 @@ class Ways:
         alone=False,
         state=MARCH,
         climbs=False,
+        *,
+        _shut_cells=None,
     ):
         """{goal: way or None} to several goals; one search does for all of them."""
         climbs = climbs and {kind, *group} == {ASSASSIN}
-        found = self._courses(kind, start, goals, team, closed, alone, state, climbs)
+        found = self._courses(
+            kind, start, goals, team, closed, alone, state, climbs, _shut_cells=_shut_cells
+        )
         link = self._once_shut(team) if climbs else None
         return {
             goal: cells and self._timed(kind, cells, group, state, link)
@@ -761,18 +816,46 @@ class Ways:
         }
 
     def _courses(
-        self, kind, start, goals, team=None, closed=(), alone=False, state=MARCH, climbs=False
+        self,
+        kind,
+        start,
+        goals,
+        team=None,
+        closed=(),
+        alone=False,
+        state=MARCH,
+        climbs=False,
+        *,
+        _shut_cells=None,
     ):
         """{goal: the cells of the way to it, or None}."""
-        found, closed = dict.fromkeys(goals), [*closed]
+        found = dict.fromkeys(goals)
         if not on_map(start):
             return found
         if self.footing(start, start, kind) != start:
+            closed_list = closed if _shut_cells is not None else [*closed]
             for side in {self.footing(start, goal) for goal in found}:
                 there = [goal for goal in found if self.footing(start, goal) == side]
-                found.update(self._courses(kind, side, there, team, closed, alone, state, climbs))
+                found.update(
+                    self._courses(
+                        kind,
+                        side,
+                        there,
+                        team,
+                        closed_list,
+                        alone,
+                        state,
+                        climbs,
+                        _shut_cells=_shut_cells,
+                    )
+                )
             return found
-        a, shut = cell(start), {cell(tile) for tile in closed}
+        a = cell(start)
+        if _shut_cells is not None:
+            shut, shut_arr = _shut_cells
+        else:
+            shut = {(y + 2) * WIDE + x + 2 for x, y in closed} if closed else set()
+            shut_arr = None
         # source: setDestinationForUnit 0x0053D3D0, and Update<unit> when the game itself sends him to dig
         wades = kind in SOLDIERS and (self.logic[a] & MOAT or (state == DIG and not alone))
         around = {}
@@ -790,23 +873,47 @@ class Ways:
         if around:
             met = {}
             afire = self.burns or self.flames
+            use_native_spread = _native is not None and _native.enabled()
             if (alone or wades or state in (GATHER, FILL) or afire) and kind in SOLDIERS:
                 most = {z: (apart(start, goal) + 4) ** 2 * CROWDED for z, goal in around.items()}
-                met = self._spread(
-                    a, around, shut | self.taken | self.flames, most=most, far=CELLS
-                )[1]
+                shut_full = shut | self.taken | self.flames
+                nat_met = (
+                    _native.ways_spread_paths(
+                        self.link, a, around.keys(), shut=shut_full, most=most, far=CELLS
+                    )
+                    if use_native_spread
+                    else None
+                )
+                met = (
+                    nat_met
+                    if nat_met is not None
+                    else self._spread(a, around, shut_full, most=most, far=CELLS)[1]
+                )
             left = around.keys() - met.keys()
             if left and wades:
                 left = self._ashore(a, left)
             if left and wades:
                 met.update(self._evenly(a, left, shut, self._wet(), self._wet(back=True), WADES))
             elif left:
-                met.update(self._spread(a, left, shut)[1])
+                nat_shut = shut_arr if shut_arr is not None else shut
+                nat_met = (
+                    _native.ways_spread_paths(self.link, a, left, shut=nat_shut, far=LONGEST)
+                    if use_native_spread
+                    else None
+                )
+                met.update(nat_met if nat_met is not None else self._spread(a, left, shut)[1])
             up = {z for z, cells in met.items() if cells and any(map(self._up, cells))}
             if up and kind in GROUND_ONLY:
                 below = self._evenly(a, up, shut | self._tops(), self.link, self.link)
                 if len(below) < len(up):  # over the wall after all, and then through the crowd
-                    met.update(self._spread(a, up - below.keys(), shut)[1])
+                    rem_up = up - below.keys()
+                    nat_shut = shut_arr if shut_arr is not None else shut
+                    nat_met = (
+                        _native.ways_spread_paths(self.link, a, rem_up, shut=nat_shut, far=LONGEST)
+                        if use_native_spread
+                        else None
+                    )
+                    met.update(nat_met if nat_met is not None else self._spread(a, rem_up, shut)[1])
                 met.update(below)
             for z, cells in met.items():
                 found[around[z]] = cells

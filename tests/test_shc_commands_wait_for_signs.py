@@ -590,25 +590,32 @@ def test_a_file_counts_as_free_while_others_read_it_but_not_while_one_writes_it(
 
 def uses_of_the_tool(root):
     """(file, line, name) of every `shc.<name>` in code that imports the tool from selfaware.game.ucp."""
+    import unicodedata
+
     found = []
     for path in sorted(root.rglob("*.py")):
+        source = path.read_text(encoding="utf-8", errors="replace")
+        norm = source if source.isascii() else unicodedata.normalize("NFKC", source)
+        if "selfaware" not in norm or "ucp" not in norm or "shc" not in norm:
+            continue
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+            tree = ast.parse(source)
         except SyntaxError:
             continue
-        imports = any(
-            isinstance(node, ast.ImportFrom)
-            and node.module == "selfaware.game.ucp"
-            and any(alias.name == "shc" and alias.asname in (None, "shc") for alias in node.names)
+        aliases = {
+            alias.asname or alias.name
             for node in ast.walk(tree)
-        )
-        if imports:
+            if isinstance(node, ast.ImportFrom) and node.module == "selfaware.game.ucp"
+            for alias in node.names
+            if alias.name == "shc"
+        }
+        if aliases:
             found += [
                 (path.relative_to(REPO).as_posix(), node.lineno, node.attr)
                 for node in ast.walk(tree)
                 if isinstance(node, ast.Attribute)
                 and isinstance(node.value, ast.Name)
-                and node.value.id == "shc"
+                and node.value.id in aliases
             ]
     return found
 
@@ -619,6 +626,15 @@ def test_no_code_in_the_repo_uses_a_name_the_tool_no_longer_has():
     assert len(uses) > 100, "the scan found too little to prove anything: %d uses" % len(uses)
     gone = ["%s:%d shc.%s" % use for use in uses if not hasattr(shc, use[2])]
     assert gone == []
+
+
+def test_uses_of_the_tool_handles_spaced_and_unicode_imports(tmp_path, monkeypatch):
+    import sys
+
+    probe = tmp_path / "spaced.py"
+    probe.write_text("from selfaware . game . ucp import shc\nshc.missing_fn()\n", encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "REPO", tmp_path)
+    assert uses_of_the_tool(tmp_path) == [("spaced.py", 2, "missing_fn")]
 
 
 # ---------------------------------------------------------------- no clock

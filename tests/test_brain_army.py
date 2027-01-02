@@ -111,8 +111,12 @@ def test_she_raises_nobody_without_a_need_and_no_archers_for_a_number():
     # Daniel 24.12.2026: a unit without an intention is not to be raised - 51 swordsmen stood at tick 12000 of team probe 9.
     # And on 30.12.2026: no archers whom nobody needs
     for archers in (0, ARCHERS_HOME):
-        assert recruit(archers=archers, gold=99999, tick=LATE) is None  # source: made up for this test
-        assert army.needs(castle(archers=archers, gold=99999)) == []  # source: made up for this test
+        assert (
+            recruit(archers=archers, gold=99999, tick=LATE) is None
+        )  # source: made up for this test
+        assert (
+            army.needs(castle(archers=archers, gold=99999)) == []
+        )  # source: made up for this test
 
 
 def test_every_recruit_is_for_a_need_that_is_open_and_the_order_names_it():
@@ -364,8 +368,12 @@ def test_her_men_who_are_out_against_an_enemy_count_against_his_army_as_at_home(
 
 
 def test_how_long_a_peasant_takes_to_come_to_her_fire():
-    # the game's clock of arrivals goes from 2000 to 4000, at 40 a tick at best (popularity_rules.json, arrivals.clock)
+    # OpenSHC clock of arrivals: threshold 4000, resets to 2000 after each spawn (span 2000 steady-state, 4000 from 0)
     assert army.ticks_per_peasant(100) == 50 and army.ticks_per_peasant(50) == 200
+    assert (
+        army.ticks_per_peasant(100, first_from_zero=True) == 100
+        and army.ticks_per_peasant(50, first_from_zero=True) == 400
+    )
     assert army.ticks_per_peasant(49) is None  # below 50 nobody comes
 
 
@@ -824,6 +832,17 @@ def every_kind_of_order():
     yield from harrying()[1]
     # and those who open the castle of an enemy for her assassins
     yield from behind_slaves()[1]
+    # combined-arms frontline assault and horse-archer harassment when campaign_enabled
+    yield from army.Council().decide(dict(picture(MEN), campaign_enabled=True))
+    ha_units = [unit(801 + i, HERS, 74, HOME) for i in range(6)]
+    yield from army.Council().decide(
+        dict(
+            picture(
+                MEN[:4], others=ha_units + [unit(850 + i, HERS, ARCHER, HOME) for i in range(8)]
+            ),
+            campaign_enabled=True,
+        )
+    )
 
 
 BEHIND_WATER = Ground(
@@ -1548,11 +1567,21 @@ def test_an_assassin_who_stands_idle_before_his_house_hears_his_order_again():
 
 
 def test_who_shoots_from_where_he_stands_has_heard_his_order_and_so_has_who_guards():
-    council, s = army.Council(), dict(picture(), idle=ARCHERS, goes=dict.fromkeys(ARCHERS, STAGE))
+    council = army.Council()
+    s = dict(
+        picture(),
+        idle=ARCHERS,
+        goes=dict.fromkeys(ARCHERS, STAGE),
+        hostile={701: off(HOME, 25), 702: off(HOME, 90)},
+    )
     council.told = dict.fromkeys(ARCHERS + [101], [0, None, 0])
     council.pictures = 9
     archer = ARCHERS[0]
+    # In-range shooter standing idle is actively shooting (not lost); moving shooter going wrong way IS lost
     assert not council._lost(s, archer, "attack", 701) and council._lost(s, archer, "move", HOME)
+    # Wave 7B (OpenSHC acquireShootTarget.cpp:104-110): idle shooter with out-of-range or absent target IS lost!
+    assert council._lost(s, archer, "attack", 702)
+    assert council._lost(s, archer, "attack", 703)
     assert not council._lost(s, archer, "guard", HOME)
     assert council._lost(dict(s, idle=[101]), 101, "attack", 701)
     # who has just been told, or never, has not lost anything
@@ -2150,12 +2179,16 @@ def test_against_horse_archers_she_keeps_the_gold_for_those_who_get_at_them_not_
     kind, number = army.against_army({RIDER: 12})
     assert kind == ASSASSIN and army.battle.wins({kind: number}, {RIDER: 12}, army.FIGHT)
     price = number * army.PRICE[kind]
-    assert price <= army.watch_chest(s) < price + army.PRICE[SWORDSMAN]  # her four swordsmen are no help
+    assert (
+        price <= army.watch_chest(s) < price + army.PRICE[SWORDSMAN]
+    )  # her four swordsmen are no help
     # those of the right kind on their way count
     assert army.watch_need(dict(s, coming={kind: number})) == (0, NEAREST, 12)
     # the largest army is the one that takes most of her gold, riders among them
     assert army.harder({RIDER: 12}, {SWORDSMAN: 1}) and not army.harder({RIDER: 1}, {SWORDSMAN: 12})
-    assert army.swordsmen_against({RIDER: 12, SWORDSMAN: 2}) == army.swordsmen_against({SWORDSMAN: 2})
+    assert army.swordsmen_against({RIDER: 12, SWORDSMAN: 2}) == army.swordsmen_against(
+        {SWORDSMAN: 2}
+    )
     # and at once when they come: whoever wins, for the smallest part of what she has
     assert army.cheapest({RIDER: 12}, {}, 0, 5000, 20)[0] != SWORDSMAN
 
@@ -2183,19 +2216,31 @@ def test_against_riders_among_walkers_each_goes_at_those_he_gets_at():
     hers = [unit(MEN[n], HERS, SWORDSMAN if n < 4 else ASSASSIN, off(HOME, 3)) for n in range(10)]
     guard = [one["nr"] for one in hers]
     s = picture((), others=[*hers, *riders, slave])
-    sent = {order["target"]: men for men, order in army.Council()._spread(s, guard, [*riders, slave]) if men}
+    sent = {
+        order["target"]: men
+        for men, order in army.Council()._spread(s, guard, [*riders, slave])
+        if men
+    }
     assert set(sent) == {one["nr"] for one in [*riders, slave]}
     assert sent[720] == guard[:4]  # the swordsmen
     assert sorted(nr for foe, men in sent.items() if foe != 720 for nr in men) == guard[4:]
     # too few who get at riders: the swordsmen still go at the slave, and nobody is left out
     few = guard[:5]
-    sent = {order["target"]: men for men, order in army.Council()._spread(s, few, [*riders, slave]) if men}
+    sent = {
+        order["target"]: men
+        for men, order in army.Council()._spread(s, few, [*riders, slave])
+        if men
+    }
     assert sorted(nr for men in sent.values() for nr in men) == few and sent[720] == guard[:4]
     # the assassin stands nearer to the slave, but the rider is one only he gets at
     slave = unit(720, NEAREST, SLAVE, off(HOME, 5))
     two = [unit(MEN[0], HERS, SWORDSMAN, off(HOME, 1)), unit(MEN[1], HERS, ASSASSIN, off(HOME, 4))]
     s = picture((), others=[*two, riders[0], slave])
-    sent = {order["target"]: men for men, order in army.Council()._spread(s, MEN[:2], [riders[0], slave]) if men}
+    sent = {
+        order["target"]: men
+        for men, order in army.Council()._spread(s, MEN[:2], [riders[0], slave])
+        if men
+    }
     assert sent == {720: [MEN[0]], 700: [MEN[1]]}
 
 
@@ -2205,7 +2250,9 @@ def test_assassins_who_are_out_against_him_already_count_against_his_riders():
     kind, number = army.against_army({RIDER: 12})
     assert kind == ASSASSIN and army.watch_chest(s) > 0
     assert army.watch_chest(dict(s, out={NEAREST: number})) == 0
-    assert army.watch_chest(dict(s, out={4: number})) == army.watch_chest(s)  # out against somebody else
+    assert army.watch_chest(dict(s, out={4: number})) == army.watch_chest(
+        s
+    )  # out against somebody else
 
 
 def test_the_gold_for_her_defence_is_what_the_swordsmen_against_the_stronger_of_his_armies_would_cost():
@@ -3053,7 +3100,10 @@ def test_what_goes_wrong_in_a_strike_or_a_raid_costs_her_no_other_order(part, na
     getattr(council, part).decide = broken
     seen = with_houses(picture(others=[*assassins(off(KEEPS[NEAREST], 30)), raider(701)]))
     orders = council.decide(seen)
-    assert council.trouble == [(name, "KeyError: %d" % NEAREST)]
+    assert len(council.trouble) == 1
+    assert council.trouble[0][0] == name
+    assert council.trouble[0][1].startswith("KeyError (test_brain_army.py:")
+    assert council.trouble[0][1].endswith(f"): {NEAREST}")
     assert [o["verb"] for o in orders if o["mode"] == "defend"] == ["attack"]
     assert not [o for o in orders if o["mode"] == name]
     # it is over with the next picture that goes well
@@ -3423,8 +3473,17 @@ def test_her_mounted_archers_ride_at_the_farmers_of_an_enemy_and_get_no_other_or
     council, orders = harrying()
     assert council.trouble == []
     (order,) = [o for o in orders if set(o["units"]) & {901, 902, 903, 904}]
-    assert (order["mode"], order["verb"], order["because"]["reason"]) == ("strike", "move", "harries")
-    assert order["because"]["place"] == NEAREST and council.riders.out == set(order["units"]) == {901, 902, 903, 904}
+    assert (order["mode"], order["verb"], order["because"]["reason"]) == (
+        "strike",
+        "move",
+        "harries",
+    )
+    assert order["because"]["place"] == NEAREST and council.riders.out == set(order["units"]) == {
+        901,
+        902,
+        903,
+        904,
+    }
 
 
 def test_her_riders_who_are_out_are_not_offered_to_the_strike():
@@ -3443,7 +3502,9 @@ def test_nobody_leads_her_riders_home_while_they_are_out():
         council, field = army.Council(), off(KEEPS[NEAREST], 70)
         council._way_home = lambda _scene, _kind, _here, goal, *_: (goal, [goal], ())
         mounted = [unit(901 + n, HERS, army.riders.RIDER, off(HOME, 60)) for n in range(4)]
-        farmers = [unit(981 + n, NEAREST, 13, (field[0] + n, field[1])) for n in range(6 if out else 0)]
+        farmers = [
+            unit(981 + n, NEAREST, 13, (field[0] + n, field[1])) for n in range(6 if out else 0)
+        ]
         seen = picture((), others=mounted + farmers, ranged=())
         council.decide(dict(seen, ground=list, scene=lambda: None))
         assert council.trouble == [] and bool(council.riders.out) == out
@@ -3488,7 +3549,9 @@ def test_her_assassins_wait_out_of_sight_while_her_shooters_shoot_theirs_down(mo
     three = range(961, 964)
     # With the health of only the men at this house the original offer no longer pays.
     assert does({}, three) == "wait"
-    monkeypatch.setitem(army.raid.WORTH, 19, 300)  # source: synthetic profitable granary for the escort comparison
+    monkeypatch.setitem(
+        army.raid.WORTH, 19, 300
+    )  # source: synthetic profitable granary for the escort comparison
     assert does({}) == "hunt" and does({}, three) == "wave"
     assert does({NEAREST: (10.0, 1000.0)}, three) == "covered"
     assert does({4: (10.0, 1000.0)}, three) == "wave"  # that is at another castle
@@ -3655,3 +3718,1305 @@ def test_her_lord_goes_back_when_it_tips_and_when_nobody_is_left():
 
 def test_her_lord_does_not_go_to_other_castles():
     assert of_her_lord(army.Council().decide(her_lord([THE_LORD], his=1))) == []
+
+
+# --- Astra P1-#3, P1-#4 & Opus #4: Defense lock, OpenSHC taxonomy, garrison exclusion & live FIGHT overlay ---
+
+
+def _campaign_picture(
+    *,
+    melee_count=16,
+    xbow_count=10,
+    ha_count=8,
+    defence=None,
+    hostile=None,
+    hostile_kinds=None,
+    **overrides,
+):
+    melee_ids = list(range(101, 101 + melee_count))
+    xbow_ids = list(range(201, 201 + xbow_count))
+    ha_ids = list(range(301, 301 + ha_count))
+    positions = {
+        **{nr: (60, 190) for nr in melee_ids},
+        **{nr: (62, 192) for nr in xbow_ids},
+        **{nr: (64, 194) for nr in ha_ids},
+    }
+    kinds = {
+        **{nr: army.ARAB_SWORDSMAN for nr in melee_ids},
+        **{nr: 23 for nr in xbow_ids},
+        **{nr: 74 for nr in ha_ids},
+    }
+    s = {
+        "tick": 12000,
+        "me": 1,
+        "blind": False,
+        "campaign_enabled": True,
+        "home": (63, 192),
+        "enemies": [2, 3],
+        "allies": [],
+        "keeps": {1: (63, 192), 2: (330, 60), 3: (200, 340)},
+        "defence": defence if defence is not None else {2: 45, 3: 10},
+        "army": {"melee": melee_ids, "ranged": xbow_ids + ha_ids, "raiders": []},
+        "positions": positions,
+        "kinds": kinds,
+        "hostile": hostile if hostile is not None else {901: (202, 338), 902: (205, 335)},
+        "hostile_kinds": hostile_kinds if hostile_kinds is not None else {901: 23, 902: 27},
+        "enemy_lords": {3: 999},
+        "threats": {},
+        "approaching": {},
+        "approaching_kinds": {},
+        "bands": [],
+        "idle": melee_ids + xbow_ids + ha_ids,
+        "goes": {},
+        "at_ease": set(),
+        "strolls": set(),
+        "fights": {},
+        "unsent": [],
+        "recruits": [],
+        "health": {nr: 20000 for nr in melee_ids},
+        "lord_unit": None,
+        "lord_guard": None,
+        "home_kinds": {23: xbow_count, 74: ha_count},
+        "houses": None,
+        "estate": (),
+        "shooters": [],
+        "foes": [],
+        "claimed": {},
+        "guards": {},
+        "guard_kinds": {},
+        "allies_at_kinds": {},
+        "defence_kinds": {2: {}, 3: {}},
+        "field_kinds": {2: {}, 3: {}},
+    }
+    s.update(overrides)
+    return s
+
+
+def test_campaign_defense_lock_suppress_offense_and_emergency_locks():
+    """Astra P1 #3: `_campaign()` MUST emit zero orders whenever `suppress_offense`,
+    `emergency_defense`, `hold_offense`, or a sandwich lock is active."""
+    base = _campaign_picture()
+    rest_melee = base["army"]["melee"]
+    rest_ranged = base["army"]["ranged"]
+
+    # Sanity baseline: unlocked campaign launches assault
+    c_open = army.Council()
+    assert c_open._campaign(base, rest_melee, rest_ranged)
+    assert c_open.campaign_out
+
+    # 1. Diplomacy SandwichAssessment with suppress_offense=True (actual field name, NOT `.locked`!)
+    sandwich_lock = army.diplomacy.SandwichAssessment(
+        sandwiched=True,
+        castle_first_lock=True,
+        suppress_offense=True,
+        active_neighbors=(2, 3),
+        defense_budget_ratio=0.75,
+        reason="sandwiched_by_2_neighbors_lock_castle_first",
+    )
+    c_sw = army.Council()
+    c_sw.sandwich = sandwich_lock
+    assert c_sw._campaign(base, rest_melee, rest_ranged) == []
+    assert c_sw.campaign_out == set()
+    assert c_sw._campaign_target is None
+
+    # 2. Full Council.decide() when two neighbors are actively approaching (triggers evaluate_ffa sandwich)
+    s_pinched = _campaign_picture(approaching={2: 10, 3: 10})
+    c_pinched = army.Council()
+    orders_pinched = c_pinched.decide(s_pinched)
+    assert c_pinched.sandwich is not None and c_pinched.sandwich.suppress_offense is True
+    assert not [
+        o
+        for o in orders_pinched
+        if o["because"]["reason"] in ("campaign_assault", "campaign_harass")
+    ]
+    assert c_pinched.campaign_out == set()
+
+    # 3. Direct state locks: suppress_offense, emergency_defense, hold_offense, defense_lock
+    for lock_kwargs in (
+        {"suppress_offense": True},
+        {"emergency_defense": True},
+        {"hold_offense": True},
+        {"mind_emergency_defense": True},
+        {"defense_lock": sandwich_lock},
+        {"defense_lock": {"suppress_offense": True}},
+    ):
+        c_locked = army.Council()
+        s_locked = _campaign_picture(**lock_kwargs)
+        assert c_locked._campaign(s_locked, rest_melee, rest_ranged) == [], lock_kwargs
+        assert c_locked.campaign_out == set(), lock_kwargs
+
+
+def test_campaign_openshc_unit_taxonomy_garrison_exclusion_and_mind_gating():
+    """Astra P1 #4: Verified OpenSHC unit IDs (zero Trader/Deer/Lion/Dog), strict garrison
+    exclusion (never pull tower Crossbowmen), and Mind campaign gating knobs."""
+    # Exact verified OpenSHC UnitType.hpp combat & siege taxonomy
+    assert army._CAMPAIGN_SIEGE == frozenset({39, 40, 41, 58, 59, 60, 61, 77})
+    assert army._CAMPAIGN_RANGED == frozenset({22, 23, 70, 72, 74, 76})
+    assert army._CAMPAIGN_MELEE == frozenset({24, 25, 26, 27, 28, 37, 75})
+    all_campaign_types = army._CAMPAIGN_SIEGE | army._CAMPAIGN_RANGED | army._CAMPAIGN_MELEE
+    assert len(all_campaign_types) == (
+        len(army._CAMPAIGN_SIEGE) + len(army._CAMPAIGN_RANGED) + len(army._CAMPAIGN_MELEE)
+    )
+    # Zero wildlife, traders, animals, peasants, assassins, or slaves!
+    forbidden = {1, 3, 42, 43, 44, 45, 46, 47, 51, 55, 62, 67, 68, 69, 71, 73}
+    assert all_campaign_types.isdisjoint(forbidden)
+
+    # Exposed Catapult (39) is prioritized over closer Trader (42), Deer (44), Lion (45), Caged Dog (67):
+    # (a) Out-of-range horse archers MUST issue `move` into weapon range (OpenSHC acquireShootTarget.cpp:104-110
+    #     silently idles human shooters on out-of-range `attack`!), targeting catapult 920's standoff tile.
+    s_harass = _campaign_picture(
+        melee_count=4,
+        xbow_count=8,
+        ha_count=8,
+        hostile={
+            910: (190, 315),  # closer wildlife/civilian
+            911: (192, 315),
+            912: (194, 315),
+            913: (196, 315),
+            920: (185, 305),  # real Catapult (UT_S_CATAPULT = 39)
+        },
+        hostile_kinds={910: 42, 911: 44, 912: 45, 913: 67, 920: 39},
+    )
+    c_harass = army.Council()
+    harass_orders = [
+        o for o in c_harass.decide(s_harass) if o["because"]["reason"] == "campaign_harass"
+    ]
+    assert harass_orders
+    assert harass_orders[0]["verb"] == "move"
+    wp = harass_orders[0]["to"]
+    assert math.hypot(wp[0] - 185, wp[1] - 305) <= 51.0
+
+    # (b) Once inside weapon range of catapult 920, horse archers issue `attack` prioritizing 920
+    #     over closer wildlife/civilians 910..913!
+    in_range_pos = dict(s_harass["positions"])
+    for nr in range(301, 309):
+        in_range_pos[nr] = (165, 285)
+    s_harass_close = dict(s_harass, positions=in_range_pos, tick=12200)
+    harass_close_orders = [
+        o for o in c_harass.decide(s_harass_close) if o["because"]["reason"] == "campaign_harass"
+    ]
+    assert harass_close_orders
+    assert harass_close_orders[0]["verb"] == "attack" and harass_close_orders[0]["target"] == 920
+
+    # Garrison exclusion: stationed tower Crossbowmen (201..208) & gatehouse Swordsmen (101..104)
+    # are NEVER drafted into campaigns or pulled off their towers by decide()!
+    tower_xbows = set(range(201, 209))
+    gate_swords = set(range(101, 105))
+    garrisoned = tower_xbows | gate_swords
+    s_garr = _campaign_picture(garrisoned_units=garrisoned)
+    c_garr = army.Council()
+    orders_garr = c_garr.decide(s_garr)
+    assert c_garr.campaign_out, "Excess ungarrisoned units should still launch campaign"
+    assert c_garr.campaign_out.isdisjoint(garrisoned)
+    ordered_units = {nr for o in orders_garr for nr in o["units"]}
+    assert ordered_units.isdisjoint(garrisoned)
+
+    # Garrison exclusion in Horse-Archer harass mode too (garrisoned HA never drafted!)
+    garrisoned_ha = {301, 302}
+    s_ha_garr = _campaign_picture(
+        melee_count=4,
+        xbow_count=8,
+        ha_count=8,
+        garrisoned_units=tower_xbows | garrisoned_ha,
+    )
+    c_ha_garr = army.Council()
+    ha_orders = c_ha_garr.decide(s_ha_garr)
+    assert c_ha_garr.campaign_out == set(range(303, 309))
+    assert {nr for o in ha_orders for nr in o["units"]}.isdisjoint(tower_xbows | garrisoned_ha)
+
+    # Mind gating: campaign_min_army, campaign_assault_enabled, campaign_harass_enabled
+    s_high_min = _campaign_picture(campaign_min_army=30)
+    c_min = army.Council()
+    assert not [o for o in c_min.decide(s_high_min) if o["because"]["reason"] == "campaign_assault"]
+
+    s_no_assault = _campaign_picture(campaign_assault_enabled=False, campaign_harass_enabled=True)
+    c_na = army.Council()
+    na_orders = c_na.decide(s_no_assault)
+    assert not [o for o in na_orders if o["because"]["reason"] == "campaign_assault"]
+    assert [o for o in na_orders if o["because"]["reason"] == "campaign_harass"]
+
+    s_no_harass = _campaign_picture(
+        melee_count=4,
+        campaign_assault_enabled=False,
+        campaign_harass_enabled=False,
+    )
+    c_nh = army.Council()
+    assert not [
+        o
+        for o in c_nh.decide(s_no_harass)
+        if o["because"]["reason"] in ("campaign_assault", "campaign_harass")
+    ]
+
+
+def test_fight_for_rules_ascension_overlay_pure_cached_and_council_wiring():
+    """Opus Priority #4: `fight_for_rules(ascension_rules)` reflects Ascension Arab Swordsman
+    42,000 HP vs Vanilla 20,000 HP without mutating global `FIGHT`."""
+    import copy
+
+    from ai.corpus.probe import from_rebalancer_json
+    from ai.corpus.schema import VANILLA, VANILLA_COMBAT, combat_rules_from_ruleset
+
+    global_snapshot = copy.deepcopy(army.FIGHT)
+
+    # None & Vanilla return global FIGHT unchanged
+    assert army.fight_for_rules(None) is army.FIGHT
+    assert army.fight_for_rules(VANILLA) is army.FIGHT
+    assert army.fight_for_rules(VANILLA_COMBAT) is army.FIGHT
+
+    # Economic-only mod with zero combat changes also returns global FIGHT
+    eco_only = from_rebalancer_json({"resources": {"Wood": {"buy": 25}}}, name="eco_only")
+    assert army.fight_for_rules(eco_only) is army.FIGHT
+
+    # Ascension 1.2.0 unit stat overlay (Arab Swordsman: 42,000 HP, 400 arrow, 3,200 xbow, 140 melee)
+    asc_rules = from_rebalancer_json(
+        {
+            "units": {
+                "Arabian swordsman": {
+                    "goldCost": 140,
+                    "health": 42000,
+                    "arrowDamage": 400,
+                    "xbowDamage": 3200,
+                    "stoneDamage": 210,
+                    "baseMeleeDamage": 140,
+                }
+            },
+            "ranges": {
+                "archer_range": 40,
+                "xbow_range": 40,
+                "arabbow_range": 40,
+                "horse_archer_range": 40,
+            },
+        },
+        name="ascension_120_test",
+    )
+    asc_fight = army.fight_for_rules(asc_rules)
+    assert asc_fight is not army.FIGHT
+    assert army.fight_for_rules(asc_rules) is asc_fight  # cached identity for battle.FOUGHT!
+
+    assert asc_fight["health"][75] == 42000
+    assert army.FIGHT["health"][75] == 20000
+    assert asc_fight["melee"][75][27] == 140
+    assert army.FIGHT["melee"][75][27] == 50
+    assert asc_fight["shots"][22][75] == pytest.approx(400 / 1500.0, abs=1e-4)
+    assert asc_fight["shots"][23][75] == pytest.approx(3200 / 8000.0, abs=1e-4)
+    assert asc_fight["reach"][23] == 40 and army.FIGHT["reach"][23] == 54
+
+    # CombatRules derived from Ascension ruleset overlays identically
+    asc_combat = combat_rules_from_ruleset(asc_rules)
+    asc_combat_fight = army.fight_for_rules(asc_combat)
+    assert asc_combat_fight["health"][75] == 42000
+    assert asc_combat_fight["melee"][75][27] == 140
+    assert asc_combat_fight["shots"][23][75] == pytest.approx(3200 / 8000.0, abs=1e-4)
+
+    # Battle & army entrypoints respect optional `fight` / `rules`
+    vanilla_needed = army.swordsmen_against({27: 10})
+    asc_needed = army.swordsmen_against({27: 10}, fight=asc_fight)
+    assert asc_needed < vanilla_needed
+
+    c_asc = army.Council(rules=asc_rules)
+    assert c_asc._fight() is asc_fight
+    assert c_asc._fight({"rules": VANILLA}) is army.FIGHT
+    assert army.Council(fight=asc_fight)._fight() is asc_fight
+
+    # Global FIGHT table was NEVER mutated!
+    assert army.FIGHT == global_snapshot
+
+
+def test_suppress_offense_blocks_6_slave_raid_strikes_and_part_logs_crash_site():
+    """Astra P1: `suppress_offense=True` (and defense locks) MUST block raids AND strikes
+    AND campaign in `Council.decide()`, and `Council._part()` MUST log concise file:line."""
+    # Baseline: unlocked 6-slave raid fixture DOES dispatch a raid
+    raid_pic = with_houses(picture(others=slaves()), HIS_GRANARY, HIS_MARKET)
+    unlocked_council, unlocked_orders = set_off(picture(others=slaves()), HIS_GRANARY, HIS_MARKET)
+    assert on_raid(unlocked_orders), "baseline 6-slave raid fixture must dispatch when unlocked"
+    assert unlocked_council.raids.goals
+
+    # With suppress_offense=True (and every equivalent offense-lock knob), 6 slaves MUST NOT raid!
+    for lock_kwargs in (
+        {"suppress_offense": True},
+        {"hold_offense": True},
+        {"emergency_defense": True},
+        {"mind_emergency_defense": True},
+        {"defense_lock": {"suppress_offense": True}},
+    ):
+        c_locked = army.Council()
+        raid_called = []
+        orig_raid = c_locked._raid
+        c_locked._raid = lambda seen, _orig=orig_raid, _log=raid_called: (
+            _log.append(True) or _orig(seen)
+        )
+        strike_called = []
+        orig_strike = c_locked._strike
+        c_locked._strike = lambda seen, _orig=orig_strike, _log=strike_called: (
+            _log.append(True) or _orig(seen)
+        )
+        orders_locked = []
+        for tick in range(EARLY, EARLY + 400, 40):
+            seen_locked = dict(raid_pic, tick=tick, **lock_kwargs)
+            orders_locked.extend(c_locked.decide(seen_locked))
+        assert on_raid(orders_locked) == [], lock_kwargs
+        assert raid_called == [], lock_kwargs
+        assert strike_called == [], lock_kwargs
+        assert not c_locked.raids.goals, lock_kwargs
+
+    # Council._part preserves exact concise crash site `(filename:lineno)` in self.trouble
+    c_err = army.Council()
+
+    def _boom(_seen):
+        return [][0]
+
+    assert c_err._part("raid", _boom, raid_pic) == []
+    assert len(c_err.trouble) == 1
+    part_name, detail = c_err.trouble[0]
+    assert part_name == "raid"
+    assert detail.startswith("IndexError (test_brain_army.py:")
+    assert detail.endswith("): list index out of range")
+
+
+# --- Wave 4: Persistent Campaign Ownership, Coalition vs FFA & Live Speed Propagation ---
+
+
+def test_wave4_persistent_campaign_non_recall_on_minor_raids_and_strict_recall_rules():
+    """Wave 4 P1: Reproduces Ascension 2v2 tick-1442/1557 non-recall + audits all 5 recall rules."""
+    # Launch 22-unit campaign (12 melee + 10 ranged), leaving 4 melee + 8 ranged = 12 home garrison.
+    base = _campaign_picture(tick=1400, melee_count=16, xbow_count=10, ha_count=8)
+    c = army.Council()
+    launch_orders = c.decide(base)
+    committed = set(c._campaign_state.unit_ids)
+    assert len(committed) == 22
+    assert c._campaign_state.target == 3
+    assert c._campaign_state.launch_tick == 1400
+    assert c._campaign_state.last_recall_reason is None
+    assert any(o["because"]["reason"] == "campaign_assault" for o in launch_orders)
+
+    # Advance committed wave halfway toward enemy keep (march phase, dist_home > 25)
+    def _moved_pic(tick, pos=(130, 260), **extra):
+        pic = _campaign_picture(tick=tick, melee_count=16, xbow_count=10, ha_count=8, **extra)
+        pic["positions"] = dict(pic["positions"])
+        for nr in committed:
+            pic["positions"][nr] = pos
+        return pic
+
+    # Tick 1442 & 1557: BOTH a distant incoming band (_comes == True) AND 2 minor raiders at home!
+    # Dedicated home garrison (12 defenders) covers 2 raiders (2 <= 1.25 * 12 = 15) -> ZERO recall!
+    distant_band = {
+        "owner": 2,
+        "units": [950, 951, 952, 953],
+        "kinds": {army.ARAB_SWORDSMAN: 4},
+        "centre": (220, 120),
+        "tiles": {950: (220, 120)},
+        "walks": True,
+        "heads_for": 1,
+        "at_her_keep": False,
+        "reaches_her": False,
+        "comes": True,
+    }
+    minor_raiders = [
+        {"nr": 960, "owner": 2, "type": army.SLAVE, "x": 70, "y": 195},
+        {"nr": 961, "owner": 2, "type": army.SLAVE, "x": 72, "y": 195},
+    ]
+    for tick, pos in ((1442, (125, 255)), (1557, (145, 280))):
+        pic_raid = _moved_pic(
+            tick,
+            pos=pos,
+            bands=[distant_band],
+            threats={1: minor_raiders},
+            hostile={901: (202, 338), 960: (70, 195), 961: (72, 195)},
+            hostile_kinds={901: 23, 960: army.SLAVE, 961: army.SLAVE},
+        )
+        orders = c.decide(pic_raid)
+        assert c._campaign_state.unit_ids == committed
+        assert c._campaign_state.target == 3
+        assert c._campaign_state.phase == "march"
+        assert c._campaign_state.last_recall_reason is None
+        # Committed units NEVER receive guard_home, threat_at_home, or raid_at_home!
+        for o in orders:
+            if o["because"]["reason"] in ("guard_home", "threat_at_home", "raid_at_home"):
+                assert set(o["units"]).isdisjoint(committed)
+
+    # Brief blind tick preserves committed campaign ownership intact
+    assert c.decide(dict(_moved_pic(1600, pos=(150, 285)), blind=True)) == []
+    assert c._campaign_state.unit_ids == committed
+
+    # Recall Rule 1: Target eliminated
+    c_elim = army.Council()
+    c_elim.decide(base)
+    c_elim.decide(_campaign_picture(tick=1500, enemies=[2], keeps={1: (63, 192), 2: (330, 60)}))
+    assert c_elim._campaign_state.last_recall_reason == "target_eliminated"
+    assert not c_elim._campaign_state.unit_ids
+
+    # Recall Rule 2: Explicit emergency defense lock
+    for lock_kw in ({"emergency_defense": True}, {"suppress_offense": True}, {"home_crisis": True}):
+        c_lock = army.Council()
+        c_lock.decide(base)
+        c_lock.decide(_moved_pic(1500, **lock_kw))
+        assert c_lock._campaign_state.last_recall_reason == "emergency_defense_lock"
+        assert not c_lock._campaign_state.unit_ids
+
+    # Recall Rule 3: Severe home defense shortfall (20 threats > 1.25 * 12 home defenders = 15)
+    c_short = army.Council()
+    c_short.decide(base)
+    massive_threats = [
+        {"nr": 800 + i, "owner": 2, "type": army.ARAB_SWORDSMAN, "x": 65 + (i % 5), "y": 195}
+        for i in range(20)
+    ]
+    c_short.decide(
+        _moved_pic(
+            1500,
+            threats={1: massive_threats},
+            hostile={u["nr"]: (u["x"], u["y"]) for u in massive_threats},
+            hostile_kinds={u["nr"]: army.ARAB_SWORDSMAN for u in massive_threats},
+        )
+    )
+    assert c_short._campaign_state.last_recall_reason == "severe_home_shortfall"
+    assert not c_short._campaign_state.unit_ids
+
+    # Recall Rule 4: Force attrited below continuation floor (< max(4, 12 // 2) = 6)
+    c_attr = army.Council()
+    c_attr.decide(base)
+    survivors = sorted(c_attr._campaign_state.unit_ids)[:5]
+    pic_attr = _moved_pic(1600)
+    pic_attr["army"] = {
+        "melee": [nr for nr in survivors if nr in pic_attr["army"]["melee"]],
+        "ranged": [nr for nr in survivors if nr in pic_attr["army"]["ranged"]],
+        "raiders": [],
+    }
+    c_attr.decide(pic_attr)
+    assert c_attr._campaign_state.last_recall_reason == "force_attrited"
+    assert not c_attr._campaign_state.unit_ids
+
+    # Recall Rule 5: Extended stall (> 2500 ticks with zero progress and zero combat)
+    c_stall = army.Council()
+    c_stall.decide(base)
+    c_stall.decide(_moved_pic(1500, pos=(130, 260)))
+    assert c_stall._campaign_state.unit_ids == committed
+    c_stall.decide(_moved_pic(1500 + 2500, pos=(130, 260)))
+    assert c_stall._campaign_state.unit_ids == committed  # <= 2500 ticks still ok
+    c_stall.decide(_moved_pic(1500 + 2501, pos=(130, 260)))
+    assert c_stall._campaign_state.last_recall_reason == "campaign_stalled"
+    assert not c_stall._campaign_state.unit_ids
+
+
+def test_wave4_campaign_reinforcement_batching_no_one_man_trickling():
+    """Wave 4 P1: Active marching campaigns MUST batch reinforcements (no 1-man trickling)."""
+    c = army.Council()
+    base = _campaign_picture(tick=2000, melee_count=16, xbow_count=10, ha_count=8)
+    c.decide(base)
+    initial = set(c._campaign_state.unit_ids)
+    assert len(initial) == 22
+
+    # Move committed wave 60 tiles from home -> enters "march" phase (> 25 tiles from home)
+    def _step_with_recruits(tick, extra_melee, wave_pos=(130, 260)):
+        pic = _campaign_picture(tick=tick, melee_count=16 + extra_melee, xbow_count=10, ha_count=8)
+        pic["positions"] = dict(pic["positions"])
+        for nr in initial:
+            pic["positions"][nr] = wave_pos
+        return pic
+
+    c.decide(_step_with_recruits(2050, extra_melee=0))
+    assert c._campaign_state.phase == "march"
+    assert c._campaign_state.unit_ids == initial
+
+    # Spawn 1, 2, 3 newly recruited swordsmen at home: NONE may trickle into unit_ids!
+    for idx, extra in enumerate((1, 2, 3), start=1):
+        c.decide(_step_with_recruits(2050 + idx * 40, extra_melee=extra))
+        assert c._campaign_state.unit_ids == initial, f"1-by-1 trickling occurred at +{extra}"
+
+    # Once spare unassigned units reach reinf_batch = max(4, 18 // 4) = 4 (at +5 total -> 4 spare
+    # above home_melee_keep=5), ALL 4 spares dispatch together as a cohesive reinforcement wave!
+    c.decide(_step_with_recruits(2250, extra_melee=5))
+    added = c._campaign_state.unit_ids - initial
+    assert len(added) >= 4
+
+    # While still in assemble (<= 25 tiles from home), spares MAY join immediately
+    c_asm = army.Council()
+    c_asm.decide(base)
+    init_asm = set(c_asm._campaign_state.unit_ids)
+    assert c_asm._campaign_state.phase == "assemble"
+    c_asm.decide(_step_with_recruits(2020, extra_melee=2, wave_pos=(66, 194)))
+    assert len(c_asm._campaign_state.unit_ids) == len(init_asm) + 2
+
+
+def test_wave4_campaign_ranged_heavy_mixed_assault_lord_focus_and_joint_target():
+    """Wave 4 P1: Ranged-heavy & mixed assaults, decisive Lord focus-fire, and 2v2 joint_target."""
+    # 1. Ranged-heavy army (0 melee + 28 ranged -> 19 push_ranged >= 18) launches assault!
+    s_ranged = _campaign_picture(melee_count=0, xbow_count=18, ha_count=10, defence={2: 45, 3: 8})
+    c_r = army.Council()
+    orders_r = c_r.decide(s_ranged)
+    assert any(o["because"]["reason"] == "campaign_assault" for o in orders_r)
+    assert len(c_r._campaign_state.unit_ids) >= 18
+
+    # 2. Mixed army (6 melee -> 2 spare melee + 16 spare ranged) launches assault!
+    s_mixed = _campaign_picture(melee_count=6, xbow_count=16, ha_count=8, defence={2: 45, 3: 8})
+    c_m = army.Council()
+    orders_m = c_m.decide(s_mixed)
+    assert any(o["because"]["reason"] == "campaign_assault" for o in orders_m)
+
+    # 3. Decisive Lord finishing near enemy keep (dist <= 35):
+    #    - Melee clears immediate blocking defender (<= 14 tiles) first, then focus-attacks Lord!
+    #    - Ranged focus-fires priority siege/ranged when his_def > 12, and focus-attacks Lord
+    #      directly when not near_defenders or his_def <= 12!
+    c_fin = army.Council()
+    s_near_heavy = _campaign_picture(
+        tick=5000,
+        melee_count=16,
+        xbow_count=10,
+        ha_count=8,
+        defence={2: 45, 3: 14},
+        hostile={901: (196, 326), 902: (198, 332), 999: (200, 340)},
+        hostile_kinds={901: 27, 902: 39, 999: army.LORD},
+        enemy_lords={3: 999},
+    )
+    # Position army 18 tiles from keep 3 (200, 340) -> dist <= 35
+    s_near_heavy["positions"] = {nr: (194, 322) for nr in s_near_heavy["positions"]}
+    orders_heavy = c_fin.decide(s_near_heavy)
+    assault_heavy = [o for o in orders_heavy if o["because"]["reason"] == "campaign_assault"]
+    melee_ord = [o for o in assault_heavy if any(nr < 200 for nr in o["units"])]
+    ranged_ord = [o for o in assault_heavy if any(nr >= 200 for nr in o["units"])]
+    assert melee_ord and melee_ord[0]["verb"] == "attack" and melee_ord[0]["target"] == 901
+    assert ranged_ord and ranged_ord[0]["verb"] == "attack" and ranged_ord[0]["target"] == 902
+
+    # Blockers cleared & his_def <= 12 -> BOTH melee AND ranged focus-fire enemy_lord (999) directly!
+    s_near_clear = _campaign_picture(
+        tick=5050,
+        melee_count=16,
+        xbow_count=10,
+        ha_count=8,
+        defence={2: 45, 3: 6},
+        hostile={999: (200, 340)},
+        hostile_kinds={999: army.LORD},
+        enemy_lords={3: 999},
+    )
+    s_near_clear["positions"] = {nr: (194, 322) for nr in s_near_clear["positions"]}
+    orders_clear = c_fin.decide(s_near_clear)
+    assault_clear = [o for o in orders_clear if o["because"]["reason"] == "campaign_assault"]
+    assert len(assault_clear) == 2
+    assert all(o["verb"] == "attack" and o["target"] == 999 for o in assault_clear)
+    assert c_fin._campaign_state.phase in ("storm", "finish")
+
+    # 4. 2v2 joint_target: prioritizes s["joint_target"] over weaker non-joint target,
+    #    and pivots while far (> 55 tiles), but refuses to abandon a keep already under siege (<= 55).
+    c_jt = army.Council()
+    s_jt = _campaign_picture(
+        tick=6000,
+        melee_count=20,
+        xbow_count=14,
+        ha_count=10,
+        defence={2: 12, 3: 6},
+        teams={1: 1, 4: 1, 2: 2, 3: 2},
+        allies=[4],
+        joint_target=2,
+    )
+    c_jt.decide(s_jt)
+    assert c_jt._campaign_state.target == 2
+    # Already besieging keep 2 (dist 20 <= 55): changing joint_target to 3 does NOT abandon keep 2!
+    s_jt_close = dict(s_jt, tick=6100, joint_target=3)
+    s_jt_close["positions"] = {nr: (315, 70) for nr in s_jt["positions"]}
+    c_jt.decide(s_jt_close)
+    assert c_jt._campaign_state.target == 2
+
+
+def test_wave4_coalition_1v3_vs_ffa_classification_sandwich_and_watch_need():
+    """Wave 4 P5: 1v3 allied coalition is NOT FFA & NOT sandwich-locked; watch_need combines coalition."""
+    keeps_4 = {1: (63, 192), 2: (330, 60), 3: (200, 340), 4: (330, 340)}
+    # 1. 1v3 Allied Coalition (teams={1:1, 2:2, 3:2, 4:2}, allies=[], enemies=[2,3,4]) -> is_ffa == False!
+    s_1v3 = _campaign_picture(
+        tick=800,
+        enemies=[2, 3, 4],
+        allies=[],
+        teams={1: 1, 2: 2, 3: 2, 4: 2},
+        keeps=keeps_4,
+        defence={2: 15, 3: 15, 4: 15},
+        field={2: 1, 3: 1, 4: 1},
+    )
+    assert army.Council.is_ffa(s_1v3) is False
+    c_1v3 = army.Council()
+    orders_1v3 = c_1v3.decide(s_1v3)
+    assert c_1v3.sandwich is None
+    assert any(o["because"]["reason"] == "campaign_assault" for o in orders_1v3)
+
+    # True 4-corner FFA (team 0) and 3-team layouts -> is_ffa == True!
+    assert army.Council.is_ffa(dict(s_1v3, teams={1: 0, 2: 0, 3: 0, 4: 0})) is True
+    assert army.Council.is_ffa(dict(s_1v3, teams={1: 1, 2: 2, 3: 3, 4: 4})) is True
+    assert army.Council.is_ffa(dict(s_1v3, teams={2: 2, 3: 2, 4: 2})) is False
+
+    # 2. FFA sandwich false positive regression: 2 neighbors with 1 idle unit each in the field
+    #    at early tick (800) or mid tick (3600) MUST NOT lock offense!
+    for t_chk in (800, 3600):
+        s_ffa_idle = _campaign_picture(
+            tick=t_chk,
+            enemies=[2, 3],
+            allies=[],
+            teams={1: 0, 2: 0, 3: 0},
+            defence={2: 12, 3: 12},
+            field={2: 1, 3: 1},
+            approaching={2: 0, 3: 0},
+            bands=[
+                {
+                    "owner": 2,
+                    "units": [701],
+                    "kinds": {army.ARAB_ARCHER: 1},
+                    "centre": (290, 90),
+                    "tiles": {701: (290, 90)},
+                    "walks": False,
+                    "heads_for": None,
+                    "at_her_keep": False,
+                    "reaches_her": False,
+                    "comes": False,
+                },
+                {
+                    "owner": 3,
+                    "units": [702],
+                    "kinds": {army.ARAB_ARCHER: 1},
+                    "centre": (210, 310),
+                    "tiles": {702: (210, 310)},
+                    "walks": False,
+                    "heads_for": None,
+                    "at_her_keep": False,
+                    "reaches_her": False,
+                    "comes": False,
+                },
+            ],
+        )
+        c_idle = army.Council()
+        c_idle.evaluate_ffa(s_ffa_idle)
+        assert c_idle.sandwich is not None
+        assert c_idle.sandwich.suppress_offense is False, f"false sandwich lock at tick {t_chk}"
+
+    # 3. watch_need() combines overlapping incoming forces of allied coalition members (2 & 3),
+    #    while ignoring remote idle coalition member 4 sitting in its own corner!
+    s_coal_watch = {
+        "me": 1,
+        "home": (63, 192),
+        "enemies": [2, 3, 4],
+        "teams": {1: 1, 2: 2, 3: 2, 4: 2},
+        "army": {"melee": [], "ranged": []},
+        "positions": {},
+        "home_kinds": {},
+        "defence_kinds": {
+            2: {},
+            3: {},
+            4: {army.ARAB_SWORDSMAN: 12},  # idle in corner 4 (NOT approaching!)
+        },
+        "field_kinds": {
+            2: {army.ARAB_SWORDSMAN: 10},
+            3: {army.ARAB_SWORDSMAN: 10},
+            4: {},
+        },
+        "approaching_kinds": {
+            2: {army.ARAB_SWORDSMAN: 10},
+            3: {army.ARAB_SWORDSMAN: 10},
+            4: {},
+        },
+    }
+    short_coal, _lead, heads_coal = army.watch_need(s_coal_watch)
+    single_10 = army.swordsmen_against({army.ARAB_SWORDSMAN: 10})
+    combined_20 = army.swordsmen_against({army.ARAB_SWORDSMAN: 20})
+    combined_32 = army.swordsmen_against({army.ARAB_SWORDSMAN: 32})
+    assert heads_coal == 20
+    assert short_coal == combined_20 > single_10
+    assert short_coal < combined_32  # remote idle enemy 4 was NOT merged!
+
+
+def test_wave4_fight_for_rules_live_speed_pace_propagation():
+    """Wave 4 P1: `fight_for_rules()` propagates live speed overrides into `table['pace']`."""
+    import copy
+
+    from ai.corpus.probe import from_rebalancer_json
+
+    snap = copy.deepcopy(army.FIGHT)
+    # Mod Euro Swordsman speedLevel 4 -> 3 (20% faster: 40.0 -> 32.0) & Arab Swordsman 3 -> 2 (32.0 -> 24.0)
+    mod_rules = from_rebalancer_json(
+        {
+            "units": {
+                "European swordsman": {"speedLevel": 3},
+                "Arabian swordsman": {"speedLevel": 2},
+            }
+        },
+        name="speed_mod_test",
+    )
+    mod_fight = army.fight_for_rules(mod_rules)
+    assert mod_fight is not army.FIGHT
+    assert mod_fight["pace"][27] == pytest.approx(32.0)
+    assert mod_fight["pace"][75] == pytest.approx(24.0)
+    assert army.FIGHT["pace"][27] == pytest.approx(40.0)
+    assert army.FIGHT["pace"][75] == pytest.approx(32.0)
+
+    # Duck-typed `unit_speeds` attribute also propagates cleanly!
+    duck_rules = types.SimpleNamespace(
+        is_modded=True, unit_speeds={23: 4}
+    )  # Xbow 2 -> 4 (24 -> 40)
+    duck_fight = army.fight_for_rules(duck_rules)
+    assert duck_fight["pace"][23] == pytest.approx(40.0)
+    assert army.FIGHT == snap
+
+
+# --- Wave 5: Rolling Catapult Bombardment, Gatehouse Breaching & 1v3 Decisive Wave Sizing ---
+
+
+def test_wave5_campaign_mobile_siege_bombards_fortifications_never_lord():
+    """Wave 5: `Council._campaign()` assigns mobile Catapults (39), Trebuchets (40), and
+    Battering Rams (59) to bombard enemy Gatehouses/Towers (`raze` / building order) and
+    NEVER wastes siege boulders shooting `enemy_lord` (OpenSHC 50 dmg rule)."""
+    wolf_forts = [
+        {"nr": 601, "type": 45, "x": 198, "y": 324, "hp": 2000},  # BT_GATEHOUSELARGE
+        {"nr": 602, "type": 78, "x": 205, "y": 322, "hp": 2000},  # BT_TOWER5 (Round Tower)
+    ]
+    s = _campaign_picture(
+        tick=6000,
+        melee_count=20,
+        xbow_count=10,
+        ha_count=8,
+        defence={2: 45, 3: 14},
+        hostile={999: (200, 340)},
+        hostile_kinds={999: army.LORD},
+        enemy_lords={3: 999},
+        enemy_fortifications={3: wolf_forts},
+        own_mobile_siege=[501, 502, 503],
+        mobile_siege_kinds={501: 39, 502: 40, 503: 59},
+    )
+    # Include mobile siege positions + non-mobile unit (61 Ballista, 42 Trader) that MUST be ignored!
+    s["positions"].update(
+        {501: (160, 290), 502: (162, 290), 503: (164, 290), 504: (65, 192), 505: (66, 192)}
+    )
+    s["kinds"].update({504: 61, 505: 42})
+
+    c = army.Council()
+    orders = c.decide(s)
+    art_orders = [o for o in orders if set(o["units"]) & {501, 502}]
+    ram_orders = [o for o in orders if 503 in o["units"]]
+    assert art_orders and art_orders[0]["verb"] == "raze"
+    assert art_orders[0]["building"] in {601, 602}
+    assert set(art_orders[0]["units"]) == {501, 502}
+    assert ram_orders and ram_orders[0]["verb"] == "raze"
+    assert ram_orders[0]["building"] == 601  # Battering Ram prioritizes Gatehouse!
+    # Stationary Tower Ballista (61) and Trader (42) NEVER drafted into mobile siege!
+    ordered_ids = {nr for o in orders for nr in o["units"]}
+    assert 504 not in ordered_ids and 505 not in ordered_ids
+
+    # Once ALL fortifications & enemy houses are gone (ONLY enemy_lord 999 remains),
+    # Catapults & Rams MUST NOT attack enemy_lord (50 dmg vs 150,000 HP)!
+    s_no_forts = dict(
+        s,
+        tick=6500,
+        enemy_fortifications={3: []},
+        houses={},
+    )
+    orders_after = c.decide(s_no_forts)
+    siege_after = [o for o in orders_after if set(o["units"]) & {501, 502, 503}]
+    assert siege_after
+    assert all(o.get("target") != 999 and o["verb"] != "attack" for o in siege_after)
+
+
+def test_wave5_campaign_closed_castle_gatehouse_breach_then_lord_storm():
+    """Wave 5: When `enemy_lord` is unreachable behind an intact Gatehouse (45/46), `push_melee`
+    smashes the Gatehouse (`raze` building order) while `push_ranged` suppresses wall Crossbowmen;
+    once the Gatehouse falls, `Council` immediately clears stale `out_of_reach` and storms `enemy_lord`!"""
+    wolf_forts = [
+        {"nr": 701, "type": 45, "x": 198, "y": 324, "hp": 2000},  # BT_GATEHOUSELARGE
+        {"nr": 702, "type": 78, "x": 208, "y": 324, "hp": 2000},  # BT_TOWER5
+    ]
+    c = army.Council()
+    # Mark Wolf's Lord #999 as unreachable behind his closed castle walls!
+    c.out_of_reach[999] = (200, 340)
+
+    s_walled = _campaign_picture(
+        tick=7000,
+        melee_count=24,
+        xbow_count=12,
+        ha_count=8,
+        teams={1: 1, 2: 2, 3: 2},
+        defence={2: 45, 3: 16},
+        hostile={
+            901: (206, 324),  # Wolf Crossbowman on Round Tower
+            902: (199, 325),  # Wolf Crossbowman on Gatehouse
+            999: (200, 340),  # Wolf Lord inside closed walls
+        },
+        hostile_kinds={901: 23, 902: 23, 999: army.LORD},
+        enemy_lords={3: 999},
+        enemy_fortifications={3: wolf_forts},
+    )
+    # Position army outside Wolf's castle (dist ~22 <= 45)
+    s_walled["positions"] = {nr: (196, 318) for nr in s_walled["positions"]}
+
+    orders_breach = c.decide(s_walled)
+    assault_breach = [o for o in orders_breach if o["because"]["reason"] == "campaign_assault"]
+    melee_breach = [o for o in assault_breach if any(nr < 200 for nr in o["units"])]
+    ranged_breach = [o for o in assault_breach if any(nr >= 200 for nr in o["units"])]
+    assert c._campaign_state.phase == "breach"
+    assert melee_breach and melee_breach[0]["verb"] == "raze"
+    assert melee_breach[0]["building"] == 701  # Smash Gatehouse, NOT unreachable Lord 999!
+    assert ranged_breach and ranged_breach[0]["verb"] == "attack"
+    assert ranged_breach[0]["target"] in {901, 902}  # Suppress wall Crossbowmen!
+
+    # Gatehouse #701 falls (Tower #702 still stands; Lord #999 still hasn't moved off (200,340))!
+    # Council clears stale out_of_reach on gate breach and drives ALL melee onto enemy_lord #999!
+    s_breached = dict(
+        s_walled,
+        tick=7400,
+        defence={2: 45, 3: 4},
+        hostile={999: (200, 340)},
+        hostile_kinds={999: army.LORD},
+        enemy_fortifications={3: [wolf_forts[1]]},  # Gatehouse 701 destroyed, only Tower 702 left!
+    )
+    orders_storm = c.decide(s_breached)
+    assault_storm = [o for o in orders_storm if o["because"]["reason"] == "campaign_assault"]
+    melee_storm = [o for o in assault_storm if any(nr < 200 for nr in o["units"])]
+    ranged_storm = [o for o in assault_storm if any(nr >= 200 for nr in o["units"])]
+    assert 999 not in c.out_of_reach
+    assert c._campaign_state.phase in ("storm", "finish")
+    assert melee_storm and melee_storm[0]["verb"] == "attack" and melee_storm[0]["target"] == 999
+    assert ranged_storm and ranged_storm[0]["verb"] == "attack" and ranged_storm[0]["target"] == 999
+
+    # Fallback: NO Gatehouse exists, enemy_lord STILL in out_of_reach behind a Tower -> smash Tower!
+    c_tower = army.Council()
+    c_tower.out_of_reach[999] = (200, 340)
+    s_tower_only = dict(
+        s_walled,
+        tick=7600,
+        enemy_fortifications={3: [wolf_forts[1]]},
+    )
+    orders_tw = c_tower.decide(s_tower_only)
+    melee_tw = [
+        o
+        for o in orders_tw
+        if o["because"]["reason"] == "campaign_assault" and any(nr < 200 for nr in o["units"])
+    ]
+    assert melee_tw and melee_tw[0]["verb"] == "raze" and melee_tw[0]["building"] == 702
+
+
+def test_wave5_1v3_coalition_decisive_wave_sizing_against_three_wolfs():
+    """Wave 5: In 1v3 against 3 Wolfs of 35 defenders each, a 70-melee + 20-ranged army caps
+    home reserves (<=14 melee, <=16 ranged), checks strictly the targeted Wolf's 35 defenders
+    (NOT 105 summed!), and commits a decisive >=50-unit campaign against the nearest/weakest Wolf."""
+    keeps_1v3 = {
+        1: (63, 192),
+        2: (330, 60),  # far Wolf
+        3: (180, 290),  # nearest Wolf (distance 117)
+        4: (330, 340),  # far Wolf
+    }
+    s_1v3 = _campaign_picture(
+        tick=12000,
+        melee_count=70,
+        xbow_count=12,
+        ha_count=8,
+        enemies=[2, 3, 4],
+        allies=[],
+        teams={1: 1, 2: 2, 3: 2, 4: 2},
+        keeps=keeps_1v3,
+        defence={2: 35, 3: 35, 4: 35},  # 35 defenders each (105 total across coalition)
+        own_mobile_siege=[601, 602],
+        mobile_siege_kinds={601: 39, 602: 39},
+    )
+    s_1v3["positions"].update({601: (70, 192), 602: (72, 192)})
+
+    c = army.Council()
+    orders = c.decide(s_1v3)
+    assert c._campaign_state.target == 3  # nearest among equal-defense Wolfs!
+    assert len(c._campaign_state.unit_ids) >= 50
+    # 70 melee -> home_melee_keep = min(14, 70 // 5) = 14 -> 56 melee committed!
+    # 20 ranged -> home_ranged_keep = min(16, max(8, 20 // 4)) = 8 -> 12 ranged committed!
+    assert len(c._campaign_state.unit_ids) == 68
+    assert any(o["because"]["reason"] == "campaign_assault" for o in orders)
+
+    # Verify siege support lowers launch threshold from 1.15x (40) to 0.95x (33) vs 35 defenders
+    # ONLY when mobile siege is actually in support range (NEVER when parked far away at home!).
+    s_no_siege = _campaign_picture(
+        tick=12500,
+        melee_count=38,
+        xbow_count=12,
+        ha_count=0,
+        enemies=[2, 3, 4],
+        allies=[],
+        teams={1: 1, 2: 2, 3: 2, 4: 2},
+        keeps=keeps_1v3,
+        defence={2: 35, 3: 35, 4: 35},
+    )
+    c_no = army.Council()
+    c_no.decide(s_no_siege)
+    assert not c_no._campaign_state.unit_ids  # 35 < 40 without siege -> waits!
+
+    # Catapults parked 147 tiles away at home (70, 192) -> NO 0.95x discount -> still waits!
+    s_parked_siege = dict(
+        s_no_siege,
+        own_mobile_siege=[601, 602],
+        mobile_siege_kinds={601: 39, 602: 39},
+        positions={**s_no_siege["positions"], 601: (70, 192), 602: (72, 192)},
+    )
+    c_parked = army.Council()
+    c_parked.decide(s_parked_siege)
+    assert not c_parked._campaign_state.unit_ids
+
+    # Catapults staged within support range of keep 3 (180, 290) -> 0.95x discount -> launches!
+    s_inrange_siege = dict(
+        s_no_siege,
+        own_mobile_siege=[601, 602],
+        mobile_siege_kinds={601: 39, 602: 39},
+        positions={**s_no_siege["positions"], 601: (145, 250), 602: (147, 250)},
+    )
+    c_yes = army.Council()
+    c_yes.decide(s_inrange_siege)
+    assert c_yes._campaign_state.target == 3
+    assert len(c_yes._campaign_state.unit_ids) == 35  # 35 >= 33 with siege in range -> launches!
+
+
+# --- Wave 6: Catapult Range-Move, Honest 0.95x Discount, Melee Lord-Finish Lock & Roof Tile ---
+
+
+def test_wave6_melee_lord_finish_lock_no_peel_and_clean_release():
+    """Astra P1 (match 2a300829 probe): 26 melee attacking a 3,465-HP Wolf Lord (#53) with a
+    crossbowman (#538) standing right beside them MUST keep ALL melee locked onto Wolf Lord #53
+    (zero peel!), while ranged engages crossbowman #538; releases cleanly when Lord dies or
+    becomes unreachable."""
+    c = army.Council()
+    wolf_keep = (200, 340)
+    # Even with an intact far-side Gatehouse standing, melee ALREADY striking a reachable Lord
+    # MUST NOT peel off to raze a gatehouse or chase crossbowman #538!
+    far_gate = [{"nr": 880, "type": 45, "x": 220, "y": 355, "hp": 2000}]
+    s_finish = _campaign_picture(
+        tick=9776,
+        melee_count=32,  # 32 melee -> 26+ committed after home keep reserve
+        xbow_count=16,
+        ha_count=6,
+        defence={2: 45, 3: 10},
+        hostile={
+            53: wolf_keep,  # Wolf Lord #53 at 3,465 / 225,000 HP
+            538: (197, 336),  # Nearby Wolf Crossbowman right next to our melee push!
+        },
+        hostile_kinds={53: army.LORD, 538: 23},
+        enemy_lords={3: 53},
+        lords_health={3: 3465},
+        enemy_fortifications={3: far_gate},
+    )
+    # Place all melee and ranged right outside Wolf's keep engaging Lord #53
+    s_finish["positions"] = {
+        **{nr: (198, 337) for nr in s_finish["army"]["melee"]},
+        **{nr: (190, 326) for nr in s_finish["army"]["ranged"]},
+    }
+    s_finish["fights"] = {101: 53, 102: 53}
+
+    orders = c.decide(s_finish)
+    assault_orders = [o for o in orders if o["because"]["reason"] == "campaign_assault"]
+    melee_ids_set = set(s_finish["army"]["melee"])
+    ranged_ids_set = set(s_finish["army"]["ranged"])
+    melee_orders = [o for o in assault_orders if set(o["units"]) & melee_ids_set]
+    ranged_orders = [o for o in assault_orders if set(o["units"]) & ranged_ids_set]
+
+    assert c._campaign_state.phase == "finish"
+    assert c._campaign_state.lord_finish_lock == 53
+    assert melee_orders and len(melee_orders) == 1
+    assert melee_orders[0]["verb"] == "attack"
+    assert melee_orders[0]["target"] == 53  # ALL committed melee locked on Wolf Lord #53!
+    assert len(melee_orders[0]["units"]) >= 24
+    # Ranged handles threatening crossbowman #538 while melee finishes the Lord!
+    assert ranged_orders and ranged_orders[0]["verb"] == "attack"
+    assert ranged_orders[0]["target"] == 538
+
+    # Persistence: even if Wolf Lord steps 16 tiles away (melee advancing to chase him) and a
+    # second crossbowman appears right beside our melee, committed melee stay locked onto #53!
+    s_chase = dict(
+        s_finish,
+        tick=9810,
+        hostile={53: (212, 344), 538: (199, 337), 539: (200, 338)},
+        hostile_kinds={53: army.LORD, 538: 23, 539: 23},
+        positions={
+            **{nr: (196, 338) for nr in s_finish["army"]["melee"]},  # dist 16 > 14, actively moving
+            **{nr: (190, 326) for nr in s_finish["army"]["ranged"]},
+        },
+        idle=[],
+        fights={},
+    )
+    c.decide(s_chase)
+    assert c._campaign_state.lord_finish_lock == 53
+    committed_melee = [nr for nr in c._campaign_state.unit_ids if nr in melee_ids_set]
+    assert all(c.given.get(nr) == ("attack", 53) for nr in committed_melee)
+
+    # Once crossbowmen are cleared (only Lord #53 remains), ranged also focus-fires Lord #53!
+    s_def_cleared = dict(
+        s_finish,
+        tick=9840,
+        defence={2: 45, 3: 1},
+        hostile={53: wolf_keep},
+        hostile_kinds={53: army.LORD},
+        idle=[],
+    )
+    orders_cleared = c.decide(s_def_cleared)
+    ranged_cleared = [
+        o
+        for o in orders_cleared
+        if o["because"]["reason"] == "campaign_assault" and (set(o["units"]) & ranged_ids_set)
+    ]
+    assert c._campaign_state.lord_finish_lock == 53
+    assert ranged_cleared and ranged_cleared[0]["verb"] == "attack"
+    assert ranged_cleared[0]["target"] == 53
+
+    # Release Case 1: Wolf Lord #53 becomes genuinely unreachable (wall/gate closed -> out_of_reach)
+    # Lock releases immediately and melee pivots to breaching Gatehouse #880!
+    c.out_of_reach[53] = wolf_keep
+    s_unreachable = dict(
+        s_finish,
+        tick=9880,
+        idle=[],
+        fights={},
+    )
+    orders_unreach = c.decide(s_unreachable)
+    melee_unreach = [
+        o
+        for o in orders_unreach
+        if o["because"]["reason"] == "campaign_assault" and (set(o["units"]) & melee_ids_set)
+    ]
+    assert c._campaign_state.lord_finish_lock is None
+    assert melee_unreach and melee_unreach[0]["verb"] == "raze"
+    assert melee_unreach[0]["building"] == 880
+
+    # Release Case 2: Re-lock and then Wolf Lord #53 dies (HP <= 0 / removed from keeps)
+    c.out_of_reach.pop(53, None)
+    c.decide(dict(s_finish, tick=9920, idle=[]))
+    assert c._campaign_state.lord_finish_lock == 53
+
+    # Lord dead (target 3 eliminated from keeps/enemies): lock clears & campaign aborts cleanly!
+    s_dead = dict(
+        s_finish,
+        tick=9960,
+        enemies=[2],
+        keeps={1: (63, 192), 2: (330, 60)},
+        enemy_lords={},
+        lords_health={},
+        hostile={},
+        hostile_kinds={},
+        fights={},
+    )
+    c.decide(s_dead)
+    assert c._campaign_state.lord_finish_lock is None
+    assert c._campaign_state.last_recall_reason == "target_eliminated"
+
+
+def test_wave6_catapult_227_tile_range_move_escort_and_ascension_cap():
+    """Opus P0-A probe: Catapult at (72, 201) targeting Gatehouse at (299, 194) (227 tiles away)
+    MUST emit `move` toward firing range (NOT `raze`!) with an escort slice, keep Rams on direct
+    `raze`, and switch to `raze` once inside effective range (<= 65 Vanilla / <= 49 Ascension 57)."""
+    keeps = {1: (63, 192), 3: (305, 194)}
+    gate = [{"nr": 801, "type": 45, "x": 299, "y": 194, "hp": 2000}]
+    s_far = _campaign_picture(
+        tick=6000,
+        melee_count=20,
+        xbow_count=14,
+        ha_count=6,
+        enemies=[3],
+        keeps=keeps,
+        defence={3: 10},
+        hostile={999: (305, 194)},
+        hostile_kinds={999: army.LORD},
+        enemy_lords={3: 999},
+        enemy_fortifications={3: gate},
+        own_mobile_siege=[701, 702],
+        mobile_siege_kinds={701: 39, 702: 59},  # 701 Catapult, 702 Battering Ram
+    )
+    s_far["positions"].update({701: (72, 201), 702: (74, 201)})
+
+    c = army.Council()
+    orders_far = c.decide(s_far)
+    cat_ord_far = [o for o in orders_far if 701 in o["units"]]
+    ram_ord_far = [o for o in orders_far if 702 in o["units"]]
+    # 1. At 227 tiles: Catapult MUST emit `move` (NOT `raze`!), destination inside <= 65 tiles!
+    assert cat_ord_far and cat_ord_far[0]["verb"] == "move"
+    wp = cat_ord_far[0]["to"]
+    assert 25.0 <= math.hypot(wp[0] - 299, wp[1] - 194) <= 65.0
+    # 2. Battering Ram walks on `raze` in OpenSHC UpdateBatteringRam.cpp -> direct `raze`!
+    assert ram_ord_far and ram_ord_far[0]["verb"] == "raze" and ram_ord_far[0]["building"] == 801
+    # 3. Escort slice (4-8 fighters) routed near the rolling catapult (NOT at enemy keep)!
+    escort_orders = [
+        o
+        for o in orders_far
+        if o["because"]["reason"] == "campaign_assault"
+        and o["verb"] == "move"
+        and 701 not in o["units"]
+        and math.hypot(o["to"][0] - 72, o["to"][1] - 201) <= 20.0
+    ]
+    assert escort_orders
+    escort_count = sum(len(o["units"]) for o in escort_orders)
+    assert 4 <= escort_count <= 8
+
+    # 4. Waypoint stability while rolling: nudging catapult slightly off-axis keeps same `approach_wp`!
+    s_mid = dict(
+        s_far,
+        tick=6200,
+        positions={**s_far["positions"], 701: (150, 205), 702: (152, 204)},
+    )
+    c.decide(s_mid)
+    assert c._campaign_state.siege_waypoint == wp
+
+    # 5. Once Catapult moves inside Vanilla firing range (dist 63 <= 65): emits `raze` on #801!
+    s_in_vanilla = dict(
+        s_far,
+        tick=6500,
+        positions={**s_far["positions"], 701: (236, 194), 702: (240, 194)},
+    )
+    orders_in = c.decide(s_in_vanilla)
+    cat_ord_in = [o for o in orders_in if 701 in o["units"]]
+    assert cat_ord_in and cat_ord_in[0]["verb"] == "raze" and cat_ord_in[0]["building"] == 801
+
+    # 6. Ascension `catapult_range = 57` -> effective `fire_range = 49`:
+    #    At dist 57 ((242, 194) -> (299, 194)), Catapult MUST still `move` closer (<= 49)!
+    c_asc = army.Council()
+    s_asc_57 = dict(
+        s_far,
+        tick=7000,
+        catapult_range=57,
+        positions={**s_far["positions"], 701: (242, 194), 702: (245, 194)},
+    )
+    orders_asc_far = c_asc.decide(s_asc_57)
+    cat_asc_far = [o for o in orders_asc_far if 701 in o["units"]]
+    assert cat_asc_far and cat_asc_far[0]["verb"] == "move"
+    asc_wp = cat_asc_far[0]["to"]
+    assert math.hypot(asc_wp[0] - 299, asc_wp[1] - 194) <= 49.0
+
+    #    Once moved to dist 47 ((252, 194) -> (299, 194)) <= 49: emits `raze` on #801!
+    s_asc_in = dict(
+        s_asc_57,
+        tick=7100,
+        positions={**s_asc_57["positions"], 701: (252, 194), 702: (255, 194)},
+    )
+    orders_asc_in = c_asc.decide(s_asc_in)
+    cat_asc_in = [o for o in orders_asc_in if 701 in o["units"]]
+    assert cat_asc_in and cat_asc_in[0]["verb"] == "raze" and cat_asc_in[0]["building"] == 801
+
+
+def test_wave6_parked_catapult_no_095x_discount_until_in_range():
+    """Opus P0-A probe: A Catapult or Ram parked 227 tiles away at home MUST NOT reduce the
+    1.15x launch ratio to 0.95x; an engine actually in support range DOES apply 0.95x."""
+    keeps = {1: (63, 192), 3: (299, 194)}
+    # 38 melee + 12 ranged -> 31 spare melee + 4 spare ranged = 35 push units vs 35 defenders:
+    # 1.15x requires int(35 * 1.15) = 40 (35 < 40 -> WAITS!)
+    # 0.95x requires int(35 * 0.95) = 33 (35 >= 33 -> LAUNCHES!)
+    base = _campaign_picture(
+        tick=12000,
+        melee_count=38,
+        xbow_count=12,
+        ha_count=0,
+        enemies=[3],
+        keeps=keeps,
+        defence={3: 35},
+    )
+
+    # 1. Catapult parked 227 tiles away at (72, 201) -> NO 0.95x discount -> waits!
+    s_far_cat = dict(
+        base,
+        own_mobile_siege=[701],
+        mobile_siege_kinds={701: 39},
+        positions={**base["positions"], 701: (72, 201)},
+    )
+    c_far = army.Council()
+    assert c_far.decide(s_far_cat) is not None
+    assert not c_far._campaign_state.unit_ids
+
+    # 2. Ram parked 227 tiles away at (72, 201) -> NO 0.95x discount -> waits!
+    s_far_ram = dict(
+        base,
+        own_mobile_siege=[702],
+        mobile_siege_kinds={702: 59},
+        positions={**base["positions"], 702: (72, 201)},
+    )
+    c_ram_far = army.Council()
+    c_ram_far.decide(s_far_ram)
+    assert not c_ram_far._campaign_state.unit_ids
+
+    # 3. Catapult moved into support range at (235, 194) (64 <= 65 + 20 = 85) -> 0.95x -> launches!
+    s_near_cat = dict(
+        base,
+        own_mobile_siege=[701],
+        mobile_siege_kinds={701: 39},
+        positions={**base["positions"], 701: (235, 194)},
+    )
+    c_near = army.Council()
+    orders_near = c_near.decide(s_near_cat)
+    assert c_near._campaign_state.target == 3
+    assert len(c_near._campaign_state.unit_ids) == 35
+    assert any(o["because"]["reason"] == "campaign_assault" for o in orders_near)
+
+    # 4. Ascension `catapult_range = 57` (fire_range=49 -> support cap 69):
+    #    Dist 75 (> 69) does NOT trigger 0.95x; dist 64 (<= 69) DOES trigger 0.95x!
+    s_asc_out = dict(
+        base,
+        catapult_range=57,
+        own_mobile_siege=[701],
+        mobile_siege_kinds={701: 39},
+        positions={**base["positions"], 701: (224, 194)},  # dist 75 > 69
+    )
+    c_asc_out = army.Council()
+    c_asc_out.decide(s_asc_out)
+    assert not c_asc_out._campaign_state.unit_ids
+
+    s_asc_in = dict(
+        s_asc_out,
+        positions={**base["positions"], 701: (235, 194)},  # dist 64 <= 69
+    )
+    c_asc_in = army.Council()
+    c_asc_in.decide(s_asc_in)
+    assert c_asc_in._campaign_state.target == 3
+    assert len(c_asc_in._campaign_state.unit_ids) == 35
+
+
+def test_wave6_tower_ballista_walkable_roof_tile_avoids_nw_parapet_corner():
+    """Opus P1-2 (OpenSHC placeTower.cpp:36-44): `plan_tower_ballistas` MUST mount on interior
+    walkable roof tile `(tx + side // 2, ty + side // 2)`, NEVER the NW corner `(tx, ty)` which
+    has `PathConnectionLayer == 0` and auto-despawns Ballistas after 1,000 ticks."""
+    siege = army._beside("siege")
+    fortress = army.fortress
+    facts = siege.facts
+
+    towers = [
+        {
+            "id": 10,
+            "tile": (200, 190),
+            "type": facts.TOWER_SQUARE_TYPE,  # BT_TOWER4 = 77 (6x6)
+            "attached": True,
+            "engine_type": 0,
+        },
+        {
+            "id": 11,
+            "tile": (210, 180),
+            "type": facts.TOWER_ROUND_TYPE,  # BT_TOWER5 = 78 (6x6)
+            "attached": True,
+            "engine_type": 0,
+        },
+        {
+            "id": 12,
+            "tile": (190, 200),
+            "type": facts.TOWER_DEFENSE_TYPE,  # BT_TOWER3 = 76 (5x5)
+            "attached": True,
+            "engine_type": 0,
+        },
+        {
+            "id": 13,
+            "tile": (220, 170),
+            "mount_tile": (222, 172),  # explicit mount_tile override respected!
+            "type": facts.TOWER_SQUARE_TYPE,
+            "attached": True,
+            "engine_type": 0,
+        },
+    ]
+    orders = siege.plan_tower_ballistas(towers, gold=400, threat_origin=(200, 120), max_new=4)
+    by_id = {o.tower_id: o for o in orders}
+    assert set(by_id) == {10, 11, 12, 13}
+
+    # BT_TOWER4 (77, 6x6): (200 + 3, 190 + 3) == (203, 193), NOT NW corner (200, 190)!
+    assert by_id[10].tile == (203, 193)
+    assert by_id[10].tile != (200, 190)
+    # BT_TOWER5 (78, 6x6): (210 + 3, 180 + 3) == (213, 183), NOT NW corner (210, 180)!
+    assert by_id[11].tile == (213, 183)
+    assert by_id[11].tile != (210, 180)
+    # BT_TOWER3 (76, 5x5): (190 + 2, 200 + 2) == (192, 202), NOT NW corner (190, 200)!
+    assert by_id[12].tile == (192, 202)
+    assert by_id[12].tile != (190, 200)
+    # Explicit mount_tile respected
+    assert by_id[13].tile == (222, 172)
+
+    # Every default mount_tile lies inside building_footprint and outside blocked parapet corners
+    for tower in towers[:3]:
+        corner = tuple(tower["tile"])
+        ttype = tower["type"]
+        tile = by_id[tower["id"]].tile
+        assert tile in fortress.building_footprint(corner, ttype)
+        rel = (tile[0] - corner[0], tile[1] - corner[1])
+        assert rel not in fortress.tower_corner_offsets(ttype)

@@ -26,7 +26,7 @@ from typing import Any
 SIZE = 400
 WIDE = 404
 CELLS = WIDE * WIDE  # 163_216
-ABI_VERSION = 2
+ABI_VERSION = 4
 
 MODE_SCENE_FOOT = 0
 MODE_PLAIN = 1
@@ -259,6 +259,90 @@ def _configure_signatures(lib: ctypes.CDLL) -> None:
     ]
     lib.samurai_breach_cheapest.restype = c_i32
 
+    lib.samurai_ways_spread_paths.argtypes = [
+        c_vp,  # link
+        c_vp,  # back_link
+        c_vp,  # shut_cells
+        c_sz,  # n_shut
+        c_i32,  # start_cell
+        c_vp,  # goal_cells
+        c_vp,  # goal_most
+        c_sz,  # n_goals
+        c_i32,  # far
+        c_vp,  # out_paths
+        c_sz,  # out_cap
+        c_vp,  # out_offsets
+        c_vp,  # out_lens
+    ]
+    lib.samurai_ways_spread_paths.restype = c_i32
+
+    lib.samurai_wave_run_const_sides.argtypes = [
+        c_sz,  # n_shooters
+        c_sz,  # w
+        c_vp,  # rates
+        c_f64,  # fewer
+        c_f64,  # step_ticks
+        c_f64,  # gold
+        c_i32,  # least
+        c_sz,  # n_offers
+        c_sz,  # max_sides
+        c_vp,  # nrs
+        c_vp,  # worth
+        c_vp,  # same
+        c_vp,  # blows
+        c_vp,  # n_sides
+        c_vp,  # work_steps
+        c_vp,  # way_lens
+        c_vp,  # side_bands
+        c_vp,  # side_has_fire
+        c_sz,  # men
+        c_f64,  # health
+        c_u8,  # use_per_man
+        c_f64,  # per_man
+        c_vp,  # out_chosen
+        c_vp,  # out_brings
+        c_vp,  # out_lost
+    ]
+    lib.samurai_wave_run_const_sides.restype = c_i32
+
+    lib.samurai_cover_tile_bands.argtypes = [
+        c_vp,  # level
+        c_u8,  # shows
+        c_vp,  # link_nz
+        c_vp,  # tile_cells
+        c_sz,  # n_tiles
+        c_sz,  # n_shooters
+        c_vp,  # far_sq
+        c_sz,  # w
+        c_vp,  # all_rates
+        c_f64,  # fewer
+        c_vp,  # view_ptrs
+        c_vp,  # view_lens
+        c_sz,  # n_views
+        c_vp,  # view_bbox_has
+        c_vp,  # view_vx
+        c_vp,  # view_vy
+        c_vp,  # view_reach
+        c_vp,  # view_sh_off
+        c_vp,  # exact_sh_at
+        c_vp,  # exact_sh_sx
+        c_vp,  # exact_sh_sy
+        c_sz,  # n_exact_sh
+        c_vp,  # def_at
+        c_vp,  # def_sx
+        c_vp,  # def_sy
+        c_vp,  # def_dx
+        c_vp,  # def_dy
+        c_vp,  # def_reach
+        c_sz,  # n_def
+        c_vp,  # out_active_ats
+        c_vp,  # out_tile_bands
+        c_sz,  # out_bands_cap
+        c_vp,  # out_tile_has_fire
+        c_vp,  # out_tile_fire_1
+    ]
+    lib.samurai_cover_tile_bands.restype = c_i32
+
 
 def _ensure_loaded() -> ctypes.CDLL | None:
     global _LIB, _LIB_PATH, _LIB_SHA256, _LIB_ABI_VERSION, _LOAD_ERROR, _LOAD_TRIED
@@ -445,6 +529,7 @@ class _Scratch(threading.local):
         self.ring_cells = array("i", bytes(4 * CELLS))
         self.path_out = array("i", bytes(4 * CELLS))
         self.loose_link = bytearray(CELLS)
+        self.tile_bands_out = bytearray(262144)
         self.out_order_len = ctypes.c_int32(0)
         self.out_topo_len = ctypes.c_int32(0)
 
@@ -1753,6 +1838,341 @@ def breach_cheapest(
     if k == 0:
         return True, []
     return True, s.path_out[:k].tolist()
+
+
+def ways_spread_paths(
+    link: bytearray,
+    start_cell: int,
+    goals,
+    shut=(),
+    most: dict[int, int] | None = None,
+    far: int = 800,
+    back: bytearray | None = None,
+) -> dict[int, list[int] | None] | None:
+    """Exact equivalent of `ways.Ways._spread(a, goals, shut, link, most, far, back)[1]`."""
+    lib = raw_library()
+    if lib is None:
+        return None
+    goal_list = list(goals)
+    n_goals = len(goal_list)
+    if n_goals == 0:
+        return {}
+    s = _SCRATCH
+    pins = _PinSet()
+    try:
+        link_ptr = pins.pin(link, "B", 1, CELLS)
+        if link_ptr is None:
+            return None
+        if back is not None:
+            bl_ptr = pins.pin(back, "B", 1, CELLS)
+            if bl_ptr is None:
+                return None
+        else:
+            bl_ptr = 0
+        if shut:
+            sh = _arr_i32(shut)
+            pins.keep(sh)
+            sh_pair = pins.pin_len(sh, "i", 4, None)
+            if sh_pair is None:
+                return None
+            sh_ptr, n_shut = sh_pair
+        else:
+            sh_ptr = n_shut = 0
+        gc = _arr_i32(goal_list)
+        pins.keep(gc)
+        gc_ptr = pins.pin(gc, "i", 4, n_goals)
+        if gc_ptr is None:
+            return None
+        if most is not None:
+            gm = array("i", (int(most[g]) for g in goal_list))
+            pins.keep(gm)
+            gm_ptr = pins.pin(gm, "i", 4, n_goals)
+            if gm_ptr is None:
+                return None
+        else:
+            gm_ptr = 0
+        out_offsets = array("i", bytes(4 * n_goals))
+        out_lens = array("i", bytes(4 * n_goals))
+        oo_ptr = pins.pin(out_offsets, "i", 4, n_goals, writable=True)
+        ol_ptr = pins.pin(out_lens, "i", 4, n_goals, writable=True)
+        op_ptr = pins.pin(s.path_out, "i", 4, CELLS, writable=True)
+        if oo_ptr is None or ol_ptr is None or op_ptr is None:
+            return None
+        rc = lib.samurai_ways_spread_paths(
+            link_ptr,
+            bl_ptr,
+            sh_ptr,
+            n_shut,
+            int(start_cell),
+            gc_ptr,
+            gm_ptr,
+            n_goals,
+            int(far),
+            op_ptr,
+            CELLS,
+            oo_ptr,
+            ol_ptr,
+        )
+    finally:
+        pins.release()
+    if rc < 0:
+        return None
+    out: dict[int, list[int] | None] = {}
+    path_buf = s.path_out
+    for i, g in enumerate(goal_list):
+        ln = out_lens[i]
+        if ln == -2:
+            continue
+        if ln == -1:
+            out[g] = None
+        else:
+            off = out_offsets[i]
+            out[g] = path_buf[off : off + ln].tolist()
+    return out
+
+
+def wave_run_const_sides(
+    n_shooters: int,
+    w: int,
+    rates: array,
+    fewer: float,
+    step_ticks: float,
+    gold: float,
+    least: int,
+    n_offers: int,
+    max_sides: int,
+    nrs: array,
+    worth: array,
+    same: array,
+    blows: array,
+    n_sides: array,
+    work_steps: array,
+    way_lens: array,
+    side_bands: bytearray,
+    side_has_fire: bytearray,
+    men: int,
+    health: float,
+    per_man: float | None,
+) -> tuple[list[int], list[float], list[float]] | None:
+    """Exact native equivalent of `wave._waves()` for constant-mask sides."""
+    lib = raw_library()
+    if lib is None or n_offers <= 0 or men <= 0:
+        return None
+    pins = _PinSet()
+    try:
+        rates_ptr = pins.pin(rates, "d", 8, n_shooters * w) if n_shooters > 0 else 0
+        if n_shooters > 0 and rates_ptr is None:
+            return None
+        nrs_ptr = pins.pin(nrs, "q", 8, n_offers)
+        worth_ptr = pins.pin(worth, "d", 8, n_offers)
+        same_ptr = pins.pin(same, "d", 8, n_offers)
+        blows_ptr = pins.pin(blows, "i", 4, n_offers)
+        ns_ptr = pins.pin(n_sides, "i", 4, n_offers)
+        nm = n_offers * max_sides
+        ws_ptr = pins.pin(work_steps, "i", 4, nm)
+        wl_ptr = pins.pin(way_lens, "i", 4, nm)
+        sb_ptr = pins.pin(side_bands, "B", 1, nm * n_shooters) if n_shooters > 0 else 0
+        shf_ptr = pins.pin(side_has_fire, "B", 1, nm)
+        if None in (nrs_ptr, worth_ptr, same_ptr, blows_ptr, ns_ptr, ws_ptr, wl_ptr, shf_ptr) or (
+            n_shooters > 0 and sb_ptr is None
+        ):
+            return None
+        out_chosen = array("i", bytes(4 * men))
+        out_brings = array("d", bytes(8 * men))
+        out_lost = array("d", bytes(8 * men))
+        oc_ptr = pins.pin(out_chosen, "i", 4, men, writable=True)
+        ob_ptr = pins.pin(out_brings, "d", 8, men, writable=True)
+        ol_ptr = pins.pin(out_lost, "d", 8, men, writable=True)
+        if None in (oc_ptr, ob_ptr, ol_ptr):
+            return None
+        k = lib.samurai_wave_run_const_sides(
+            n_shooters,
+            w,
+            rates_ptr,
+            float(fewer),
+            float(step_ticks),
+            float(gold),
+            int(least),
+            n_offers,
+            max_sides,
+            nrs_ptr,
+            worth_ptr,
+            same_ptr,
+            blows_ptr,
+            ns_ptr,
+            ws_ptr,
+            wl_ptr,
+            sb_ptr,
+            shf_ptr,
+            men,
+            float(health),
+            1 if per_man is not None else 0,
+            float(per_man) if per_man is not None else 0.0,
+            oc_ptr,
+            ob_ptr,
+            ol_ptr,
+        )
+    finally:
+        pins.release()
+    if k < 0:
+        return None
+    return out_chosen[:k].tolist(), out_brings[:k].tolist(), out_lost[:k].tolist()
+
+
+def cover_tile_bands(
+    level: bytearray,
+    shows: int,
+    link_nz,
+    tile_cells: array,
+    n_shooters: int,
+    far_sq: array,
+    all_rates: array,
+    fewer: float,
+    view_arrays: list,
+    view_bbox_has: bytearray,
+    view_vx: array,
+    view_vy: array,
+    view_reach: array,
+    view_sh_off: array,
+    exact_sh_at: array,
+    exact_sh_sx: array,
+    exact_sh_sy: array,
+    def_at: array,
+    def_sx: array,
+    def_sy: array,
+    def_dx: array,
+    def_dy: array,
+    def_reach: array,
+) -> tuple[list[int], bytearray, bytearray, array] | None:
+    """Compute compacted per-tile shooter distance bands and single-man fire rates natively."""
+    lib = raw_library()
+    if lib is None:
+        return None
+    n_tiles = len(tile_cells)
+    w = len(far_sq)
+    if n_tiles == 0 or w == 0 or w > 255:
+        return [], bytearray(), bytearray(n_tiles), array("d", [0.0] * n_tiles)
+    if n_shooters == 0:
+        return [], bytearray(), bytearray(n_tiles), array("d", [0.0] * n_tiles)
+    s = _SCRATCH
+    need_bands = n_tiles * n_shooters
+    if len(s.tile_bands_out) < need_bands:
+        s.tile_bands_out = bytearray(need_bands)
+    pins = _PinSet()
+    try:
+        level_ptr = pins.pin(level, "B", 1, CELLS)
+        if level_ptr is None:
+            return None
+        link_ptr = 0
+        if link_nz is not None:
+            link_ptr = pins.pin(link_nz, "B", 1, CELLS)
+            if link_ptr is None:
+                return None
+        tc_ptr = pins.pin(tile_cells, "i", 4, n_tiles)
+        fs_ptr = pins.pin(far_sq, "i", 4, w)
+        ar_ptr = pins.pin(all_rates, "d", 8, n_shooters * w)
+        if None in (tc_ptr, fs_ptr, ar_ptr):
+            return None
+
+        n_views = len(view_arrays)
+        if n_views > 0:
+            v_ptrs = (ctypes.c_void_p * n_views)()
+            v_lens = (ctypes.c_size_t * n_views)()
+            for idx, cells_arr in enumerate(view_arrays):
+                c_pair = pins.pin_len(cells_arr, "i", 4, None)
+                if c_pair is None:
+                    return None
+                v_ptrs[idx] = c_pair[0]
+                v_lens[idx] = c_pair[1]
+            vp_ptr = ctypes.addressof(v_ptrs)
+            vl_ptr = ctypes.addressof(v_lens)
+            pins.keep(v_ptrs)
+            pins.keep(v_lens)
+            vbh_ptr = pins.pin(view_bbox_has, "B", 1, n_views)
+            vvx_ptr = pins.pin(view_vx, "i", 4, n_views)
+            vvy_ptr = pins.pin(view_vy, "i", 4, n_views)
+            vr_ptr = pins.pin(view_reach, "i", 4, n_views)
+            voff_ptr = pins.pin(view_sh_off, "i", 4, n_views + 1)
+            if None in (vbh_ptr, vvx_ptr, vvy_ptr, vr_ptr, voff_ptr):
+                return None
+        else:
+            vp_ptr = vl_ptr = vbh_ptr = vvx_ptr = vvy_ptr = vr_ptr = voff_ptr = 0
+
+        n_exact = len(exact_sh_at)
+        if n_exact > 0:
+            eat_ptr = pins.pin(exact_sh_at, "i", 4, n_exact)
+            esx_ptr = pins.pin(exact_sh_sx, "i", 4, n_exact)
+            esy_ptr = pins.pin(exact_sh_sy, "i", 4, n_exact)
+            if None in (eat_ptr, esx_ptr, esy_ptr):
+                return None
+        else:
+            eat_ptr = esx_ptr = esy_ptr = 0
+
+        n_def = len(def_at)
+        if n_def > 0:
+            dat_ptr = pins.pin(def_at, "i", 4, n_def)
+            dsx_ptr = pins.pin(def_sx, "i", 4, n_def)
+            dsy_ptr = pins.pin(def_sy, "i", 4, n_def)
+            ddx_ptr = pins.pin(def_dx, "i", 4, n_def)
+            ddy_ptr = pins.pin(def_dy, "i", 4, n_def)
+            dr_ptr = pins.pin(def_reach, "i", 4, n_def)
+            if None in (dat_ptr, dsx_ptr, dsy_ptr, ddx_ptr, ddy_ptr, dr_ptr):
+                return None
+        else:
+            dat_ptr = dsx_ptr = dsy_ptr = ddx_ptr = ddy_ptr = dr_ptr = 0
+
+        out_active = array("i", bytes(4 * n_shooters))
+        out_hf = bytearray(n_tiles)
+        out_f1 = array("d", bytes(8 * n_tiles))
+        oa_ptr = pins.pin(out_active, "i", 4, n_shooters, writable=True)
+        ob_ptr = pins.pin(s.tile_bands_out, "B", 1, len(s.tile_bands_out), writable=True)
+        ohf_ptr = pins.pin(out_hf, "B", 1, n_tiles, writable=True)
+        of1_ptr = pins.pin(out_f1, "d", 8, n_tiles, writable=True)
+        if None in (oa_ptr, ob_ptr, ohf_ptr, of1_ptr):
+            return None
+
+        k_active = lib.samurai_cover_tile_bands(
+            level_ptr,
+            int(shows),
+            link_ptr,
+            tc_ptr,
+            n_tiles,
+            n_shooters,
+            fs_ptr,
+            w,
+            ar_ptr,
+            float(fewer),
+            vp_ptr,
+            vl_ptr,
+            n_views,
+            vbh_ptr,
+            vvx_ptr,
+            vvy_ptr,
+            vr_ptr,
+            voff_ptr,
+            eat_ptr,
+            esx_ptr,
+            esy_ptr,
+            n_exact,
+            dat_ptr,
+            dsx_ptr,
+            dsy_ptr,
+            ddx_ptr,
+            ddy_ptr,
+            dr_ptr,
+            n_def,
+            oa_ptr,
+            ob_ptr,
+            len(s.tile_bands_out),
+            ohf_ptr,
+            of1_ptr,
+        )
+    finally:
+        pins.release()
+    if k_active < 0:
+        return None
+    bands_copy = bytearray(s.tile_bands_out[: n_tiles * k_active])
+    return out_active[:k_active].tolist(), bands_copy, out_hf, out_f1
 
 
 if __name__ in sys.modules:

@@ -18,6 +18,10 @@ GIT = [
     "user.email=probe@example.invalid",
     "-c",
     "core.autocrlf=false",
+    "-c",
+    "core.hooksPath=",
+    "-c",
+    "commit.gpgsign=false",
 ]
 
 

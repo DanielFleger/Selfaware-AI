@@ -7,6 +7,7 @@ import datetime
 import importlib.util
 import json
 import os
+import re
 import sys
 import types
 from pathlib import Path
@@ -343,10 +344,17 @@ class Bridge:
                 % (c[word]["nr"], bits)
             ]
         if word == "angriff":
-            return [
+            body = c[word]
+            out = [
                 "[villagestudio]: ANGRIFF eingereiht Tick 9: %d Einheiten, Schlange %d"
-                % (len(c[word]["einheiten"]), self.queue)
+                % (len(body["einheiten"]), self.queue)
             ]
+            if body.get("ref") is not None:
+                out.append(
+                    "[villagestudio]: DISPATCH_RESULT ref=%s status=dispatched reason=ok commands=1 tick=9"
+                    % body["ref"]
+                )
+            return out
         if word == "platzsuche":
             p = c[word]
             n = self.free.get(p["mapper"], 40) if isinstance(self.free, dict) else self.free
@@ -2236,7 +2244,9 @@ def test_what_she_finds_at_her_place_is_written_down_once():
     p.step(view(3))
     p.step(view(4))
     found = [e for e in notes.of("event") if e["name"] not in ("place_taking", "place_taken")]
-    costs = {code: COSTS[TABLE[code]["laufzeit"]] for code in run.PLAN + run.STORES}
+    costs = {
+        code: COSTS[TABLE[code]["laufzeit"]] for code in run.PLAN + run.STORES if code in TABLE
+    }
     prices = {name: SALE_WORDS[ware] / 5 for ware, name in run.works.NAMES.items()}
     told = {run.works.NAMES[ware]: gold for ware, gold in KNOWN.items()}
     assert found == [
@@ -3105,6 +3115,7 @@ class World:
     def __init__(self):
         self.tick, self.units, self.broken = 0, [], False
         self.buildings = []  # (number, owner, type, x, y, door x, door y) each
+        self.building_uids = True
         # the numbers of the buildings that burn, and the parts of stockpiles - (number, owner, x, y, ware, pieces,
         # limit) each. With neither the table has the older columns only, as most tests need it
         self.fires, self.parts = set(), None
@@ -3128,16 +3139,39 @@ class World:
                 rows.append("%d %d %d %d %d %d %d 0 %d %d %d" % row)
             return "\n".join(["tick %d" % self.tick, head] + rows) + "\n"
         if name == "gebaeude.txt":
+            if not self.building_uids:
+                if self.parts is None and not self.fires and not self.heaps:
+                    rows = ["%d %d %d %d %d 100 %d %d" % building for building in self.buildings]
+                    return "\n".join(["nr besitzer typ x y leben ex ey"] + rows) + "\n"
+                rows = [
+                    "%d %d %d %d %d 100 %d %d %d 0 0 0" % (b + (1 if b[0] in self.fires else 0,))
+                    for b in self.buildings
+                ]
+                rows += ["%d %d 10 %d %d 100 0 0 0 %d %d %d" % part for part in self.parts or ()]
+                rows += ["%d %d 21 %d %d 0 0 0 0 4 %d 48" % heap for heap in self.heaps]
+                head = "nr besitzer typ x y leben ex ey feuer ware vorrat grenze"
+                return "\n".join([head] + rows) + "\n"
             if self.parts is None and not self.fires and not self.heaps:
-                rows = ["%d %d %d %d %d 100 %d %d" % building for building in self.buildings]
-                return "\n".join(["nr besitzer typ x y leben ex ey"] + rows) + "\n"
+                rows = [
+                    "%d %d %d %d %d 100 %d %d %d" % (b + (10000 + b[0],)) for b in self.buildings
+                ]
+                return "\n".join(["nr besitzer typ x y leben ex ey uid"] + rows) + "\n"
             rows = [
-                "%d %d %d %d %d 100 %d %d %d 0 0 0" % (b + (1 if b[0] in self.fires else 0,))
+                "%d %d %d %d %d 100 %d %d %d %d 0 0 0"
+                % (b + (10000 + b[0], 1 if b[0] in self.fires else 0))
                 for b in self.buildings
             ]
-            rows += ["%d %d 10 %d %d 100 0 0 0 %d %d %d" % part for part in self.parts or ()]
-            rows += ["%d %d 21 %d %d 0 0 0 0 4 %d 48" % heap for heap in self.heaps]
-            head = "nr besitzer typ x y leben ex ey feuer ware vorrat grenze"
+            rows += [
+                "%d %d 10 %d %d 100 0 0 %d 0 %d %d %d"
+                % (part[0], part[1], part[2], part[3], 10000 + part[0], part[4], part[5], part[6])
+                for part in self.parts or ()
+            ]
+            rows += [
+                "%d %d 21 %d %d 0 0 0 %d 0 4 %d 48"
+                % (heap[0], heap[1], heap[2], heap[3], 10000 + heap[0], heap[4])
+                for heap in self.heaps
+            ]
+            head = "nr besitzer typ x y leben ex ey uid feuer ware vorrat grenze"
             return "\n".join([head] + rows) + "\n"
         if name == "rohstoffe.txt":
             return self.resources
@@ -3713,7 +3747,7 @@ def test_the_wood_of_an_open_order_is_neither_sold_nor_counted_as_brought():
 
 def test_what_she_sold_of_her_food_counts_as_brought_when_her_rations_are_settled_and_she_names_the_months_sales():
     # else selling would keep her stock level and her farms would read as bringing nothing
-    castle = {"population": 10, "buildings": MARKET}
+    castle = {"population": 10, "buildings": {**MARKET, "2:32": 1}}
     p, said, notes, bridge, world = in_her_second_month(food=35, **castle)
     p.step(scene(MONTH + 3, world, food=36, **castle))  # one lot sold in this month
     assert bridge.sales() == [FRUIT]
@@ -3727,7 +3761,7 @@ def test_what_she_sold_of_her_food_counts_as_brought_when_her_rations_are_settle
 def test_a_sale_without_her_stamp_stops_her_for_the_match():
     bridge = Bridge(unstamped_orders=("spielbefehl",))
     p, said, notes, bridge, world, locked = seated(bridge, first={"food": 50, "population": 10})
-    p.step(scene(3, world, food=50, population=10, buildings=MARKET))
+    p.step(scene(3, world, food=50, population=10, buildings={**MARKET, "2:32": 1}))
     assert p.stopped and orders(notes, "sell")[0]["answer"] == "not_stamped"
     assert said[0].startswith(
         "Takt 3: HALT. Ein Verkauf am Markt ging ohne SamurAIs Absender ins Spiel"
@@ -3738,7 +3772,7 @@ def test_a_sale_the_game_did_not_take_is_said_once_and_tried_again():
     bridge = Bridge(not_taken={"spielbefehl": 2})
     p, said, notes, bridge, world, locked = seated(bridge, first={"food": 50, "population": 10})
     for tick in (3, 4, 5):
-        p.step(scene(tick, world, food=50, population=10, buildings=MARKET))
+        p.step(scene(tick, world, food=50, population=10, buildings={**MARKET, "2:32": 1}))
     assert [o["answer"] for o in orders(notes, "sell")] == ["refused", "refused", "queued"]
     assert [line for line in said if "nimmt den Verkauf" in line] == [
         "Das Spiel nimmt den Verkauf von Äpfeln am Markt nicht an. Sie versucht es weiter."
@@ -4642,7 +4676,7 @@ def test_every_purpose_she_can_name_has_its_words_and_stands_in_the_records_list
     named = (
         set(run.army.PURPOSES)
         | set(run.economy.PURPOSE.values())
-        | {"income", "gold", "popularity", "reserve", "castle"}
+        | {"income", "gold", "popularity", "reserve", "castle", "siege", "tribute"}
         | set(run.PURPOSE_OF.values())
     )
     assert named == set(run.record.PURPOSES) == set(run.PURPOSE_TEXT)
@@ -5284,7 +5318,7 @@ def test_what_she_has_for_the_men_of_a_strike():
     p, said, notes, bridge, world, locked = seated(first={"gold": reserve + 900})
     guard, more = archers(ARCHERS_HOME - 2), {"popularity": 100, **settled()}
     p.muster = lambda view, picture: None  # nobody is recruited, and what is open stays open
-    p.pays = lambda tick, gold: None  # and what she builds here is another test's
+    p.pays = lambda tick, gold, **_kw: None  # and what she builds here is another test's
     p.castle_wants = lambda *_: 0  # nor has her castle a use for gold here
     p.lead = lambda view, picture: seen.append(picture["means"])
     # her first look, 60 gold more, 100 less, 140 more: at a look she knows what came in until the one before
@@ -5492,6 +5526,74 @@ def test_her_lines_about_guards_about_cover_and_about_nothing_left_to_do():
     assert [text[:12] for text in said if line in text] == ["Takt 4000: F"]
 
 
+@pytest.mark.parametrize(
+    ("entry", "sits"),
+    [
+        (GONE, (3, 2)),  # the Snake (computer lord)
+        (GONE, (6, 5)),  # Saladin (computer lord)
+        (GONE, (14, 13)),  # Nizar (computer lord)
+        (1, (0, 0)),  # a human
+        (1, HERS),  # another SamurAI
+    ],
+)
+def test_how_many_assassins_an_enemy_can_have_goes_by_who_plays_him(entry, sits):
+    """F14 fairness: neither `fair_human_strict` nor `fair_vs_shc_ai` reads AI-lord assassin
+    limits from game files or guesses from `self.had`; every opponent is judged purely by seen assassins."""
+    from types import SimpleNamespace
+
+    for fp in ("fair_human_strict", "fair_vs_shc_ai"):
+        cfg = SimpleNamespace(
+            enabled=True,
+            fairness_profile=fp,
+            wits_tier="standard",
+            telemetry_enabled=False,
+            balance_auto_probe=True,
+        )
+        p, *_ = seated(engine_config=cfg)
+        p.had = {run.army.ASSASSIN: 12}  # own recruits must NOT leak into enemy counts
+        seen = {"kinds": {71: 73, 72: 73, 30: MONK}, "enemies": [2], "lord_tiles": {}}
+        now = view(3, entry=entry, sits=sits, buildings=POST)
+        (told,) = p.his_assassins(now, seen).values()
+        assert (told.all, told.home, told.most) == (0, 0, run.math.inf)
+        # Once 3 enemy assassins are actually seen, every opponent type reports identical (3, 3, inf)
+        p.his_known = {
+            (2, 90 + i): {"uid": None, "last_pos": (10, 10), "last_tick": 3} for i in range(3)
+        }
+        p.his_met = {2: 3}
+        (told_seen,) = p.his_assassins(now, seen).values()
+        assert (told_seen.all, told_seen.home, told_seen.most) == (3, 3, run.math.inf)
+
+
+def test_another_samurai_never_has_more_assassins_at_once_than_she_has_had():
+    """F14 fairness: human and SamurAI opponents are judged identically by seen assassins only
+    (her own `p.had` or living count never inflates what she attributes to either)."""
+    here, there = seated()[0], seated()[0]
+    seen = {"enemies": [2], "lord_tiles": {}}
+
+    for raised, living in ((6, 6), (15, 9), (30, 2), (44, 14)):
+        found = []
+        for p, sits in ((here, HERS), (there, (0, 0))):
+            p.had = {run.army.ASSASSIN: raised}
+            kinds = dict.fromkeys(range(100, 100 + living), run.army.ASSASSIN)
+            now = view(3, entry=1, sits=sits, buildings=POST)
+            found.append(p.his_assassins(now, dict(seen, kinds=kinds))[2])
+        assert found[0] == found[1] == run.army.strike.aims.Unseen(0, 0, run.math.inf)
+
+
+def test_an_enemy_can_have_as_many_assassins_as_she_raised_while_he_had_a_mercenary_post():
+    """F14 fairness: a mercenary post alone is recorded in `p.posts` without inventing unseen assassins."""
+    p, *_ = seated()
+    seen = {"kinds": {}, "enemies": [2], "lord_tiles": {}}
+    p.had = {run.army.ASSASSIN: 12}
+    assert p.his_assassins(view(3, entry=1, sits=(0, 0), buildings=None), seen)[2].all == 0
+    assert 2 not in p.posts
+    assert p.his_assassins(view(3, entry=1, sits=(0, 0), buildings=POST), seen)[2].all == 0
+    assert 2 in p.posts
+    # Once the post is torn down, `p.posts` remembers he once had one, while unseen count remains 0
+    assert p.his_assassins(view(3, entry=1, sits=(0, 0), buildings=None), seen)[2].all == 0
+    assert 2 in p.posts
+
+
 @pytest.mark.parametrize("current_ai", [2, 13, 0])  # the Snake, Nizar, a human
 def test_of_every_enemy_she_knows_the_assassins_she_has_seen_and_no_others(current_ai):
     p, said, notes, bridge, world, locked = seated()
@@ -5509,18 +5611,27 @@ def test_of_every_enemy_she_knows_the_assassins_she_has_seen_and_no_others(curre
     assert [him.all for him in told] == [0, 3]
 
 
-def test_his_assassins_she_has_seen_count_until_they_fall_before_her_soldiers():
+def test_his_assassins_who_fell_before_her_soldiers_he_has_no_more():
+    """F14 seen-only tracking: visible enemy assassins count; fog disappearance does NOT retire them;
+    reappearance does not double-count; confirmed slot reuse / observable death retires them."""
     p, said, notes, bridge, world, locked = seated()
     seen = []
     p.lead = lambda view, picture: seen.append(picture["his_assassins"][1])
+    p.had = {run.army.ASSASSIN: 40}  # how many she raised herself says nothing about him
     x, y = HOME
     his = [(90 + n, 1, run.army.ASSASSIN, x + 5, y) for n in range(3)]
-    away = [(90, 1, run.army.ASSASSIN, x + 5, y + 60)]
-    looks = ((3, his), (43, his[:1] + his[2:]), (83, his[:1]), (123, away), (163, away))
+    far = [(95, 1, run.army.ASSASSIN, x + 5, y + 60)]  # nobody of hers sees this one
+    # Slot 91 reused by a swordsman -> confirmed slot reuse retires assassin 91!
+    reused_91 = [(91, 1, SWORDSMAN, x + 5, y)]
+    looks = (
+        (3, his + far),  # sees 3 (far one hidden -> 3)
+        (43, his[:1] + far),  # 91 & 92 stepped into fog -> still 3 (NOT treated as dead!)
+        (83, his[:1] + reused_91),  # 91 confirmed reused as swordsman -> drops to 2
+        (123, his[:2]),  # 90 & 91 visible again -> 91 re-met -> 3
+    )
     for tick, there in looks:
         p.step(scene(tick, world, monks(1) + there, buildings=HIS_POST))
-    # one falls, then another; the last goes out of her sight and still counts
-    assert [told.all for told in seen] == [3, 2, 1, 1, 1]
+    assert [told.all for told in seen] == [3, 3, 2, 3]
 
 
 def test_who_is_at_his_castle_she_knows_as_soon_as_a_soldier_of_hers_stands_before_his_lord():
@@ -5530,15 +5641,20 @@ def test_who_is_at_his_castle_she_knows_as_soon_as_a_soldier_of_hers_stands_befo
     seen["defence_kinds"] = {2: {run.army.ASSASSIN: 3}}
 
     def told(met, fell=0, **more):
-        p.his_met, p.his_known = {2: met}, dict.fromkeys(range(met - fell), 2)
-        return p.his_assassins(dict(seen, **more))[2]
+        alive = max(0, met - fell)
+        p.his_met = {2: met}
+        p.his_known = {
+            (2, 900 + i): {"uid": None, "last_pos": at, "last_tick": 3} for i in range(alive)
+        }
+        now = view(3, entry=1, sits=(0, 0), buildings=POST)
+        return p.his_assassins(now, dict(seen, **more))[2]
 
     away = {"positions": {71: (0, 0)}}
-    assert told(12, **away) == (12, 12)
-    assert told(12) == (12, 3)
+    assert told(12, **away)[:2] == (12, 12)
+    assert told(12)[:2] == (12, 3)
     # and later those three, and as many as she has met since
-    assert told(12, **away) == (12, 3) and told(17, **away) == (17, 8)
-    assert told(17, 11, **away) == (6, 6), "never more than she knows of at all"
+    assert told(12, **away)[:2] == (12, 3) and told(17, **away)[:2] == (17, 8)
+    assert told(17, 11, **away)[:2] == (6, 6), "never more than she knows of at all"
 
 
 def test_how_many_of_each_kind_have_come_she_counts_also_when_they_fall():
@@ -5554,7 +5670,9 @@ def test_how_many_of_each_kind_have_come_she_counts_also_when_they_fall():
 
 def test_of_the_swordsmen_beside_her_lord_she_speaks_when_he_needs_more_than_ever():
     p, said, notes, bridge, world, locked = seated()
-    p.his_known = dict.fromkeys(range(900, 914), 1)
+    p._enemy_assassins_seen.add(1)
+    p.his_known = {(1, 900 + i): {"uid": None, "last_pos": HOME, "last_tick": 1} for i in range(14)}
+    p.his_met = {1: 14}
     swords = [(80 + i, 2, 75, HOME[0], HOME[1]) for i in range(14)]
     p.step(scene(30, world, swords, gold=900, buildings=HIS_POST))
     (line,) = [text for text in said if "neben ihren Lord" in text]
@@ -5568,7 +5686,10 @@ def test_of_the_swordsmen_beside_her_lord_she_speaks_when_he_needs_more_than_eve
     assert len(told["units"]) == men
     # a few more than before: not worth a line. Half as many again are
     for tick, raised, lines in ((60, 15, 1), (90, 24, 2), (120, 24, 2)):
-        p.his_known = dict.fromkeys(range(900, 900 + raised), 1)
+        p.his_known = {
+            (1, 900 + i): {"uid": None, "last_pos": HOME, "last_tick": tick} for i in range(raised)
+        }
+        p.his_met = {1: raised}
         p.step(scene(tick, world, swords, gold=3000, buildings=HIS_POST))
         assert len([text for text in said if "neben ihren Lord" in text]) == lines
     assert p.pictured["lord_guard"][2] >= run.LOUDER * men
@@ -5945,12 +6066,27 @@ def test_when_a_strike_goes_wrong_she_says_so_once_and_leads_the_others_on():
     raider = [(801, 1, 75, HOME[0] + 6, HOME[1] + 6)]
     p.step(scene(3, world, monks(4) + raider))
     p.step(scene(40, world, monks(4) + raider))
-    line = "Ihr Schlag ging nicht (KeyError: 4). Alle anderen bekommen ihre Befehle weiter."
-    assert [text for text in said if "ging nicht" in text] == ["Takt 3: " + line]
+    err_re = r"\(KeyError \(test_run\.py:\d+\): 4\)"
+    trouble = [text for text in said if "ging nicht" in text]
+    assert len(trouble) == 1
+    assert re.fullmatch(
+        r"Takt 3: Ihr Schlag ging nicht "
+        + err_re
+        + r"\. Alle anderen bekommen ihre Befehle weiter\.",
+        trouble[0],
+    )
     assert {o["mode"] for o in orders(notes, "attack")} == {"defend"}
     p.council.raids.decide = broken
     p.step(scene(80, world, monks(4) + raider + [(90, 2, 71, *HOME)]))
-    assert "Takt 80: " + line.replace("Schlag", "Raubzug") in said
+    assert any(
+        re.fullmatch(
+            r"Takt 80: Ihr Raubzug ging nicht "
+            + err_re
+            + r"\. Alle anderen bekommen ihre Befehle weiter\.",
+            text,
+        )
+        for text in said
+    )
 
 
 def test_a_raid_is_offered_without_the_houses_her_own_assassins_are_at(monkeypatch):
@@ -6082,14 +6218,26 @@ def test_with_gold_to_spare_a_workshop_comes_and_its_armoury_first():
     laid_out(p)
     p.step(scene(3, world, guard, buildings=tried, workers=busy, **dict(rich, gold=price - 1)))
     assert bridge.builds() == []
-    # the fuller her fire, the fewer can come: at a full one nobody does, and the workshop is what they wait for
-    for sit, come in ((run.FIRE - 5, 5), (run.FIRE, 0)):
+    # the fuller her fire, the fewer can come: below the >= 16 campfire unblock threshold she keeps
+    # the exact growth reserve, and at a full fire nobody can come so only the workshop price counts
+    for sit, come in ((15, run.FIRE - 15), (run.FIRE, 0)):
         for gold, built in ((0, True), (-1, False)):
             p, said, notes, bridge, world, locked = seated(known={})
             laid_out(p)
             rich.update(peasants=sit, gold=100 + run.PER_HEAD * come + gold)
             p.step(scene(3, world, guard, buildings=tried, workers=busy, **rich))
             assert ("BT_POLETURNER" in kinds_built(bridge)) == built, (sit, gold)
+    # at >= 16 idle campfire peasants with scarce workshops (< 4), campfire_shop_unblock allows
+    # building from treasury gold >= price + GOLD_RESERVE without waiting for full growth_gold
+    for gold, built in (
+        (100 + run.army.GOLD_RESERVE, True),
+        (100 + run.army.GOLD_RESERVE - 1, False),
+    ):
+        p, said, notes, bridge, world, locked = seated(known={})
+        laid_out(p)
+        rich.update(peasants=run.FIRE - 5, gold=gold)
+        p.step(scene(3, world, guard, buildings=tried, workers=busy, **rich))
+        assert ("BT_POLETURNER" in kinds_built(bridge)) == built, (run.FIRE - 5, gold)
     # and without ground laid out for them no workshop comes, whatever gold she has
     p, said, notes, bridge, world, locked = seated(known={})
     p.step(scene(3, world, guard, buildings=tried, workers=busy, **dict(rich, gold=5000)))
@@ -8131,6 +8279,7 @@ def test_with_no_part_of_her_stockpile_free_she_buys_no_ale_and_builds_another_b
     line = [text for text in said if "baut Lagerplatz" in text][0]
     assert "Zweck: Platz im Lager" in line
     # the search began a block's side beyond the part of her stockpile nearest to where her next woodcutter goes
+    # (from depot (138, 270), tree (300, 200) is Chebyshev distance 162 < 170 to (100, 100), so east/NE of PILE)
     search = [s for s in bridge.searches() if s["mapper"] == STOCKPILE][-1]
     side, tree = TABLE["BT_STOCKPILE"]["b"], p.tree_with_room()
     part = hands.nearest(p.piles, tree)
@@ -8376,10 +8525,12 @@ def test_a_building_she_finds_no_place_for_a_well_at_is_passed_over_for_the_game
 
 
 def test_she_bakes_and_brews_nothing_herself_however_dear_ale_is(monkeypatch):
-    # apples are the one food she grows, and the ale for her inns she buys (issue #413)
+    # When works.BOUGHT excludes bread/ale, she skips them even at dear ale prices;
+    # under balance-agnostic default works.BOUGHT = (), live ROI (economy.brews / ale_source) decides.
     dear = list(BUY_WORDS)
     dear[W.ALE] = 750
     monkeypatch.setattr(sys.modules[__name__], "BUY_WORDS", dear)
+    monkeypatch.setattr(run.works, "BOUGHT", (W.BREAD, W.ALE))
     p, _said, _notes, bridge, world, _locked = comfortable(
         monkeypatch, known={W.ALE: 90.0, W.BREAD: 80.0}
     )
@@ -8387,9 +8538,15 @@ def test_she_bakes_and_brews_nothing_herself_however_dear_ale_is(monkeypatch):
     thirsty["workers"] = dict(CONTENT["workers"], **{"2:36": 2})
     guard = archers(ARCHERS_HOME)
     p.step(scene(3, world, guard, gold=run.army.GOLD_RESERVE + 2000, **thirsty))
-    assert W.ALE in bridge.buys()
     chains = {*run.works.CHAINS[W.ALE], *run.works.CHAINS[W.BREAD]}
     assert not chains & set(kinds_built(bridge))
+    # At normal market ale prices where buying beats brewing, she buys ale
+    normal = list(BUY_WORDS)
+    normal[W.ALE] = 20
+    monkeypatch.setattr(sys.modules[__name__], "BUY_WORDS", normal)
+    p2, _said2, _notes2, bridge2, world2, _locked2 = comfortable(monkeypatch, known=POOR)
+    p2.step(scene(3, world2, guard, gold=run.army.GOLD_RESERVE + 2000, **thirsty))
+    assert W.ALE in bridge2.buys()
 
 
 # --- economy, step 2 (25.12.2026): a workshop only when its gold comes back; crossbows ---
@@ -8463,6 +8620,7 @@ def test_her_fletchers_are_set_to_crossbows_only_when_her_selection_says_so():
     # 22.5 - 2 x 4 = 14.5 with bows.
     # This stand-in's list has no column for the game's mark of a building: it goes out as 0
     p, said, notes, bridge, world, locked = seated(retool=True)
+    world.building_uids = False
     fletchers(world)
     p.step(scene(3, world, guard, **castle))
     assert retools(bridge) == [[70, W.CROSSBOWS, 0], [71, W.CROSSBOWS, 0]]

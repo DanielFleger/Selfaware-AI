@@ -245,9 +245,15 @@ def counted_in(s, code):
 
 # --- Balance-Agnostic First-Principles Opening Planner (all gold starts & balances) ---
 CHAPEL, INN = "BT_CHAPEL", "BT_INN"
-BARRACKS, ENGINEERS_GUILD = "BT_BARRACKS", "BT_ENGINEERSGUILD"
+BARRACKS, ENGINEERS_GUILD, STABLES = "BT_BARRACKS", "BT_ENGINEERSGUILD", "BT_STABLES"
 ARMOURY = works.ARMOURY
 DAIRY_FARM, HUNTER = works.DAIRY_FARM, works.HUNTER
+QUARRY, OX_TETHER, IRON_MINE, PITCH_RIG = (
+    works.QUARRY,
+    works.OX_TETHER,
+    works.IRON_MINE,
+    works.PITCH_RIG,
+)
 BLACKSMITH, ARMOURER, FLETCHER, POLETURNER, TANNER = (
     works.BLACKSMITH,
     works.ARMOURER,
@@ -385,6 +391,39 @@ def opening_score(
             0.35, (active.tax.gold_x100[min(11, active.tax.neutral_level + 2)] / 100.0)
         )
         value = delta_pop * max(20, population) * tax_step_val * 0.75 - ale_upkeep
+    elif code == QUARRY:
+        # Stone quarry + paired ox tethers: value scales with live stone output & sell/buy price
+        stone_dist = 18.0
+        oxen_req = _PHYS.quarry_ox_ratio(stone_dist, active, fear_level=0, skirmish=True)
+        cut_mo = _PHYS.quarry_stone_output(active, fear_level=0, skirmish=True)
+        deliv_mo = _PHYS.quarry_delivered_stone_per_month(
+            cut_mo, active, fear_level=0, skirmish=True
+        )
+        stone_val = max(
+            active.sell_unit_price(_SCHEMA.RT_STONE),
+            0.70 * active.buy_unit_price(_SCHEMA.RT_STONE),
+        )
+        ox_cost = oxen_req * _effective_building_cost(
+            OX_TETHER, active, stock, has_market, wood_scarcity
+        )
+        if ox_cost == float("inf"):
+            return float("-inf")
+        cost += ox_cost
+        diminish = 1.0 / (1.0 + 0.18 * have.get(QUARRY, 0))
+        value = deliv_mo * stone_val * diminish
+    elif code == IRON_MINE:
+        # Iron mine (2 workers): honors live `iron_double_pickup` & live iron price!
+        iron_val = _PHYS.worker_cycle_prior(_SCHEMA.RT_IRON, 16.0, active) * 2.0
+        # Extra self-supply premium when iron workshops (Blacksmith/Armourer) are lucrative
+        iron_buy = active.buy_unit_price(_SCHEMA.RT_IRON)
+        iron_sell = max(1.0, active.sell_unit_price(_SCHEMA.RT_IRON))
+        self_supply_mult = 1.0 + min(0.35, max(0.0, (iron_buy / iron_sell) - 1.0) * 0.25)
+        diminish = 1.0 / (1.0 + 0.15 * have.get(IRON_MINE, 0))
+        value = iron_val * self_supply_mult * diminish
+    elif code == PITCH_RIG:
+        pitch_val = _PHYS.worker_cycle_prior(_SCHEMA.RT_PITCH, 18.0, active)
+        diminish = 1.0 / (1.0 + 0.22 * have.get(PITCH_RIG, 0))
+        value = pitch_val * diminish
     elif code in (FLETCHER, POLETURNER, BLACKSMITH, ARMOURER, TANNER):
         if code == TANNER and have.get(DAIRY_FARM, 0) <= 0:
             return float("-inf")
@@ -428,6 +467,35 @@ def opening_score(
         value = 0.0
 
     return round(value - lam * cost, 4)
+
+
+def _normalize_deposits(deposits):
+    """Normalize flexible `deposits` input into `{"stone": int, "iron": int, "pitch": int}` slots.
+
+    Accepts `None`, tile-list dicts (`{"stone": [(x, y), ...], "iron": [...], "pitch": [...]}`),
+    integer cluster counts (`{"stone": 2, "iron": 3}`), or booleans (`{"stone": True}`).
+    """
+    out = {"stone": 0, "iron": 0, "pitch": 0}
+    if not isinstance(deposits, dict):
+        return out
+    tile_divisors = {"stone": 24, "iron": 16, "pitch": 12}
+    max_slots = {"stone": 3, "iron": 4, "pitch": 2}
+    for kind in ("stone", "iron", "pitch"):
+        raw = deposits.get(kind)
+        if raw is None or raw is False:
+            out[kind] = 0
+        elif raw is True:
+            out[kind] = 1
+        elif isinstance(raw, (int, float)):
+            out[kind] = max(0, min(max_slots[kind], int(raw)))
+        elif isinstance(raw, (list, tuple, set)):
+            n_tiles = len(raw)
+            if n_tiles <= 0:
+                out[kind] = 0
+            else:
+                est = max(1, (n_tiles + tile_divisors[kind] - 1) // tile_divisors[kind])
+                out[kind] = min(max_slots[kind], est)
+    return out
 
 
 def opening_plan(
@@ -633,14 +701,17 @@ def opening_plan(
         try_place(HUT, "wood", score=60.0, allow_buy=True, reserve_wood_for_hut=False)
 
     # Phase 2: Housing + Woodcutter foundation scaled cleanly by capital tier & live rules.
+    dep_slots = _normalize_deposits(deposits)
     high_gold_ramp = start_gold >= 8000
     mid_high_start = start_gold >= 3000
     target_hovels = (
-        10 if high_gold_ramp else (5 if mid_high_start else (4 if start_gold >= 1500 else 3))
+        9 if high_gold_ramp else (5 if mid_high_start else (4 if start_gold >= 1500 else 3))
     )
-    target_huts = 14 if high_gold_ramp else (10 if start_gold >= 1500 else 6)
+    target_huts = 16 if high_gold_ramp else (10 if start_gold >= 1500 else 6)
+    # Keep a safe military/defense war chest (~42% on 10k = 4,200g; 35% on 3k) while
+    # productively deploying up to ~55-58% of 10k starting gold into compounding economy/extraction/workshops!
     cash_reserve_floor = (
-        max(2500.0, float(start_gold) * 0.40)
+        max(4000.0, float(start_gold) * 0.42)
         if high_gold_ramp
         else (max(900.0, float(start_gold) * 0.35) if mid_high_start else 0.0)
     )
@@ -679,7 +750,7 @@ def opening_plan(
     )
     best_food_code = food_ranked[0][1]
     food_target = (
-        10 if high_gold_ramp else (7 if mid_high_start else (6 if start_gold >= 1500 else 3))
+        12 if high_gold_ramp else (7 if mid_high_start else (6 if start_gold >= 1500 else 3))
     )
 
     def _place_one_food():
@@ -718,11 +789,83 @@ def opening_plan(
     if high_gold_ramp and len(food_ranked) >= 2 and gold > cash_reserve_floor + 300.0:
         sec_food_sc, sec_food_code = food_ranked[1]
         if sec_food_sc > 0.0:
-            for _ in range(2):
+            for _ in range(4):
                 if gold <= cash_reserve_floor + 200.0:
                     break
                 if try_place(sec_food_code, "food", score=sec_food_sc, allow_buy=allow_market_buy):
                     food_built += 1
+
+    # Phase 3b: Deposit-aware resource extraction (Quarries+Oxen, Iron Mines, Pitch Rigs)
+    # when matching map deposits exist and clear positive ROI under live `rules`!
+    extraction_candidates: list[tuple[float, str, str, int]] = []
+    if dep_slots["stone"] > 0:
+        q_sc = opening_score(
+            QUARRY,
+            active,
+            lam,
+            have=have,
+            stock=stock,
+            population=est_pop,
+            no_rush_ticks=no_rush_ticks,
+            has_market=bool(have.get(MARKET)),
+        )
+        if q_sc > 0.0:
+            q_cap = min(
+                dep_slots["stone"],
+                2 if high_gold_ramp else (1 if start_gold >= 1500 else (1 if q_sc >= 8.0 else 0)),
+            )
+            if q_cap > 0:
+                extraction_candidates.append((q_sc, QUARRY, "stone", q_cap))
+    if dep_slots["iron"] > 0:
+        im_sc = opening_score(
+            IRON_MINE,
+            active,
+            lam,
+            have=have,
+            stock=stock,
+            population=est_pop,
+            no_rush_ticks=no_rush_ticks,
+            has_market=bool(have.get(MARKET)),
+        )
+        if im_sc > 0.0:
+            im_cap = min(
+                dep_slots["iron"],
+                3
+                if high_gold_ramp
+                else (2 if mid_high_start else (1 if start_gold >= 1500 else 0)),
+            )
+            if im_cap > 0:
+                extraction_candidates.append((im_sc, IRON_MINE, "iron", im_cap))
+    if dep_slots["pitch"] > 0:
+        pr_sc = opening_score(
+            PITCH_RIG,
+            active,
+            lam,
+            have=have,
+            stock=stock,
+            population=est_pop,
+            no_rush_ticks=no_rush_ticks,
+            has_market=bool(have.get(MARKET)),
+        )
+        if pr_sc > 0.0:
+            pr_cap = min(dep_slots["pitch"], 2 if high_gold_ramp else (1 if mid_high_start else 0))
+            if pr_cap > 0:
+                extraction_candidates.append((pr_sc, PITCH_RIG, "pitch", pr_cap))
+
+    extraction_candidates.sort(reverse=True)
+    for ext_sc, ext_code, _dep_kind, ext_cap in extraction_candidates:
+        for _ in range(ext_cap):
+            if (high_gold_ramp or mid_high_start) and gold <= cash_reserve_floor + 150.0:
+                break
+            if not try_place(ext_code, "income", score=ext_sc, allow_buy=allow_market_buy):
+                break
+            if ext_code == QUARRY:
+                ox_n = max(1, int(round(_PHYS.quarry_ox_ratio(18.0, active))))
+                for _ in range(ox_n):
+                    if not try_place(
+                        OX_TETHER, "income", score=ext_sc * 0.8, allow_buy=allow_market_buy
+                    ):
+                        break
 
     # Phase 4: Comfort building (Chapel vs Inn) selected strictly by ROI Score(b, lambda)
     comfort_candidates = [
@@ -758,9 +901,15 @@ def opening_plan(
         if high_gold_ramp and len(comfort_candidates) >= 2 and gold > cash_reserve_floor + 400.0:
             sec_c_sc, sec_c_code = comfort_candidates[1]
             if sec_c_sc > 0.0:
-                try_place(sec_c_code, "popularity", score=sec_c_sc, allow_buy=allow_market_buy)
+                for _ in range(2):
+                    if gold <= cash_reserve_floor + 300.0:
+                        break
+                    if not try_place(
+                        sec_c_code, "popularity", score=sec_c_sc, allow_buy=allow_market_buy
+                    ):
+                        break
 
-    # Phase 5: Recruitment & siege infrastructure (Mercenary Post, plus Euro Barracks / Engineers' Guild on 3k/10k)
+    # Phase 5: Recruitment & siege infrastructure (Mercenary Post, plus Barracks/Guild/Stables on 3k/10k)
     if no_rush_ticks < 6 * _PHYS.MONTH_TICKS and (
         gold >= active.building_cost(POST)[4] + 100 or active.building_cost(POST)[4] == 0
     ):
@@ -769,6 +918,8 @@ def opening_plan(
         try_place(BARRACKS, "recruiting", score=14.0, allow_buy=allow_market_buy)
     if high_gold_ramp and gold > cash_reserve_floor + 500.0:
         try_place(ENGINEERS_GUILD, "recruiting", score=12.0, allow_buy=allow_market_buy)
+    if high_gold_ramp and gold > cash_reserve_floor + 600.0:
+        try_place(STABLES, "recruiting", score=11.0, allow_buy=allow_market_buy)
 
     # Phase 6: High-ROI export & military weapon workshops scaled by capital tier
     if start_gold >= 1500 or no_rush_ticks > 0:
@@ -800,19 +951,37 @@ def opening_plan(
             ):
                 if high_gold_ramp:
                     shop_pool = top_shops[:4]
-                    shop_budget = 12
+                    shop_budget = 22
                     placed_shops = 0
+
+                    def _shop_fits_reserve(s_code: str) -> bool:
+                        sw, ss, si, sp, sg = active.building_cost(s_code)
+                        est_buy = 0.0
+                        for ware_k, req_k in (
+                            (_SCHEMA.RT_WOOD, sw),
+                            (_SCHEMA.RT_STONE, ss),
+                            (_SCHEMA.RT_IRON, si),
+                            (_SCHEMA.RT_PITCH, sp),
+                        ):
+                            miss = max(0, req_k - stock.get(ware_k, 0))
+                            if miss > 0:
+                                lots = (miss + _LOT - 1) // _LOT
+                                est_buy += lots * _LOT * active.buy_unit_price(ware_k)
+                        return (gold - sg - est_buy) >= cash_reserve_floor
+
                     for idx in range(shop_budget):
                         if gold <= cash_reserve_floor:
                             break
                         sc, code = shop_pool[idx % len(shop_pool)]
-                        if try_place(code, "income", score=sc, allow_buy=allow_market_buy):
+                        if _shop_fits_reserve(code) and try_place(
+                            code, "income", score=sc, allow_buy=allow_market_buy
+                        ):
                             placed_shops += 1
                         else:
                             for alt_sc, alt_code in top_shops:
                                 if gold <= cash_reserve_floor:
                                     break
-                                if try_place(
+                                if _shop_fits_reserve(alt_code) and try_place(
                                     alt_code, "income", score=alt_sc, allow_buy=allow_market_buy
                                 ):
                                     placed_shops += 1
@@ -864,6 +1033,13 @@ def opening_plan(
         "capital_utilization": capital_utilization,
         "barracks_planned": have.get(BARRACKS, 0),
         "workshops_planned": sum(have.get(c, 0) for c, _ in _WORKSHOP_CHAINS),
+        "extraction_planned": {
+            "quarries": have.get(QUARRY, 0),
+            "ox_tethers": have.get(OX_TETHER, 0),
+            "iron_mines": have.get(IRON_MINE, 0),
+            "pitch_rigs": have.get(PITCH_RIG, 0),
+        },
+        "deposits_available": dep_slots,
         "housing": keep_housing + have.get(HOVEL, 0) * hovel_housing,
         "peasant_ramp_ready": (
             not wood_deadlock

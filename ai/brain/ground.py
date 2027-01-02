@@ -91,7 +91,7 @@ IRON_REST, IRON_TILE = (
 STONE_A_MONTH = (
     _PHYS.QUARRY_STONE_PER_MONTH
 )  # unified with openshc_physics.QUARRY_STONE_PER_MONTH (3.2)
-FIRST_STONE = 1468  # source: the same file - ticks from a stone pile to its first stone, the middle of 25 (1066 to 2468)
+FIRST_STONE = 1468  # source: belege/2026-12-25_lexikon-armee/steinbruch_grenze_heute.txt - ticks from a stone pile to its first stone, the middle of 25 (1066 to 2468)
 FIRST_APPLES = 1740  # source: belege/2026-12-30_wirtschaft/apfel_spaetere_farmen.txt - ticks from a farm to its first load, the middle of 588 farms built from tick 2000 on (the ones of her opening wait longer for their farmer: 2824)
 APPLE_LOAD = 4.5  # source: belege/2026-12-30_wirtschaft/ladungen.txt - 2829 loads of 4 apples and 2294 of 5 in recorded matches
 OX_LOAD = 12  # source: shc-lexicon worker_states/helper_4_quarry_ox_iron.md - pieces of stone an ox carries
@@ -213,9 +213,7 @@ def iron(tiles, rules=None, fear=0):
 
 
 def oxen(tiles, rules=None, fear=0, skirmish=True):
-    """The ox tethers a quarry needs to have all of its stone fetched."""
-    if rules is None and fear == 0 and skirmish:
-        return STONE_A_MONTH * (OX_REST + OX_TILE * tiles) / (OX_LOAD * MONTH_TICKS)
+    """The ox tethers a quarry needs to have all of its stone fetched (unified with OpenSHC `UpdateQuarryWorker.cpp`)."""
     return _PHYS.quarry_ox_ratio(tiles, VANILLA if rules is None else rules, fear, skirmish)
 
 
@@ -381,10 +379,9 @@ class Worth:
             / MINE_TILES
         )
         quarry = (
-            STONE_A_MONTH
-            if self.rules is None and self.fear == 0
-            else _PHYS.quarry_stone_output(VANILLA if self.rules is None else self.rules, self.fear)
-        ) * self.prices["stone"]
+            _PHYS.quarry_stone_output(VANILLA if self.rules is None else self.rules, self.fear)
+            * self.prices["stone"]
+        )
         stones = sum(
             n * max(0, quarry - self.worker * oxen(side(middle, at), self.rules, self.fear))
             for at, n in self.stone

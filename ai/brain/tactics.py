@@ -67,23 +67,9 @@ def _load_corpus_schema():
 
 _LOADER = _load_loader()
 facts = _LOADER.load_facts()
+fortress = _LOADER.beside(__file__, "fortress")
 weave = _LOADER.beside(__file__, "weave")
 _SCHEMA = _load_corpus_schema()
-
-
-def _on_map(tile: tuple[int, int]) -> bool:
-    """True when `(x, y)` lies inside Stronghold Crusader's 400x400 diamond map."""
-    x, y = tile
-    if y < 0 or y >= facts.MAP_TILES:
-        return False
-    half = facts.MAP_TILES // 2
-    first = half - 1 - y if y < half else y - half
-    return first <= x < facts.MAP_TILES - first
-
-
-def _chessboard(a: tuple[int, int], b: tuple[int, int]) -> int:
-    return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
-
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -1925,7 +1911,7 @@ def horse_archer_kite_step(
             ry = ux * math.sin(rad) + uy * math.cos(rad)
             for scale in (step_tiles, max(2, step_tiles // 2), 1):
                 cand = (round(unit_pos[0] + rx * scale), round(unit_pos[1] + ry * scale))
-                if cand != unit_pos and _on_map(cand) and cand not in obst:
+                if cand != unit_pos and fortress.on_map(cand) and cand not in obst:
                     return cand
         return tuple(unit_pos)
 
@@ -1944,7 +1930,7 @@ def horse_archer_kite_step(
             round(unit_pos[0] + (dx / norm) * advance_dist),
             round(unit_pos[1] + (dy / norm) * advance_dist),
         )
-        dest = cand if _on_map(cand) and cand not in obst else _pick_valid_tile(dx, dy)
+        dest = cand if fortress.on_map(cand) and cand not in obst else _pick_valid_tile(dx, dy)
         return KiteOrder(unit_id, "advance_to_range", dest, target_id, nearest_d)
 
     # Optimal range band: circle-strafe perpendicular to nearest threat to stay mobile & firing
@@ -2091,7 +2077,7 @@ def _tile_wall_safe(
     blocked: frozenset[tuple[int, int]],
     wall_tiles: frozenset[tuple[int, int]],
 ) -> bool:
-    if not _on_map(tile) or tile in blocked or tile in wall_tiles:
+    if not fortress.on_map(tile) or tile in blocked or tile in wall_tiles:
         return False
     if wall_tiles:
         x, y = tile
@@ -2176,7 +2162,7 @@ def plan_anti_projectile_weave(
     px, py = -ay, ax
     progress = 0.0
 
-    while len(waypoints) < cap and _chessboard(cur, target) > 0:
+    while len(waypoints) < cap and fortress.chessboard(cur, target) > 0:
         active = _in_threat_arc(cur, threats, resolved)
         remaining = axis_len - progress
 

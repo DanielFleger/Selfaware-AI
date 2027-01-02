@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,8 @@ import pytest
 lupa = pytest.importorskip("lupa")
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 EYE_LUA = ROOT / "ai" / "eye" / "eye.lua"
 EYE_PAGE_PY = ROOT / "ai" / "eye" / "eye_page.py"
 LOGIK_LUA = ROOT / "bridge" / "villagestudio" / "logik.lua"
@@ -1655,3 +1658,424 @@ def test_situation_people_excludes_hidden_enemy_assassins_beyond_sight_range():
     assert 102 in pic["hostile"]
     assert pic["people"][103] == (2, 1, (150, 100))
     assert pic["enemy_fighters"][2] == 1
+
+
+def test_hand_on_raze_routes_through_correlated_uid_check_and_rejects_pre_and_post_enqueue_mismatch(
+    tmp_path, monkeypatch
+):
+    """PR #5 Astra fix (a): `hand_on` must route `raze` orders through correlated
+    `hands.attack_building(..., target_uid=..., target_kind=...)`, rejecting both pre-enqueue
+    and post-enqueue building UID mismatches with 0 engine commands, `answer == "refused"`,
+    no dispatch telemetry increment, and `council.forget(units)` — while keeping legacy mock
+    `hands` without `attack_building` on `hands.order(...)`."""
+    from ai import _loader
+
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    real_hands_mod = _loader.load_file("samurai_hands", str(ROOT / "ai" / "hands" / "hands.py"))
+    table = run.building_table()
+
+    # --- Case 1: Pre-enqueue UID mismatch (slot 12 already recycled before `hand_on`) ---
+    mem_pre: dict[int, int] = {TICK: 500, SLOT_SELF: 1, PAUSE: 0, BUILDING_COUNT: 40}
+    _put_unit(mem_pre, 10, owner=1, kind=73, uid=1010, x=190, y=290)
+    _put_building(mem_pre, 12, owner=2, kind=32, uid=9999)  # live UID != 9001
+    harness_pre = _BridgeHarness(tmp_path / "raze_pre", monkeypatch, mem_pre)
+    p_pre = run.Player(harness_pre.send, table, lambda _f: "", lambda _m: None, slot=1)
+    p_pre.slot = 1
+    p_pre.hands = real_hands_mod.Hands(harness_pre.send, 1)
+    p_pre._building_meta = {12: {"uid": 9001, "type": 32}}
+    forgotten_pre: list[list[int]] = []
+    p_pre.council.forget = lambda units: forgotten_pre.append(list(units))
+    p_pre._seat_telemetry["dispatches"] = 0
+
+    raze_order = {
+        "verb": "raze",
+        "mode": "strike",
+        "units": [10],
+        "building": 12,
+        "because": {"reason": "strike_house", "place": 2},
+    }
+    p_pre.hand_on(500, [raze_order], {10: (190, 290)})
+    assert harness_pre.queued_engine_cmds == []
+    assert p_pre._seat_telemetry["dispatches"] == 0
+    assert forgotten_pre == [[10]]
+    assert len(p_pre._last_dispatch_outcomes) == 1
+    assert p_pre._last_dispatch_outcomes[0]["answer"] == "refused"
+    assert p_pre._last_dispatch_outcomes[0]["commands"] == 0
+
+    # --- Case 2: Post-enqueue UID mismatch (slot 12 valid at enqueue, recycled before dispatch) ---
+    mem_post: dict[int, int] = {TICK: 600, SLOT_SELF: 1, PAUSE: 0, BUILDING_COUNT: 40}
+    _put_unit(mem_post, 11, owner=1, kind=73, uid=1011, x=190, y=290)
+    _put_building(mem_post, 12, owner=2, kind=32, uid=9001)  # valid at enqueue!
+    harness_post = _BridgeHarness(tmp_path / "raze_post", monkeypatch, mem_post)
+    harness_post.auto_tick_on_poll = False
+
+    poll_state = {"mutated": False}
+
+    def send_with_post_enqueue_recycle(cmds):
+        is_poll = all("dispatchStatus" in c for c in cmds)
+        if is_poll and not poll_state["mutated"]:
+            poll_state["mutated"] = True
+            # Building slot 12 is destroyed and recycled with a new UID before deferred dispatch!
+            _put_building(mem_post, 12, owner=2, kind=32, uid=9998)
+            harness_post.complete_tribe([11], 7)
+            harness_post.step_tick()
+        elif is_poll:
+            harness_post.step_tick()
+        return harness_post.send(cmds)
+
+    p_post = run.Player(
+        send_with_post_enqueue_recycle, table, lambda _f: "", lambda _m: None, slot=1
+    )
+    p_post.slot = 1
+    p_post.hands = real_hands_mod.Hands(send_with_post_enqueue_recycle, 1)
+    p_post._building_meta = {12: {"uid": 9001, "type": 32}}
+    forgotten_post: list[list[int]] = []
+    p_post.council.forget = lambda units: forgotten_post.append(list(units))
+    p_post._seat_telemetry["dispatches"] = 0
+
+    raze_order_2 = {
+        "verb": "raze",
+        "mode": "strike",
+        "units": [11],
+        "building": 12,
+        "because": {"reason": "strike_house", "place": 2},
+    }
+    p_post.hand_on(600, [raze_order_2], {11: (190, 290)})
+    assert poll_state["mutated"] is True
+    assert [c for c in harness_post.queued_engine_cmds if c[0] == 9] == []
+    assert p_post._seat_telemetry["dispatches"] == 0
+    assert forgotten_post == [[11]]
+    assert len(p_post._last_dispatch_outcomes) == 1
+    assert p_post._last_dispatch_outcomes[0]["answer"] == "refused"
+    assert p_post._last_dispatch_outcomes[0]["commands"] == 0
+
+    # --- Case 3: Legacy mock hands without `attack_building` stays on `hands.order(...)` ---
+    class _LegacyMockHands:
+        stopped = None
+
+        def __init__(self):
+            self.ordered = []
+
+        def order(self, items):
+            self.ordered.append(list(items))
+            return [real_hands_mod.Told("queued", spot=None, place=1) for _ in items]
+
+    p_leg = run.Player(lambda _c: [], table, lambda _f: "", lambda _m: None, slot=1)
+    p_leg.slot = 1
+    legacy_h = _LegacyMockHands()
+    p_leg.hands = legacy_h
+    p_leg._building_meta = {12: {"uid": 9001, "type": 32}}
+    p_leg.hand_on(700, [raze_order], {10: (190, 290)})
+    assert legacy_h.ordered == [[([10], "building", 12)]]
+
+
+def test_strike_plan_read_only_preview_never_alters_subsequent_committed_state_or_mason_lasts():
+    """PR #5 Astra fix (b): `st.plan(s, read_only=True); st.plan(s)` must produce identical
+    plan, `looked_at`, `tried`, `offered`, `planned`, `stood`, and `mason.lasts()` to direct
+    `st.plan(s)` without any prior preview call."""
+    import test_brain_strike as bs
+
+    from ai import _loader
+
+    mason = _loader.load_file("samurai_mason", str(ROOT / "ai" / "brain" / "mason.py"))
+
+    men = bs.ring(14, bs.HOME)
+    s = bs.picture(men, foes=bs.ONE_ARCHER, houses=bs.CASTLE, tick=bs.LATE)
+
+    st_direct = bs.strike.Strikes()
+    direct_plan = st_direct.plan(s)
+
+    st_preview = bs.strike.Strikes()
+    ro_plan = st_preview.plan(s, read_only=True)
+    # Preview must leave all committed state untouched while storing an uncommitted memo
+    assert st_preview.aims.looked_at == []
+    assert st_preview.aims.tried == {}
+    assert st_preview.aims.offered == []
+    assert st_preview.planned is None
+    assert st_preview._plan_memo is not None and st_preview._plan_memo[4] is False
+
+    # Subsequent committed call on the exact same snapshot MUST NOT reuse uncommitted preview
+    committed_plan = st_preview.plan(s)
+    assert ro_plan == direct_plan
+    assert committed_plan == direct_plan
+    assert st_preview._plan_memo is not None and st_preview._plan_memo[4] is True
+    assert st_preview.aims.looked_at == st_direct.aims.looked_at
+    assert st_preview.aims.tried == st_direct.aims.tried
+    assert st_preview.aims.offered == st_direct.aims.offered
+    assert st_preview.planned == st_direct.planned
+    assert st_preview.stood == st_direct.stood
+    assert mason.lasts(st_preview.aims.looked_at, s["enemies"], s["tick"]) == mason.lasts(
+        st_direct.aims.looked_at, s["enemies"], s["tick"]
+    )
+    assert st_direct.aims.looked_at, "expected non-empty looked_at to validate mason.lasts parity"
+
+    # Direct Aims.choose & Aims.offers read_only -> committed parity
+    aims_direct = bs.aims.Aims()
+    c_direct = aims_direct.choose(s, 14)
+
+    aims_preview = bs.aims.Aims()
+    c_ro = aims_preview.choose(s, 14, read_only=True)
+    assert aims_preview.looked_at == [] and aims_preview.tried == {}
+    c_committed = aims_preview.choose(s, 14)
+    assert c_ro == c_direct and c_committed == c_direct
+    assert aims_preview.looked_at == aims_direct.looked_at
+    assert aims_preview.tried == aims_direct.tried
+    assert aims_preview.offered == aims_direct.offered
+
+
+def test_select_emplacement_target_slot_isolation_and_blocked_seed_non_empty_reach():
+    """PR #5 Astra fix (c): `select_emplacement` must never borrow another opponent's keep when
+    `target_slot` or `campaign_target` is explicitly passed, and its blocked-seed fallback must
+    never return a tile with zero in-range targets."""
+    from ai import _loader
+
+    emplacement = _loader.load_file(
+        "samurai_emplacement", str(ROOT / "ai" / "brain" / "emplacement.py")
+    )
+
+    other_keeps = {2: (220, 200), 3: (260, 220)}
+    # 1. Explicit target_slot / campaign_target missing from enemy_keeps & forts -> MUST return None
+    assert (
+        emplacement.select_emplacement(
+            39,
+            (100, 200),
+            target_slot=5,
+            enemy_keeps=other_keeps,
+        )
+        is None
+    )
+    assert (
+        emplacement.select_emplacement(
+            39,
+            (100, 200),
+            campaign_target=5,
+            enemy_keeps=other_keeps,
+        )
+        is None
+    )
+
+    # 2. Explicit target_slot=5 has its own fortification (absent from enemy_keeps): targets slot 5 ONLY
+    fort_choice = emplacement.select_emplacement(
+        39,
+        (100, 200),
+        target_slot=5,
+        enemy_keeps=other_keeps,
+        enemy_fortifications={5: [{"x": 320, "y": 200, "type": 78}]},
+    )
+    assert fort_choice is not None
+    assert fort_choice.target_slot == 5
+    assert fort_choice.in_range_targets
+    assert all(t[0] == 320 and t[1] == 200 for t in fort_choice.in_range_targets)
+
+    # 3. Blocked-seed fallback with ALL in-range tiles blocked (while out-of-range unblocked tiles exist)
+    #    MUST return None instead of an out-of-range tile with empty `in_range_targets`!
+    target_pt = (200, 200)
+    raw_reach = 8.0
+    blocked_all_in_reach = {
+        (200 + dx, 200 + dy)
+        for dx in range(-10, 11)
+        for dy in range(-10, 11)
+        if dx * dx + dy * dy <= 10 * 10
+    }
+    tiny_fight = {"reach": {39: raw_reach}}
+    out_of_range_places = [(150, 200), (160, 200), (170, 200)]
+    assert (
+        emplacement.select_emplacement(
+            39,
+            (100, 200),
+            target_slot=2,
+            target_keep=target_pt,
+            blocked=blocked_all_in_reach,
+            places=out_of_range_places,
+            fight=tiny_fight,
+            range_margin=2.0,
+        )
+        is None
+    )
+    assert (
+        emplacement.select_emplacement(
+            39,
+            (100, 200),
+            target_slot=2,
+            target_keep=target_pt,
+            blocked=blocked_all_in_reach,
+            fight=tiny_fight,
+            range_margin=2.0,
+        )
+        is None
+    )
+
+    # 4. When fb_seed is blocked but a single unblocked tile DOES exist inside raw_reach, fallback succeeds
+    #    with that valid unblocked tile AND non-empty `in_range_targets`!
+    unblocked_in_reach = (195, 200)  # distance 5 <= raw_reach 8
+    partial_blocked = blocked_all_in_reach - {unblocked_in_reach}
+    fb_choice = emplacement.select_emplacement(
+        39,
+        (100, 200),
+        target_slot=2,
+        target_keep=target_pt,
+        blocked=partial_blocked,
+        fight=tiny_fight,
+        range_margin=2.0,
+    )
+    assert fb_choice is not None
+    assert fb_choice.used_fallback is True
+    assert fb_choice.place == unblocked_in_reach
+    assert fb_choice.place not in partial_blocked
+    assert len(fb_choice.in_range_targets) > 0
+
+
+def test_hand_on_raze_fails_closed_on_uid_mismatch_missing_uid_and_zero_uid(tmp_path, monkeypatch):
+    """Wave 14B Astra P0: real-Lua `hand_on` for `raze` / `attack_building` MUST fail closed on
+    ALL three unsafe building-UID cases against enemy building #55 (live UID 902):
+      1. observed UID 901 != live UID 902 -> rejected, 0 engine commands
+      2. missing UID (omitted from building_meta / order) -> rejected locally, 0 bridge & engine cmds
+      3. zero UID (uid == 0) -> rejected locally, 0 bridge & engine cmds
+    In every case: `dispatches == 0`, `council.forget(units)` called, `answer == "refused"`."""
+    from ai import _loader
+
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    real_hands_mod = _loader.load_file("samurai_hands", str(ROOT / "ai" / "hands" / "hands.py"))
+    table = run.building_table()
+
+    cases = [
+        ("mismatch_901_vs_902", {55: {"uid": 901, "type": 32}}, None, False),
+        ("missing_uid_meta_no_key", {55: {"type": 32}}, None, True),
+        ("missing_uid_empty_meta", {}, None, True),
+        ("zero_uid_in_meta", {55: {"uid": 0, "type": 32}}, None, True),
+        ("zero_uid_in_order", {55: {"uid": 902, "type": 32}}, 0, True),
+    ]
+    for label, b_meta, order_uid, expect_zero_bridge_sends in cases:
+        mem: dict[int, int] = {TICK: 800, SLOT_SELF: 1, PAUSE: 0, BUILDING_COUNT: 80}
+        _put_unit(mem, 10, owner=1, kind=73, uid=1010, x=190, y=290)
+        _put_building(mem, 55, owner=2, kind=32, uid=902)
+        harness = _BridgeHarness(tmp_path / f"raze_{label}", monkeypatch, mem)
+        bridge_sends: list[list[dict]] = []
+
+        def _counting_send(cmds, _h=harness, _log=bridge_sends):
+            _log.append(list(cmds))
+            return _h.send(cmds)
+
+        p = run.Player(_counting_send, table, lambda _f: "", lambda _m: None, slot=1)
+        p.slot = 1
+        p.hands = real_hands_mod.Hands(_counting_send, 1)
+        p._building_meta = dict(b_meta)
+        forgotten: list[list[int]] = []
+        p.council.forget = lambda units, _f=forgotten: _f.append(list(units))
+        p._seat_telemetry["dispatches"] = 0
+
+        raze_order = {
+            "verb": "raze",
+            "mode": "strike",
+            "units": [10],
+            "building": 55,
+            "because": {"reason": "strike_house", "place": 2},
+        }
+        if order_uid is not None:
+            raze_order["target_uid"] = order_uid
+
+        p.hand_on(800, [raze_order], {10: (190, 290)})
+        assert harness.queued_engine_cmds == [], f"{label}: must emit 0 engine commands"
+        if expect_zero_bridge_sends:
+            assert bridge_sends == [], f"{label}: must fail closed locally with 0 bridge sends"
+        assert p._seat_telemetry["dispatches"] == 0, f"{label}: dispatches must stay 0"
+        assert forgotten == [[10]], f"{label}: council.forget must be called"
+        assert len(p._last_dispatch_outcomes) == 1
+        outcome = p._last_dispatch_outcomes[0]
+        assert outcome["answer"] == "refused", f"{label}: answer must be refused"
+        assert outcome["commands"] == 0, f"{label}: commands must be 0"
+        if expect_zero_bridge_sends:
+            assert outcome["status"] == "rejected"
+            assert outcome["reason"] == "missing_target_uid"
+
+
+def test_probe_balance_empty_peek_retries_bounded_and_tracks_balance_verified(monkeypatch):
+    """Wave 14B Astra P0.3: empty `PEEK: no data` MUST NOT permanently lock Vanilla on attempt 1.
+    Retries up to 3 attempts, tracks explicit `_balance_verified`, and applies real rules if a
+    subsequent attempt succeeds."""
+    from ai import _loader, corpus
+
+    run = _loader.load_file("samurai_run", str(ROOT / "ai" / "run.py"))
+    real_hands_mod = _loader.load_file("samurai_hands", str(ROOT / "ai" / "hands" / "hands.py"))
+    table = run.building_table()
+
+    # Scenario A: attempt 1 returns empty `PEEK: no data`, attempt 2 returns live Ascension evidence
+    import dataclasses
+    from types import MappingProxyType
+
+    calls_a = {"n": 0}
+    asc_with_caps = dataclasses.replace(
+        corpus.VANILLA,
+        name="ascension_1.2.0",
+        building_costs=MappingProxyType(
+            {**dict(corpus.VANILLA.building_costs), 1: (0, 0, 0, 0, 6)}
+        ),
+        capabilities=corpus.ProbeCapabilities(
+            building_costs=True,
+            trampoline_hooks=True,
+        ),
+    )
+
+    def send_empty_first(cmds):
+        calls_a["n"] += 1
+        return ["[villagestudio]: PEEK: no data"]
+
+    p_a = run.Player(
+        send_empty_first, table, lambda _f: "", lambda _m: None, slot=1, probe_rules=True
+    )
+    p_a.slot = 1
+    p_a.hands = real_hands_mod.Hands(send_empty_first, 1)
+    assert p_a._probe_rules is True
+    assert p_a._rules_probed is False
+    assert p_a._balance_verified is False
+
+    # Attempt 1: empty PEEK -> must NOT permanently lock Vanilla
+    p_a.probe_balance({"tick": 0})
+    assert p_a._rules_probed is False
+    assert p_a._balance_verified is False
+    assert p_a._probe_attempts == 1
+    assert calls_a["n"] >= 1
+
+    # Attempt 2: real live RAM evidence arrives -> marks probed + verified and updates rules!
+    monkeypatch.setattr(corpus, "probe_live", lambda *_args, **_kw: asc_with_caps)
+    p_a.probe_balance({"tick": 40})
+    assert p_a._rules_probed is True
+    assert p_a._balance_verified is True
+    assert p_a.rules.name == "ascension_1.2.0"
+
+    # Scenario B: 3 consecutive empty `PEEK: no data` replies -> bounded retries stop at 3, unverified
+    monkeypatch.undo()
+    calls_b = {"n": 0}
+
+    def send_always_empty(cmds):
+        calls_b["n"] += 1
+        return ["[villagestudio]: PEEK: no data"]
+
+    p_b = run.Player(
+        send_always_empty, table, lambda _f: "", lambda _m: None, slot=1, probe_rules=True
+    )
+    p_b.slot = 1
+    p_b.hands = real_hands_mod.Hands(send_always_empty, 1)
+    p_b.probe_balance({"tick": 0})
+    assert (
+        p_b._rules_probed is False and p_b._balance_verified is False and p_b._probe_attempts == 1
+    )
+    p_b.probe_balance({"tick": 40})
+    assert (
+        p_b._rules_probed is False and p_b._balance_verified is False and p_b._probe_attempts == 2
+    )
+    p_b.probe_balance({"tick": 80})
+    assert (
+        p_b._rules_probed is False and p_b._balance_verified is False and p_b._probe_attempts == 3
+    )
+    sent_after_3 = calls_b["n"]
+    # Attempt 4 does NOT issue more PEEK commands
+    p_b.probe_balance({"tick": 120})
+    assert calls_b["n"] == sent_after_3
+    assert p_b._balance_verified is False
+
+    # new_match() clears probe state cleanly
+    p_b.new_match()
+    assert p_b._rules_probed is False
+    assert p_b._balance_verified is False
+    assert p_b._probe_attempts == 0

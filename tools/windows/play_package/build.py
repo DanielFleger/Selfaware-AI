@@ -50,7 +50,14 @@ def without_comments(text):
             if end is None:
                 end = text.find("\n", at)
                 end = size if end < 0 else end
-            out.append("\n" * text.count("\n", at, end))
+            newlines = text.count("\n", at, end)
+            if newlines:
+                out.append("\n" * newlines)
+            else:
+                prev = out[-1][-1] if out and out[-1] else ""
+                nxt = text[end] if end < size else ""
+                if (prev.isalnum() or prev == "_") and (nxt.isalnum() or nxt == "_"):
+                    out.append(" ")
             at = end
         elif here == "[" and (end := long_end(at)):
             out.append(text[at:end])

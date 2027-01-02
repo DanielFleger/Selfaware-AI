@@ -56,14 +56,19 @@ import io
 import json
 import os
 import re
+import sys
 import zlib
 
 
 def _beside(name):
     """A module that lies next to this file. This file is loaded by its path, not as part of a package."""
+    mod_name = "samurai_" + name
+    if mod_name in sys.modules:
+        return sys.modules[mod_name]
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(mod_name, path)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -79,7 +84,7 @@ ENDING = ".jsonl.gz"  # of a record's file name
 LEVEL = 6
 SNAPSHOTS = ".snapshots-%d.jsonl.gz"  # of a file with snapshots: the record's name with this ending and the part's number
 
-KINDS = ("header", "event", "decision", "outcome", "order", "month", "snapshot")
+KINDS = ("header", "event", "decision", "outcome", "order", "month", "snapshot", "mind")
 EVENTS = (
     "place_taking",  # she writes the human entry of a computer place
     "place_taken",  # the eye shows the place as hers
@@ -166,6 +171,7 @@ EVENTS = (
     "resumed",  # she came back into the match of this record: what follows is the match as she found it then
     "match_left",  # the game left the match screen (menu, load, end)
     "game_closed",  # the game ended while she was in this match
+    "frozen_prior_mismatch",  # pinned frozen_prior fingerprint did not match live rules or policy: refused
 )
 ANSWERS = (
     "queued",  # the game took the build into its command queue
@@ -201,11 +207,16 @@ VERBS = (
     "lay",  # "number" parts of the ring around her castle at once: walls, the gate, the bridge
     "mark",  # "number" strokes of the brush that marks where a moat is to be dug
     "retool",  # the workshop "building" makes the ware "ware" from now on
+    "weave_march",  # "units" weave along "waypoints" from "rally_start_step" to dodge bolts
+    "recruit_euro",  # "number" European barracks recruits of "unit_type"
+    "reload_siege",  # reload boulder ammo on siege engine or tribe "target" ("by_tribe")
+    "send_goods",  # allied tribute of "amount" units of "ware" to seat "to"
 )
 ORDER_ANSWERS = (
     "queued",  # the game took it into its command queue
     "refused",  # the game did not take it, or the command channel's lord lock took it out
     "no_way",  # the game takes no tile near "around" as a destination: nothing was sent
+    "no_answer",  # the bridge timed out before answering the order
     "not_stamped",  # it went in without her place as its sender
 )
 MODES = (
@@ -242,6 +253,8 @@ PURPOSES = (  # what a recruit, a building or an order for her castle is for (Da
     "castle",  # a wall or a killing pit: it keeps what she has (ai/brain/castle.py)
     "fire_watch",  # a well: its fire watch puts her burning buildings out (ai/run.py, fire_watch)
     "goods_store",  # a stockpile block: room for her wares, each part holds one kind (ai/run.py, pile_due)
+    "siege",  # siege engine reload and counter-fortification orders
+    "tribute",  # allied resource delivery
 )
 REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS, where each is explained
     "guard_home",
@@ -264,6 +277,8 @@ REASONS = (  # why an order to her fighters was given: ai/brain/army.py REASONS,
     "unseen_at_home",
     "ally_threatened",
     "threat_at_ally",
+    "campaign_assault",
+    "campaign_harass",
     "strike_gathers",
     "strike_guards",
     "strike_hunts",
@@ -291,7 +306,16 @@ CHAINS = (
     "iron",
     "bows",
     "spears",
-)  # the wares her chains of workplaces end in: ai/brain/works.py, CHAINS and NAMES
+    "crossbows",
+    "cheese",
+    "meat",
+    "pitch",
+    "pikes",
+    "maces",
+    "swords",
+    "leather",
+    "iron_armor",
+)  # the wares her chains of workplaces end in: ai/brain/works.py, ALL_CHAINS and ALL_NAMES
 DOES = (  # what her men do after she has weighed it (strike_thinks): ai/brain/strike.py, Thought
     "wait",
     "storm",
@@ -312,24 +336,36 @@ WORDS = frozenset(
     buildings columns rows verb mode to target unit_type number level reason melee ranged threats gold
     idle_peasants coming popularity change shown food food_change growing ware stock kept purpose missing
     size against building allies defence index made people worth prices months stone iron chain why hops
-    wheat bread fruit ale flour bows spears crossbows months_left short before
+    wheat bread fruit ale flour bows spears crossbows cheese meat pitch pikes maces swords leather iron_armor months_left short before
     stockpile granary quarter fields lost goals ticks sent lit spread fall believed gather razed blocks armoury
     huts seconds questions waited fighters parts lists books ground recruits workshops defences market
     aim choices chance luck health gate line moat climbs lane runs now later wave hunt elsewhere comes men does small
-    weighs work houses lord killed book""".split()
+    weighs work houses lord killed book
+    active_strategy active_ace switched_ace portfolio_action economy military castle team action tax_mode
+    fear_target supply_mode retool_crossbows relocate_stockpile payback_approved wood_reserve_met
+    food_reserve_met primary_role squad_fronts commit_attack defence_chest_met raid_peasants_ready
+    lord_order phase_advance_wanted enclose_allowed tribute_gold joint_target
+    waypoints rally_start_step by_tribe amount match_uid frozen_runtime
+    front role worker_hunt
+    expected_balance_fingerprint prior_balance_fingerprint expected_policy_fingerprint
+    prior_policy_fingerprint rules_name""".split()
 )
 TEXTS = frozenset(
-    """kind language match time_utc written_by commit instance folder name version map wanted answer result
-    how columns verb mode reason purpose chain why aim does""".split()
+    """kind language match match_uid time_utc written_by commit instance folder name version map wanted answer result
+    how columns verb mode reason purpose chain why aim does front role
+    active_strategy active_ace portfolio_action action tax_mode supply_mode primary_role lord_order
+    expected_balance_fingerprint prior_balance_fingerprint expected_policy_fingerprint
+    prior_policy_fingerprint rules_name""".split()
 )  # the only fields that may hold text; every other field holds numbers, lists or further fields
 FIELDS = {  # what a line of each kind may carry beside its kind
-    "header": "format language match time_utc written_by commit game map seed seat tick places".split(),
-    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does small weighs killed book".split(),
+    "header": "format language match match_uid frozen_runtime time_utc written_by commit game map seed seat tick places".split(),
+    "event": "tick name place how human_entry current_ai home reach trees costs segment parent prices stone iron months worth before stockpile granary quarter fields lost units against goals ticks gold sent lit spread fall believed gather razed blocks armoury huts places seconds questions waited fighters parts aim chance choices luck health gate line moat climbs times lane now later wave hunt elsewhere comes men does small weighs killed book expected_balance_fingerprint prior_balance_fingerprint expected_policy_fingerprint prior_policy_fingerprint rules_name".split(),
     "decision": "tick wanted purpose because around place answer".split(),
     "outcome": "tick order_tick wanted place unit_type number ware result".split(),
-    "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs".split(),
+    "order": "tick verb mode purpose units around to target building unit_type number level ware because answer aim runs waypoints rally_start_step by_tribe amount".split(),
     "month": "tick index made people worth".split(),
     "snapshot": "tick all_knowing units buildings".split(),
+    "mind": "tick active_strategy active_ace switched_ace portfolio_action economy military castle team".split(),
 }
 CODE_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")  # a name of the game's own code, like BT_GRANARY
 HER_EXTENSION = "Selfaware-AI"
@@ -383,6 +419,12 @@ def check(line):
             raise ValueError("%r is no %s of a record's %s" % (line.get(field), field, kind))
     if "how" in line and line["how"] not in HOWS:
         raise ValueError("%r is no way she comes to a place (HOWS)" % (line["how"],))
+    if "match_uid" in line and line["match_uid"] is not None:
+        if not isinstance(line["match_uid"], str) or not line["match_uid"].strip():
+            raise ValueError("%r is no match_uid of a record" % (line["match_uid"],))
+    if "frozen_runtime" in line and line["frozen_runtime"] is not None:
+        if not isinstance(line["frozen_runtime"], bool):
+            raise ValueError("%r is no boolean for frozen_runtime" % (line["frozen_runtime"],))
     if "does" in line and line["does"] not in DOES:
         raise ValueError("%r is nothing her men do before his castle (DOES)" % (line["does"],))
     if "mode" in line and line["mode"] not in MODES:
@@ -436,7 +478,8 @@ class Record:
             file = io.open(self.path, "ab")
         except FileNotFoundError:
             # its folder is made when it is missing, not looked for at every line
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            if parent := os.path.dirname(self.path):
+                os.makedirs(parent, exist_ok=True)
             file = io.open(self.path, "ab")
         with file:
             file.write(packed)
@@ -483,7 +526,8 @@ class Stream:
         line = dict(kind="snapshot", **fields)
         check(line)
         if self.file is None:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            if parent := os.path.dirname(self.path):
+                os.makedirs(parent, exist_ok=True)
             # "x": a file that is there was begun by someone else. After her own end mark she may go on behind it.
             self.file = gzip.open(self.path, "ab" if self.begun else "xb", LEVEL)
             self.begun = True
@@ -734,25 +778,69 @@ class Journal:
     from the statistics (her line and this behaviour: Daniel's yes to the plan of 24.12.2026). A name that is not listed
     is a mistake in her own code and is not caught here."""
 
-    def __init__(self, folder, game, now, new_id, say, commit=None, seat=None):
+    def __init__(
+        self,
+        folder,
+        game,
+        now,
+        new_id,
+        say,
+        commit=None,
+        seat=None,
+        match_uid=None,
+        frozen_runtime=None,
+    ):
         self.folder, self.game, self.now, self.new_id = folder, game, now, new_id
         self.say, self.commit, self.seat = say, commit, seat
+        self.match_uid = match_uid
+        self.frozen_runtime = frozen_runtime
         self.record = self.stream = None
         self.written = set()  # the records she has written into since she was started
 
-    def find(self, seed, map_name=None):
+    @staticmethod
+    def _frozen_runtime_matches(head, uid, frz):
+        """Enforce `frozen_runtime` isolation between frozen and non-frozen match records.
+
+        - `frz is None`: caller did not specify `frozen_runtime` -> no constraint.
+        - `uid is not None`: exact boolean match required (`True` matches only `True`, `False`
+          matches only `False`; missing/`None` matches neither).
+        - `uid is None`: `frz=True` still requires `head.get("frozen_runtime") is True`; `frz=False`
+          refuses `head.get("frozen_runtime") is True` while permitting legacy pre-UID records.
+        """
+        if frz is None:
+            return True
+        if not isinstance(frz, bool):
+            raise ValueError("%r is no boolean for frozen_runtime" % (frz,))
+        head_frz = head.get("frozen_runtime") if head else None
+        if uid is not None:
+            return isinstance(head_frz, bool) and head_frz is frz
+        if frz is True:
+            return head_frz is True
+        return head_frz is not True
+
+    def find(self, seed, map_name=None, match_uid=None, frozen_runtime=None):
         """(path, lines) of the newest record of this game for the match with this mark, or None. A record that names
         another map is not this match's, whatever its mark (a match started without the lobby's start button keeps the
         mark of the game run); a map that is not named on one side - it is empty after a load in a fresh game run -
         decides nothing. A journal that keeps the record of one place (seat) takes no record of another place: one
-        whose header names another seat, or - records from before 24.12.2026 name none - in which she held another."""
+        whose header names another seat, or - records from before 24.12.2026 name none - in which she held another.
+        When `match_uid` is provided (on the Journal or call), ONLY a record whose header carries the exact same
+        `match_uid` is returned (never a record with a different or missing `match_uid`). When `frozen_runtime` is
+        also specified, a `frozen_runtime=True` caller NEVER matches a `frozen_runtime=False`/missing record (and
+        vice versa) even when `match_uid` is identical."""
         if seed is None:
             return None
+        uid = self.match_uid if match_uid is None else match_uid
+        frz = self.frozen_runtime if frozen_runtime is None else frozen_runtime
+        if frz is not None and not isinstance(frz, bool):
+            raise ValueError("%r is no boolean for frozen_runtime" % (frz,))
         try:
             names = sorted(os.listdir(self.folder), reverse=True)
         except OSError:
             return None
         for name in names:
+            if not name.endswith(ENDING) or ".snapshots-" in name:
+                continue
             path = os.path.join(self.folder, name)
             head = header(path)
             if not head or head.get("seed") != seed:
@@ -760,6 +848,13 @@ class Journal:
             if (head.get("game") or {}).get("instance") != self.game["instance"]:
                 continue
             if map_name and head.get("map") and head["map"] != map_name:
+                continue
+            if uid is not None:
+                if head.get("match_uid") != uid:
+                    continue
+            elif head.get("match_uid") is not None:
+                continue
+            if not self._frozen_runtime_matches(head, uid, frz):
                 continue
             lines = read(path)
             if self.seat is not None:
@@ -769,13 +864,23 @@ class Journal:
             return path, lines
         return None
 
-    def enter(self, view, places):
+    def enter(self, view, places, match_uid=None, frozen_runtime=None):
         """A new record for the match this view belongs to, with its header."""
         ident = self.new_id()
         now = self.now()
-        self.open(new_path(self.folder, self.game["instance"], now, ident), 1)
-        self.note(
-            "header",
+        uid = self.match_uid if match_uid is None else match_uid
+        if uid is None and isinstance(view, dict):
+            uid = view.get("match_uid")
+        frz = self.frozen_runtime if frozen_runtime is None else frozen_runtime
+        if frz is None and isinstance(view, dict):
+            frz = view.get("frozen_runtime")
+        self.open(
+            new_path(self.folder, self.game["instance"], now, ident),
+            1,
+            match_uid=uid,
+            frozen_runtime=frz,
+        )
+        header_fields = dict(
             format=FORMAT,
             language="en",
             match=ident,
@@ -789,16 +894,62 @@ class Journal:
             tick=view["tick"],
             places=places,
         )
+        if uid is not None:
+            header_fields["match_uid"] = uid
+        if frz is not None:
+            header_fields["frozen_runtime"] = frz
+        self.note("header", **header_fields)
 
-    def resume(self, path, lines, tick, parent):
+    def resume(self, path, lines, tick, parent, match_uid=None, frozen_runtime=None):
         """Go on in the record of a match she has come back into: its next part begins. The parts are counted, the first
         is 1; `parent` is the number of the part this one grows out of (coming_back), written down with it."""
-        segment = 2 + len([line for line in lines if line.get("name") == "resumed"])
-        self.open(path, segment)
+        uid = self.match_uid if match_uid is None else match_uid
+        frz = self.frozen_runtime if frozen_runtime is None else frozen_runtime
+        if frz is not None and not isinstance(frz, bool):
+            raise ValueError("%r is no boolean for frozen_runtime" % (frz,))
+        if uid is not None or frz is not None:
+            head = (
+                lines[0]
+                if lines and isinstance(lines[0], dict) and lines[0].get("kind") == "header"
+                else header(path)
+            )
+            if uid is not None and (not head or head.get("match_uid") != uid):
+                raise ValueError(
+                    "refusing to resume record %r: header match_uid %r != %r"
+                    % (path, head.get("match_uid") if head else None, uid)
+                )
+            if not self._frozen_runtime_matches(head, uid, frz):
+                raise ValueError(
+                    "refusing to resume record %r: header frozen_runtime %r != %r"
+                    % (path, head.get("frozen_runtime") if head else None, frz)
+                )
+        segment = max(
+            2 + len([line for line in lines if line.get("name") == "resumed"]),
+            max((p for p, _ in snapshot_files(path)), default=0) + 1,
+        )
+        self.open(path, segment, match_uid=uid, frozen_runtime=frz)
         self.note("event", tick=tick, name="resumed", segment=segment, parent=parent)
 
-    def open(self, path, part):
-        """From here her lines go into the record at `path`, and her snapshots into the file of this part next to it."""
+    def open(self, path, part, match_uid=None, frozen_runtime=None):
+        """From here her lines go into the record at `path`, and her snapshots into the file of this part next to it.
+        When `match_uid` and/or `frozen_runtime` is active and `path` already exists on disk, refuses to open a record
+        whose header does not match."""
+        uid = self.match_uid if match_uid is None else match_uid
+        frz = self.frozen_runtime if frozen_runtime is None else frozen_runtime
+        if frz is not None and not isinstance(frz, bool):
+            raise ValueError("%r is no boolean for frozen_runtime" % (frz,))
+        if (uid is not None or frz is not None) and os.path.exists(path):
+            head = header(path)
+            if uid is not None and (not head or head.get("match_uid") != uid):
+                raise ValueError(
+                    "refusing to open record %r: header match_uid %r != %r"
+                    % (path, head.get("match_uid") if head else None, uid)
+                )
+            if not self._frozen_runtime_matches(head, uid, frz):
+                raise ValueError(
+                    "refusing to open record %r: header frozen_runtime %r != %r"
+                    % (path, head.get("frozen_runtime") if head else None, frz)
+                )
         self.close()
         self.written.add(path)
         self.record, self.stream = Record(path), Stream(snapshot_path(path, part))

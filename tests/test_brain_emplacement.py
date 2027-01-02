@@ -108,3 +108,53 @@ def test_select_emplacement_target_isolation_and_in_range_blocked_fallback():
         places=[],
     )
     assert choice is None or (choice.place not in seed_blocked and len(choice.in_range_targets) > 0)
+
+
+def test_select_emplacement_target_keep_only_infers_matching_slot_and_ignores_other_seats():
+    """Wave 14B Astra P1: supplying `target_keep=(300,200)` with `target_slot=None`,
+    `enemy_keeps={3:(300,200), 4:(220,160)}`, and `enemy_fortifications={4:[...]}` MUST target
+    seat 3 / (300,200) and NEVER seat 4's fortification!"""
+    seat4_fort = [{"x": 220, "y": 160, "type": 78}]
+
+    # 1. Unique matching slot in enemy_keeps -> infers active_target = 3, ignores seat 4's fort
+    choice = emplacement.select_emplacement(
+        39,
+        (100, 200),
+        target_slot=None,
+        target_keep=(300, 200),
+        enemy_keeps={3: (300, 200), 4: (220, 160)},
+        enemy_fortifications={4: seat4_fort},
+    )
+    assert choice is not None
+    assert choice.target_slot == 3
+    assert choice.in_range_targets
+    assert all((t[0], t[1]) == (300, 200) for t in choice.in_range_targets)
+    assert all((t[0], t[1]) != (220, 160) for t in choice.in_range_targets)
+
+    # 2. Unmatched target_keep with target_slot=None -> strictly constrains to target_keep only
+    choice_unmatched = emplacement.select_emplacement(
+        39,
+        (100, 200),
+        target_slot=None,
+        target_keep=(300, 200),
+        enemy_keeps={4: (220, 160)},
+        enemy_fortifications={4: seat4_fort},
+    )
+    assert choice_unmatched is not None
+    assert choice_unmatched.target_slot is None
+    assert choice_unmatched.in_range_targets
+    assert all((t[0], t[1]) == (300, 200) for t in choice_unmatched.in_range_targets)
+    assert all((t[0], t[1]) != (220, 160) for t in choice_unmatched.in_range_targets)
+
+    # 3. Ambiguous duplicate coordinates in enemy_keeps -> does not guess slot, strictly targets target_keep
+    choice_ambig = emplacement.select_emplacement(
+        39,
+        (100, 200),
+        target_slot=None,
+        target_keep=(300, 200),
+        enemy_keeps={3: (300, 200), 5: (300, 200), 4: (220, 160)},
+        enemy_fortifications={4: seat4_fort},
+    )
+    assert choice_ambig is not None
+    assert choice_ambig.target_slot is None
+    assert all((t[0], t[1]) == (300, 200) for t in choice_ambig.in_range_targets)

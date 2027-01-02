@@ -574,6 +574,10 @@ def _extract_target_points(
     targets: list[tuple[int, int, float]] = []
     if target_slot is not None:
         slots: list[int] = [int(target_slot)]
+    elif target_keep is not None:
+        # Caller scoped strictly to a specific keep coordinate without a uniquely matched slot:
+        # never pull in fortifications, walls, or keeps belonging to other seats.
+        return [(int(target_keep[0]), int(target_keep[1]), 10.0)]
     elif enemy_keeps:
         slots = sorted(int(s) for s in enemy_keeps)
     elif enemy_fortifications:
@@ -650,7 +654,15 @@ def select_emplacement(
     Vanilla 75/85 vs Ascension 57/68).
     """
     active_target = target_slot if target_slot is not None else campaign_target
-    active_keep = target_keep
+    active_keep = (int(target_keep[0]), int(target_keep[1])) if target_keep is not None else None
+    if active_target is None and active_keep is not None and enemy_keeps:
+        matched_slots = [
+            int(sl)
+            for sl, ek in enemy_keeps.items()
+            if ek is not None and (int(ek[0]), int(ek[1])) == active_keep
+        ]
+        if len(matched_slots) == 1:
+            active_target = matched_slots[0]
     if active_keep is None and active_target is not None and enemy_keeps:
         active_keep = enemy_keeps.get(active_target)
     if active_keep is None and active_target is None and enemy_keeps:
@@ -770,7 +782,7 @@ def select_emplacement(
         fb_seed if fb_seed not in blocked_set and in_reach(fb_seed, targets, raw_reach) else None
     )
     if fb is None and candidates:
-        # Pick the best unblocked explicit/generated candidate that reaches at least one target
+        # Pick the best unblocked explicit/generated candidate that still reaches at least one target
         in_range_cands = [pt for pt in candidates if in_reach(pt, targets, raw_reach)]
         if in_range_cands:
             fb = min(
@@ -784,7 +796,7 @@ def select_emplacement(
                 ),
             )
     if fb is None:
-        # Expanding unblocked ring search around `fb_seed` (only tiles still reaching a target)
+        # Expanding unblocked ring search around `fb_seed` (strictly requires >= 1 in-range target)
         max_ring = min(24, max(8, int(math.ceil(raw_reach))))
         for r in range(1, max_ring + 1):
             ring_hits: list[tuple[tuple[int, int, int, int], tuple[int, int]]] = []

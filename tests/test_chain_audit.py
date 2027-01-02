@@ -176,7 +176,7 @@ def test_the_module_channel_shows_each_order_after_the_lord_lock_and_the_lenker_
     assert (
         t.index("befehl, meld = lordschutz.filtern(befehl)")
         < t.index("for beobachter in BEOBACHTER:")
-        < t.index('io.open(BEFEHL, "wb").write')
+        < t.index("_write_command(befehl)")
     )
     with open(os.path.join(QUELLE, "runtime", "live", "erstes_spiel.py"), encoding="utf-8") as f:
         s = f.read()

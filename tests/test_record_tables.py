@@ -16,11 +16,13 @@ spec = importlib.util.spec_from_file_location("samurai_tables", PATH)
 tables = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tables)
 
-UNIT_HEAD = (
+LEGACY_UNIT_HEAD = (
     "nr besitzer typ x y leben zustand zielart zieleinheit zieluid zielgebaeude ziel zielx ziely laufx laufy "
-    "auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer"
+    "auswahlvon auswahlmarke gruppe gruppenuid ladung arbeitsplatz erreichbar nahziel nahangreifer munition"
 )
-UNIT_ROW = "1 0 47 85 135 20000 205 3 0 0 0 0 0 0 85 135 0 0 1 2130 0 0 -1 0 0"
+LEGACY_UNIT_ROW = "1 0 47 85 135 20000 205 3 0 0 0 0 0 0 85 135 0 0 1 2130 0 0 -1 0 0 0"
+UNIT_HEAD = LEGACY_UNIT_HEAD + " uid"
+UNIT_ROW = LEGACY_UNIT_ROW + " -1"
 BUILDING_HEAD = "nr besitzer typ x y leben uid erreichbar vorrat grenze verbund ware feuer ex ey"
 BUILDING_ROWS = (
     "1 1 41 336 186 0 3826 1 0 0 0 0 0 339 193",
@@ -95,3 +97,27 @@ def test_a_file_without_a_line_of_column_names_is_an_error(text):
 def test_a_table_without_rows_is_an_empty_table():
     tick, units = tables.table("tick 9\n%s\n" % UNIT_HEAD, tables.UNIT_COLUMNS)
     assert (tick, units["rows"]) == (9, [])
+
+
+def test_historical_unit_table_without_uid_column_still_parses_cleanly():
+    tick, units = tables.table(
+        "tick 2340\n%s\n%s\n" % (LEGACY_UNIT_HEAD, LEGACY_UNIT_ROW), tables.UNIT_COLUMNS
+    )
+    assert tick == 2340
+    assert "uid" not in units["columns"]
+    assert units["columns"][-1] == "stone_ammo"
+    assert len(units["columns"]) == len(LEGACY_UNIT_HEAD.split()) == len(units["rows"][0])
+
+
+def test_unit_table_preserves_own_uid_and_foreign_minus_one_uid():
+    own_row = "2 2 39 110 120 15000 1 0 0 0 0 0 0 0 110 120 0 0 4 512 0 0 -1 0 0 14 9042"
+    foreign_row = "3 4 70 250 260 12000 1 0 0 0 0 0 0 0 250 260 0 0 5 600 0 0 1 0 0 -1 -1"
+    tick, units = tables.table(
+        "tick 4200\n%s\n%s\n%s\n" % (UNIT_HEAD, own_row, foreign_row), tables.UNIT_COLUMNS
+    )
+    assert tick == 4200
+    assert units["columns"][-2:] == ["stone_ammo", "uid"]
+    uid_col = units["columns"].index("uid")
+    ammo_col = units["columns"].index("stone_ammo")
+    assert units["rows"][0][ammo_col] == 14 and units["rows"][0][uid_col] == 9042
+    assert units["rows"][1][ammo_col] == -1 and units["rows"][1][uid_col] == -1

@@ -9,6 +9,7 @@ pub mod breach;
 pub mod cover;
 pub mod grid;
 pub mod ring;
+pub mod wave;
 pub mod ways;
 
 #[cfg(feature = "ffi")]
@@ -16,7 +17,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 #[cfg(feature = "ffi")]
 use std::slice;
 
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 4;
 
 #[cfg(feature = "ffi")]
 fn ffi_guard(f: impl FnOnce() -> i32) -> i32 {
@@ -731,6 +732,418 @@ pub unsafe extern "C" fn samurai_breach_cheapest(
         ) {
             Some(k) => k as i32,
             None => -5,
+        }
+    })
+}
+
+/// FFI wrapper for `ways::ways_spread_paths` (`ways.Ways._spread(...)[1]`).
+/// Returns total path cells written (`>= 0`), or `< 0` on error / overflow.
+///
+/// # Safety
+/// - `link` (and `back_link` if non-null) must be valid for reads of `CELLS` `u8`s.
+/// - `shut_cells`, `goal_cells`, `goal_most` (if non-null) must match their declared lengths.
+/// - `out_paths` (`out_cap`) and `out_offsets` (`n_goals + 1`) must be non-aliasing writable buffers.
+#[cfg(feature = "ffi")]
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn samurai_ways_spread_paths(
+    link: *const u8,
+    back_link: *const u8,
+    shut_cells: *const i32,
+    n_shut: usize,
+    start_cell: i32,
+    goal_cells: *const i32,
+    goal_most: *const i32,
+    n_goals: usize,
+    far: i32,
+    out_paths: *mut i32,
+    out_cap: usize,
+    out_offsets: *mut i32,
+    out_lens: *mut i32,
+) -> i32 {
+    ffi_guard(|| {
+        if link.is_null() || start_cell < 0 || (start_cell as usize) >= grid::CELLS {
+            return -1;
+        }
+        if n_goals == 0 {
+            return 0;
+        }
+        if out_offsets.is_null() || out_lens.is_null() {
+            return -1;
+        }
+        let link_s = unsafe { slice::from_raw_parts(link, grid::CELLS) };
+        let bl_opt = if back_link.is_null() {
+            None
+        } else {
+            Some(unsafe { slice::from_raw_parts(back_link, grid::CELLS) })
+        };
+        let shut_s = if n_shut == 0 {
+            &[]
+        } else if shut_cells.is_null() {
+            return -2;
+        } else {
+            unsafe { slice::from_raw_parts(shut_cells, n_shut) }
+        };
+        let goal_s = if goal_cells.is_null() {
+            return -3;
+        } else {
+            unsafe { slice::from_raw_parts(goal_cells, n_goals) }
+        };
+        let most_opt = if goal_most.is_null() {
+            None
+        } else {
+            Some(unsafe { slice::from_raw_parts(goal_most, n_goals) })
+        };
+        let op = if out_cap == 0 {
+            &mut []
+        } else if out_paths.is_null() {
+            return -4;
+        } else {
+            unsafe { slice::from_raw_parts_mut(out_paths, out_cap) }
+        };
+        let oo = unsafe { slice::from_raw_parts_mut(out_offsets, n_goals) };
+        let ol = unsafe { slice::from_raw_parts_mut(out_lens, n_goals) };
+        match ways::ways_spread_paths(
+            link_s,
+            bl_opt,
+            shut_s,
+            start_cell as usize,
+            goal_s,
+            most_opt,
+            far,
+            op,
+            oo,
+            ol,
+        ) {
+            Some(k) => k as i32,
+            None => -5,
+        }
+    })
+}
+
+/// FFI wrapper for `wave::wave_run_const_sides` (`wave._waves` with `cover.Scene.fire`).
+/// Returns number of yielded steps (`>= 0`), or `< 0` on error.
+///
+/// # Safety
+/// - Every input slice pointer must point to the declared number of initialized elements.
+/// - `out_chosen`, `out_brings`, `out_lost` must each be non-aliasing writable buffers of length `>= men`.
+#[cfg(feature = "ffi")]
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn samurai_wave_run_const_sides(
+    n_shooters: usize,
+    w: usize,
+    rates: *const f64,
+    fewer: f64,
+    step_ticks: f64,
+    gold: f64,
+    least: i32,
+    n_offers: usize,
+    max_sides: usize,
+    nrs: *const i64,
+    worth: *const f64,
+    same: *const f64,
+    blows: *const i32,
+    n_sides: *const i32,
+    work_steps: *const i32,
+    way_lens: *const i32,
+    side_bands: *const u8,
+    side_has_fire: *const u8,
+    men: usize,
+    health: f64,
+    use_per_man: u8,
+    per_man: f64,
+    out_chosen: *mut i32,
+    out_brings: *mut f64,
+    out_lost: *mut f64,
+) -> i32 {
+    ffi_guard(|| {
+        if n_offers == 0 || men == 0 {
+            return 0;
+        }
+        if nrs.is_null()
+            || worth.is_null()
+            || same.is_null()
+            || blows.is_null()
+            || n_sides.is_null()
+            || work_steps.is_null()
+            || way_lens.is_null()
+            || side_has_fire.is_null()
+            || out_chosen.is_null()
+            || out_brings.is_null()
+            || out_lost.is_null()
+        {
+            return -1;
+        }
+        let rates_len = n_shooters.saturating_mul(w);
+        let rates_s = if rates_len == 0 {
+            &[]
+        } else if rates.is_null() {
+            return -2;
+        } else {
+            unsafe { slice::from_raw_parts(rates, rates_len) }
+        };
+        let nm = n_offers.saturating_mul(max_sides);
+        let sb_len = nm.saturating_mul(n_shooters);
+        let sb_s = if sb_len == 0 {
+            &[]
+        } else if side_bands.is_null() {
+            return -3;
+        } else {
+            unsafe { slice::from_raw_parts(side_bands, sb_len) }
+        };
+        let nrs_s = unsafe { slice::from_raw_parts(nrs, n_offers) };
+        let worth_s = unsafe { slice::from_raw_parts(worth, n_offers) };
+        let same_s = unsafe { slice::from_raw_parts(same, n_offers) };
+        let blows_s = unsafe { slice::from_raw_parts(blows, n_offers) };
+        let ns_s = unsafe { slice::from_raw_parts(n_sides, n_offers) };
+        let ws_s = unsafe { slice::from_raw_parts(work_steps, nm) };
+        let wl_s = unsafe { slice::from_raw_parts(way_lens, nm) };
+        let shf_s = unsafe { slice::from_raw_parts(side_has_fire, nm) };
+        let oc = unsafe { slice::from_raw_parts_mut(out_chosen, men) };
+        let ob = unsafe { slice::from_raw_parts_mut(out_brings, men) };
+        let ol = unsafe { slice::from_raw_parts_mut(out_lost, men) };
+        match wave::wave_run_const_sides(
+            n_shooters,
+            w,
+            rates_s,
+            fewer,
+            step_ticks,
+            gold,
+            least,
+            n_offers,
+            max_sides,
+            nrs_s,
+            worth_s,
+            same_s,
+            blows_s,
+            ns_s,
+            ws_s,
+            wl_s,
+            sb_s,
+            shf_s,
+            men,
+            health,
+            use_per_man != 0,
+            per_man,
+            oc,
+            ob,
+            ol,
+        ) {
+            Some(k) => k as i32,
+            None => -4,
+        }
+    })
+}
+
+/// FFI wrapper for `cover::cover_tile_bands`.
+/// Returns `k_active` (`>= 0`) on success, or `< 0` on error.
+///
+/// # Safety
+/// - `level` (and `link_nz` if non-null) must each point to `CELLS` `u8`s.
+/// - All slice pointers must point to the declared number of initialized elements.
+/// - Output buffers must be writable, non-aliasing, and sized at least as declared.
+#[cfg(feature = "ffi")]
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn samurai_cover_tile_bands(
+    level: *const u8,
+    shows: u8,
+    link_nz: *const u8,
+    tile_cells: *const i32,
+    n_tiles: usize,
+    n_shooters: usize,
+    far_sq: *const i32,
+    w: usize,
+    all_rates: *const f64,
+    fewer: f64,
+    view_ptrs: *const *const i32,
+    view_lens: *const usize,
+    n_views: usize,
+    view_bbox_has: *const u8,
+    view_vx: *const i32,
+    view_vy: *const i32,
+    view_reach: *const i32,
+    view_sh_off: *const i32,
+    exact_sh_at: *const i32,
+    exact_sh_sx: *const i32,
+    exact_sh_sy: *const i32,
+    n_exact_sh: usize,
+    def_at: *const i32,
+    def_sx: *const i32,
+    def_sy: *const i32,
+    def_dx: *const i32,
+    def_dy: *const i32,
+    def_reach: *const i32,
+    n_def: usize,
+    out_active_ats: *mut i32,
+    out_tile_bands: *mut u8,
+    out_bands_cap: usize,
+    out_tile_has_fire: *mut u8,
+    out_tile_fire_1: *mut f64,
+) -> i32 {
+    ffi_guard(|| {
+        if level.is_null() || far_sq.is_null() || w == 0 || w > 255 {
+            return -1;
+        }
+        if n_tiles == 0 {
+            return 0;
+        }
+        if tile_cells.is_null() || out_tile_has_fire.is_null() || out_tile_fire_1.is_null() {
+            return -1;
+        }
+        if n_shooters > 0 && (all_rates.is_null() || out_active_ats.is_null()) {
+            return -2;
+        }
+        let level_s = unsafe { slice::from_raw_parts(level, grid::CELLS) };
+        let link_opt = if link_nz.is_null() {
+            None
+        } else {
+            Some(unsafe { slice::from_raw_parts(link_nz, grid::CELLS) })
+        };
+        let tc_s = unsafe { slice::from_raw_parts(tile_cells, n_tiles) };
+        let far_s = unsafe { slice::from_raw_parts(far_sq, w) };
+        let rates_len = n_shooters.saturating_mul(w);
+        let rates_s = if rates_len == 0 {
+            &[]
+        } else {
+            unsafe { slice::from_raw_parts(all_rates, rates_len) }
+        };
+
+        let mut view_slices: Vec<&[i32]> = Vec::with_capacity(n_views);
+        if n_views > 0 {
+            if view_ptrs.is_null()
+                || view_lens.is_null()
+                || view_bbox_has.is_null()
+                || view_vx.is_null()
+                || view_vy.is_null()
+                || view_reach.is_null()
+            {
+                return -3;
+            }
+            let ptrs = unsafe { slice::from_raw_parts(view_ptrs, n_views) };
+            let lens = unsafe { slice::from_raw_parts(view_lens, n_views) };
+            for i in 0..n_views {
+                if lens[i] == 0 {
+                    view_slices.push(&[]);
+                } else {
+                    if ptrs[i].is_null() {
+                        return -3;
+                    }
+                    view_slices.push(unsafe { slice::from_raw_parts(ptrs[i], lens[i]) });
+                }
+            }
+        }
+        let v_has = if n_views == 0 {
+            &[]
+        } else {
+            unsafe { slice::from_raw_parts(view_bbox_has, n_views) }
+        };
+        let v_vx = if n_views == 0 {
+            &[]
+        } else {
+            unsafe { slice::from_raw_parts(view_vx, n_views) }
+        };
+        let v_vy = if n_views == 0 {
+            &[]
+        } else {
+            unsafe { slice::from_raw_parts(view_vy, n_views) }
+        };
+        let v_r = if n_views == 0 {
+            &[]
+        } else {
+            unsafe { slice::from_raw_parts(view_reach, n_views) }
+        };
+        let v_off = if view_sh_off.is_null() {
+            if n_views == 0 {
+                &[0i32][..]
+            } else {
+                return -3;
+            }
+        } else {
+            unsafe { slice::from_raw_parts(view_sh_off, n_views + 1) }
+        };
+        let (e_at, e_sx, e_sy) = if n_exact_sh == 0 {
+            (&[][..], &[][..], &[][..])
+        } else if exact_sh_at.is_null() || exact_sh_sx.is_null() || exact_sh_sy.is_null() {
+            return -4;
+        } else {
+            unsafe {
+                (
+                    slice::from_raw_parts(exact_sh_at, n_exact_sh),
+                    slice::from_raw_parts(exact_sh_sx, n_exact_sh),
+                    slice::from_raw_parts(exact_sh_sy, n_exact_sh),
+                )
+            }
+        };
+        let (d_at, d_sx, d_sy, d_dx, d_dy, d_r) = if n_def == 0 {
+            (&[][..], &[][..], &[][..], &[][..], &[][..], &[][..])
+        } else if def_at.is_null()
+            || def_sx.is_null()
+            || def_sy.is_null()
+            || def_dx.is_null()
+            || def_dy.is_null()
+            || def_reach.is_null()
+        {
+            return -5;
+        } else {
+            unsafe {
+                (
+                    slice::from_raw_parts(def_at, n_def),
+                    slice::from_raw_parts(def_sx, n_def),
+                    slice::from_raw_parts(def_sy, n_def),
+                    slice::from_raw_parts(def_dx, n_def),
+                    slice::from_raw_parts(def_dy, n_def),
+                    slice::from_raw_parts(def_reach, n_def),
+                )
+            }
+        };
+        let oa = if n_shooters == 0 {
+            &mut [][..]
+        } else {
+            unsafe { slice::from_raw_parts_mut(out_active_ats, n_shooters) }
+        };
+        let ob = if out_bands_cap == 0 {
+            &mut [][..]
+        } else if out_tile_bands.is_null() {
+            return -6;
+        } else {
+            unsafe { slice::from_raw_parts_mut(out_tile_bands, out_bands_cap) }
+        };
+        let ohf = unsafe { slice::from_raw_parts_mut(out_tile_has_fire, n_tiles) };
+        let of1 = unsafe { slice::from_raw_parts_mut(out_tile_fire_1, n_tiles) };
+
+        match cover::cover_tile_bands(
+            level_s,
+            shows,
+            link_opt,
+            tc_s,
+            n_shooters,
+            far_s,
+            rates_s,
+            fewer,
+            &view_slices,
+            v_has,
+            v_vx,
+            v_vy,
+            v_r,
+            v_off,
+            e_at,
+            e_sx,
+            e_sy,
+            d_at,
+            d_sx,
+            d_sy,
+            d_dx,
+            d_dy,
+            d_r,
+            oa,
+            ob,
+            ohf,
+            of1,
+        ) {
+            Some(k) => k as i32,
+            None => -7,
         }
     })
 }
@@ -1502,5 +1915,165 @@ mod tests {
                 door2 as i32
             ]
         );
+    }
+
+    #[test]
+    fn test_ways_spread_paths_and_most_cap() {
+        let (link, _, _) = make_rect_link(190, 190, 210, 210, &[]);
+        let start = cell(200, 200);
+        let g_near = cell(203, 200) as i32;
+        let g_far = cell(210, 200) as i32;
+        let g_off = cell(195, 195) as i32;
+        let goals = [g_near, g_far, g_off];
+        let most = [100i32, 10i32, 500i32]; // g_far capped at queue order 10 -> absent (-2)
+        let mut out_paths = vec![0i32; 256];
+        let mut out_offsets = vec![0i32; 3];
+        let mut out_lens = vec![0i32; 3];
+        let total = ways::ways_spread_paths(
+            &link,
+            None,
+            &[],
+            start,
+            &goals,
+            Some(&most),
+            800,
+            &mut out_paths,
+            &mut out_offsets,
+            &mut out_lens,
+        )
+        .unwrap();
+        assert!(total > 0);
+        assert_eq!(out_lens[0], 4); // start -> 3 steps -> g_near
+        assert_eq!(out_lens[1], -2); // exceeded most=10 queue pops -> absent
+        assert!(out_lens[2] >= 2);
+        let p0 = &out_paths[out_offsets[0] as usize..(out_offsets[0] + out_lens[0]) as usize];
+        assert_eq!(p0[0], start as i32);
+        assert_eq!(*p0.last().unwrap(), g_near);
+
+        // With empty back_link, met goal produces -1 (found[goal] = None)
+        let empty_bl = vec![0u8; CELLS];
+        let mut out_offsets2 = vec![0i32; 1];
+        let mut out_lens2 = vec![0i32; 1];
+        let total2 = ways::ways_spread_paths(
+            &link,
+            Some(&empty_bl),
+            &[],
+            start,
+            &[g_near],
+            None,
+            800,
+            &mut out_paths,
+            &mut out_offsets2,
+            &mut out_lens2,
+        )
+        .unwrap();
+        assert_eq!(total2, 0);
+        assert_eq!(out_lens2[0], -1);
+    }
+
+    #[test]
+    fn test_cover_tile_bands_and_wave_run_const_sides() {
+        let mut level = vec![0u8; CELLS];
+        let link_nz = vec![1u8; CELLS];
+        let t0 = cell(200, 200) as i32;
+        let t1 = cell(215, 200) as i32;
+        let t2 = cell(230, 200) as i32; // unseen (level < 3)
+        level[t0 as usize] = 4;
+        level[t1 as usize] = 3;
+        level[t2 as usize] = 2;
+
+        // Shooter 0 (exact view hitting t0 & t1) at (200, 205), Shooter 1 (deferred r=20) at (205, 200)
+        let view0 = [t0, t1, t2];
+        let far_sq = [100, 225, 400, 625, 900, 1225, 2916];
+        let mut all_rates = vec![0.0f64; 2 * 7];
+        for b in 0..7 {
+            all_rates[b] = 3.0 - 0.2 * (b as f64);
+            all_rates[7 + b] = 2.0 - 0.1 * (b as f64);
+        }
+        let mut out_active = vec![0i32; 2];
+        let mut out_bands = vec![0u8; 3 * 2];
+        let mut out_hf = vec![0u8; 3];
+        let mut out_f1 = vec![0.0f64; 3];
+        let k = cover::cover_tile_bands(
+            &level,
+            3,
+            Some(&link_nz),
+            &[t0, t1, t2],
+            2,
+            &far_sq,
+            &all_rates,
+            0.4,
+            &[&view0],
+            &[1],
+            &[202],
+            &[207],
+            &[30],
+            &[0, 1],
+            &[0],
+            &[202],
+            &[207],
+            &[1],
+            &[207],
+            &[202],
+            &[207],
+            &[202],
+            &[20],
+            &mut out_active,
+            &mut out_bands,
+            &mut out_hf,
+            &mut out_f1,
+        )
+        .unwrap();
+        assert_eq!(k, 2);
+        assert_eq!(&out_active[..2], &[0, 1]);
+        assert_eq!(out_hf, vec![1, 1, 0]);
+        assert!(out_f1[0] > 0.0 && out_f1[1] > 0.0 && out_f1[2] == 0.0);
+
+        // Run wave_run_const_sides on 2 offers (one safe, one under fire, then reinforcement)
+        let nrs = [10i64, 20i64];
+        let worth = [100.0, 200.0];
+        let same = [0.0, 0.0];
+        let blows = [12i32, 16i32];
+        let n_sides = [2i32, 2i32];
+        let work_steps = [4i32, 2i32, 6i32, 3i32];
+        let way_lens = [3i32, 3i32, 3i32, 3i32];
+        let mut side_bands = vec![7u8; 2 * 2 * 2];
+        // Offer 0 safe (band=7), Offer 1 uses t0 bands on both sides
+        side_bands[4..6].copy_from_slice(&out_bands[0..2]);
+        side_bands[6..8].copy_from_slice(&out_bands[0..2]);
+        let side_hf = [0u8, 0u8, 1u8, 1u8];
+        let mut out_chosen = vec![0i32; 4];
+        let mut out_brings = vec![0.0f64; 4];
+        let mut out_lost = vec![0.0f64; 4];
+        let steps = wave::wave_run_const_sides(
+            2,
+            7,
+            &all_rates,
+            0.4,
+            64.0,
+            0.004,
+            2,
+            2,
+            2,
+            &nrs,
+            &worth,
+            &same,
+            &blows,
+            &n_sides,
+            &work_steps,
+            &way_lens,
+            &side_bands,
+            &side_hf,
+            4,
+            60000.0,
+            false,
+            0.0,
+            &mut out_chosen,
+            &mut out_brings,
+            &mut out_lost,
+        )
+        .unwrap();
+        assert_eq!(steps, 4);
+        assert!(out_brings[3] > 200.0);
     }
 }

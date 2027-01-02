@@ -50,15 +50,17 @@ def test_all_legacy_python_still_compiles_without_importing_it():
 
 
 def test_relocated_modules_use_package_imports_and_resolve_local_dependencies():
+    module_names = set(MODULES)
     for module in MODULES.values():
         path = ROOT / "src" / (module.replace(".", "/") + ".py")
         for node in ast.walk(ast.parse(path.read_bytes())):
-            names = []
             if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom) and node.module:
                 names = [node.module]
-            assert not set(names) & set(MODULES), (path, names)
+            else:
+                continue
+            assert not module_names.intersection(names), (path, names)
             for name in names:
                 if name.startswith("selfaware."):
                     local = ROOT / "src" / name.replace(".", "/")
