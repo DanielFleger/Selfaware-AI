@@ -35,7 +35,11 @@ def test_a_finished_match_with_all_its_snapshots_goes_into_the_memory_once(tmp_p
 
     def seen(tick, *rows):
         lords = [[1, 3, 55, 9, 9, 5, 0, 0, 0], [2, 2, 55, 300, 300, 5, 0, 0, 0]]
-        return {"tick": tick, "units": {"columns": columns, "rows": lords + list(rows)}, "buildings": houses}
+        return {
+            "tick": tick,
+            "units": {"columns": columns, "rows": lords + list(rows)},
+            "buildings": houses,
+        }
 
     write(snapshots, [seen(1)])
     with pytest.raises(ValueError, match="final snapshot"):

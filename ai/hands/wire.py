@@ -21,9 +21,31 @@ COMPANY = 0.005
 class Rider:
     """What somebody wants to ask along with the next question: the commands, and what became of them."""
 
-    def __init__(self, commands):
+    def __init__(self, commands, guard=None):
         self.commands, self.lines, self.error = commands, [], None
-        self.taken = self.over = False
+        self.guard = guard
+        self.exit_fn = None
+        self.taken = self.over = self.cancelled = False
+
+
+def _guard_hooks(guard):
+    """Unpack an optional dispatch guard into `(enter_fn, exit_fn)`.
+
+    Supports:
+    - `None` -> `(None, None)`
+    - 2-tuple `(enter_fn, exit_fn)` -> `(enter_fn, exit_fn)`
+    - object with callable `enter()` and `exit()` methods -> `(guard.enter, guard.exit)`
+    - plain 0-arg callable -> `(guard, None)` (backward compatible)
+    """
+    if guard is None:
+        return None, None
+    if isinstance(guard, tuple) and len(guard) == 2:
+        return guard
+    enter_fn = getattr(guard, "enter", None)
+    exit_fn = getattr(guard, "exit", None)
+    if callable(enter_fn) and callable(exit_fn):
+        return enter_fn, exit_fn
+    return guard, None
 
 
 def parted(lines, number):
@@ -49,20 +71,47 @@ class Line:
         """Her brain's way: as soon as the line is free, and whoever waits for company goes along."""
         with self.free:
             self.free.wait_for(lambda: not self.busy)
-            self.busy, riders, self.riders = True, self.riders, []
-            for rider in riders:
+            queued, self.riders = self.riders, []
+            riders = []
+            woke = False
+            for rider in queued:
+                enter_fn, exit_fn = _guard_hooks(rider.guard)
+                if enter_fn is not None:
+                    try:
+                        allowed = bool(enter_fn())
+                    except BaseException as error:
+                        rider.error = error
+                        rider.taken = rider.over = True
+                        woke = True
+                        continue
+                    if not allowed:
+                        rider.taken = rider.cancelled = rider.over = True
+                        woke = True
+                        continue
+                    rider.exit_fn = exit_fn
                 rider.taken = True
+                riders.append(rider)
+            self.busy = True
+            if woke:
+                self.free.notify_all()
         return self._sent(commands, riders)
 
-    def ride(self, commands):
+    def ride(self, commands, guard=None):
         """Her quick hand's way: at once when the line is free. When it is busy, along with the next question of her brain - or by
-        itself, when none comes within COMPANY seconds after the running one."""
-        rider = Rider(commands)
+        itself, when none comes within COMPANY seconds after the running one.
+        When `guard` is given, it is evaluated inside the line lock immediately before dispatch; if it returns False, nothing is
+        dispatched and None is returned. `guard` may be a plain 0-arg callable, a `(enter_fn, exit_fn)` 2-tuple, or an object with
+        callable `enter()` and `exit()` methods; when an exit hook is present and enter returns truthy, `exit()` is ALWAYS invoked
+        in a `finally:` block right after `_sent()` completes (on both solo `ride()` and `ask()` piggyback)."""
+        rider = Rider(commands, guard=guard)
+        solo_exit = None
         with self.free:
             if self.busy:
                 self.riders.append(rider)
                 while not rider.taken:
                     self.free.wait_for(lambda: rider.taken or not self.busy)
+                    if rider.taken:
+                        break
                     self.free.wait_for(lambda: rider.taken, COMPANY)
                     if not self.busy:
                         break
@@ -70,10 +119,19 @@ class Line:
                     self.free.wait_for(lambda: rider.over)
                     if rider.error is not None:
                         raise rider.error
+                    if rider.cancelled:
+                        return None
                     return rider.lines
                 self.riders.remove(rider)
+            enter_fn, exit_fn = _guard_hooks(guard)
+            if enter_fn is not None:
+                if not enter_fn():
+                    return None
+                solo_exit = exit_fn
             self.busy = True
-        return self._sent(commands, [])
+        return self._sent(commands, [], solo_exit=solo_exit)
+
+    ride._supports_guard = True
 
     def quiet(self, work):
         """Does `work` while nobody asks anything."""
@@ -85,12 +143,34 @@ class Line:
         finally:
             self._done([])
 
-    def _sent(self, commands, riders):
-        """The one list for all of them. When it goes wrong, it has gone wrong for every one."""
-        together = list(commands)
+    @staticmethod
+    def _release_guards(riders, solo_exit=None):
+        """Invoke every approved guard's exit hook outside `self.free` (preserving lock ordering
+        `Line.free -> Press._state`). Ensures all exit hooks run even if one raises."""
+        first_error = None
+        if solo_exit is not None:
+            try:
+                solo_exit()
+            except BaseException as error:
+                first_error = error
         for rider in riders:
-            together += [dict(BREAK), *rider.commands]
+            exit_fn = rider.exit_fn
+            if exit_fn is not None:
+                rider.exit_fn = None
+                try:
+                    exit_fn()
+                except BaseException as error:
+                    if first_error is None:
+                        first_error = error
+        if first_error is not None:
+            raise first_error
+
+    def _sent(self, commands, riders, solo_exit=None):
+        """The one list for all of them. When it goes wrong, it has gone wrong for every one."""
         try:
+            together = list(commands)
+            for rider in riders:
+                together += [dict(BREAK), *rider.commands]
             hers, *others = parted(self.send(together), 1 + len(riders))
             for rider, lines in zip(riders, others, strict=True):
                 rider.lines = lines
@@ -100,7 +180,10 @@ class Line:
                 rider.error = error
             raise
         finally:
-            self._done(riders)
+            try:
+                self._release_guards(riders, solo_exit)
+            finally:
+                self._done(riders)
 
     def _done(self, riders):
         with self.free:

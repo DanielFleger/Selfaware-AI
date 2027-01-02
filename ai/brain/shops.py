@@ -28,9 +28,35 @@ What a round takes and what it brings is works.py's business (by_place). "belege
 catalog (ai/catalog/tactics.json) this is part of eco.short_paths.
 """
 
+import importlib.util
+import os
+import sys
 from collections import deque
 
-SIDE = 4  # source: VillageStudio/lib/gebaeude.json, "b" of the entries with mapper 50, 82 and 81 (fletcher, poleturner, armoury)
+
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
+SIDE = _FACTS.BUILDING_SIDE[
+    _FACTS.ARMOURY_TYPE
+]  # source: ai/facts.py BUILDING_SIDE (fletcher, poleturner, armoury)
 BLOCK = 2 * SIDE
 LANE = 1  # source: Daniel 25.12.2026, of his blocks: a tile apart
 WANTED = 24  # source: Daniel 25.12.2026: about so many weapon buildings he builds

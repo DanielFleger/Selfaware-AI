@@ -434,3 +434,135 @@ def test_while_she_raises_men_a_look_in_between_does_not_raise_the_same_ones(mat
     assert raised.count(2) == 1 and len(game.asked("lagebild", 2)) > 2
     assert 3 in raised  # her other place raises its own meanwhile
     assert not table.players[2].mustering
+
+
+def test_a_view_missing_once_does_not_cost_her_castle_its_time(match):
+    game, table, said, notes, ended = match(questions=300, slow={"lagebild": 50})
+    eye, calls = table.fresh, []
+
+    def fresh():
+        calls.append(1)
+        return None if len(calls) == 4 else eye()  # missing for the second place of a round
+
+    table.fresh, began = fresh, game.now
+    table.players[2].step(game.eye())
+    assert 300 * QUESTION >= 0.45 * (game.now - began)
+
+
+def test_opposing_storm_drift_does_not_starve_castle_after_storm_ends():
+    """When two opposing seats drift out of phase due to a storm, castle work still gets ~50% share."""
+    now = [0.0]
+
+    class _StubPlayer:
+        def __init__(self, slot):
+            self.slot = slot
+            self.stopped = False
+
+        def glance(self, _view):
+            now[0] += 0.5
+
+    class _StubFront:
+        def __init__(self, storms=False):
+            self.storms = storms
+
+    table = run.Seats(
+        lambda slot, _how, _say: _StubPlayer(slot),
+        lambda _msg: None,
+        slot=2,
+        fresh=lambda: {"tick": int(now[0] * 100)},
+        clock=lambda: now[0],
+    )
+    table.seat(3, "told")
+    table._team_of = {2: 1, 3: 2}
+    table.fronts = {2: _StubFront(False), 3: _StubFront(True)}
+
+    # Drift seats out of phase while seat 3 storms, then end the storm
+    for step in range(40):
+        if step == 10:
+            table.fronts[3].storms = False
+        now[0] += 0.05
+        table.glance()
+
+    # Measure castle share over 200 castle steps once both seats are calm (out of phase)
+    began = now[0]
+    castle_work = 0.0
+    for _ in range(200):
+        now[0] += 0.05
+        castle_work += 0.05
+        table.glance()
+    elapsed = now[0] - began
+    assert castle_work / elapsed >= 0.45, f"castle starved: {castle_work / elapsed:.2%}"
+
+
+def test_four_seat_step_round_robin_never_starves_trailing_seats():
+    """In 4-seat 2v2/FFA4 matches, `fresh()` returning None or `seats_kept` bumping mid-pass
+    MUST resume at the next unserved seat rather than restarting at seat 2 and starving seat 5."""
+    served = []
+
+    class _StubPlayer:
+        stopped = False
+
+        def __init__(self, place):
+            self.place = place
+
+        def step(self, _view):
+            served.append(self.place)
+
+        def leave(self):
+            pass
+
+        def halt(self, *_args):
+            self.stopped = True
+
+    fresh_calls = [0]
+    cur_tick = [1000]
+
+    def flaky_fresh():
+        fresh_calls[0] += 1
+        # Simulate eye.json mid-swap None on every 3rd fresh() check (right before seat 5!)
+        if fresh_calls[0] % 3 == 0:
+            return None
+        cur_tick[0] += 10
+        return {
+            "view": run.MATCH_VIEW,
+            "seed": 42,
+            "map": "Green Haven",
+            "tick": cur_tick[0],
+            "seats_kept": 4,
+            "players": [
+                {"slot": s, "team": 1 if s in (2, 3) else 2, "current_ai": 16} for s in (2, 3, 4, 5)
+            ],
+            "buildings": {f"{s}:41": 1 for s in (2, 3, 4, 5)},
+        }
+
+    table = run.Seats(
+        lambda place, _how, _say: _StubPlayer(place),
+        lambda _msg: None,
+        also=(2, 3, 4, 5),
+        fresh=flaky_fresh,
+    )
+    base_view = {
+        "view": run.MATCH_VIEW,
+        "seed": 42,
+        "map": "Green Haven",
+        "tick": 1000,
+        "seats_kept": 4,
+        "players": [
+            {"slot": s, "team": 1 if s in (2, 3) else 2, "current_ai": 16} for s in (2, 3, 4, 5)
+        ],
+        "buildings": {f"{s}:41": 1 for s in (2, 3, 4, 5)},
+    }
+    # Step 1 runs seats 2, 3, 4 then breaks on fresh()==None before seat 5!
+    table.step(base_view)
+    assert served == [2, 3, 4]
+    # Step 2 MUST resume at seat 5 first (zero starvation!), then continue round-robin!
+    cur_tick[0] += 20
+    table.step(dict(base_view, tick=cur_tick[0]))
+    assert served[:4] == [2, 3, 4, 5]
+    # Over 6 steps with persistent flaky fresh(), all 4 seats stay strictly balanced (max diff <= 1)
+    for _ in range(4):
+        cur_tick[0] += 20
+        table.step(dict(base_view, tick=cur_tick[0]))
+    counts = {s: served.count(s) for s in (2, 3, 4, 5)}
+    assert min(counts.values()) >= 4
+    assert max(counts.values()) - min(counts.values()) <= 1

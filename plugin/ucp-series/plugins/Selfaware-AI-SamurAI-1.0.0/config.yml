@@ -1,0 +1,40 @@
+meta:
+  version: 1.0.0
+config-sparse:
+  modules:
+    aiSwapper:
+      config:
+        ai:
+          abbot:
+            lines:
+              contents:
+                suggested-value:
+                  name: SamurAI
+                  root: ucp/plugins/Selfaware-AI-SamurAI-1.0.0/resources/ai/SamurAI/
+                  active: true
+            aiv:
+              contents:
+                suggested-value:
+                  name: SamurAI
+                  root: ucp/plugins/Selfaware-AI-SamurAI-1.0.0/resources/ai/SamurAI/
+                  active: true
+            startTroops:
+              contents:
+                suggested-value:
+                  name: SamurAI
+                  root: ucp/plugins/Selfaware-AI-SamurAI-1.0.0/resources/ai/SamurAI/
+                  active: true
+    selfaware-engine:
+      config:
+        personalities:
+          abbot:
+            id:
+              contents:
+                suggested-value: assassin_raider
+            packPath:
+              contents:
+                suggested-value: ucp/plugins/Selfaware-AI-SamurAI-1.0.0/resources/ai/SamurAI/ai.json
+            fairnessProfile:
+              contents:
+                suggested-value: fair_vs_shc_ai
+  plugins: {}

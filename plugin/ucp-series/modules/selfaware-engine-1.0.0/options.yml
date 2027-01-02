@@ -1,0 +1,97 @@
+meta:
+  version: 1.0.0
+options:
+  - name: selfaware-engine-fairness
+    display: GroupBox
+    header: "Selfaware AI: Fairness & Wits"
+    text: "Select the executable L0 fairness contract and cognitive wits tier."
+    hasHeader: true
+    category: ["Selfaware AI"]
+    children:
+      - url: selfaware-engine.fairness.profile
+        text: "Fairness profile"
+        display: Dropdown
+        contents:
+          type: enum
+          options:
+            - fair_human_strict
+            - fair_vs_shc_ai
+            - samurai_daniel_legacy
+            - handicap_human_apm
+          value: fair_vs_shc_ai
+      - url: selfaware-engine.difficulty.tier
+        text: "Cognitive wits tier (zero cheats)"
+        display: Dropdown
+        contents:
+          type: enum
+          options:
+            - casual
+            - standard
+            - tactician
+            - nemesis
+          value: standard
+      - url: selfaware-engine.difficulty.decisionCadenceTicks
+        text: "Decision cadence (game ticks)"
+        display: Number
+        contents:
+          type: number
+          min: 1
+          max: 120
+          value: 40
+      - url: selfaware-engine.difficulty.lookaheadDepth
+        text: "Planning lookahead depth"
+        display: Number
+        contents:
+          type: number
+          min: 1
+          max: 4
+          value: 2
+      - url: selfaware-engine.difficulty.multitaskSquadCap
+        text: "Multitask squad cap"
+        display: Number
+        contents:
+          type: number
+          min: 1
+          max: 16
+          value: 4
+      - url: selfaware-engine.difficulty.counterAdaptationScale
+        text: "Counter adaptation scale (%)"
+        display: Number
+        contents:
+          type: number
+          min: 0
+          max: 100
+          value: 55
+  - name: selfaware-engine-telemetry
+    display: GroupBox
+    header: "Selfaware AI: Telemetry & Audit"
+    text: "Configure structured match telemetry and gate audit traces."
+    hasHeader: true
+    category: ["Selfaware AI"]
+    children:
+      - url: selfaware-engine.telemetry.enabled
+        text: "Enable match telemetry JSONL"
+        display: Checkbox
+        contents:
+          type: boolean
+          value: true
+      - url: selfaware-engine.telemetry.decisionTrace
+        text: "Record L2-L3 gate audit trace"
+        display: Checkbox
+        contents:
+          type: boolean
+          value: false
+      - url: selfaware-engine.telemetry.snapshotIntervalTicks
+        text: "Telemetry snapshot interval (ticks)"
+        display: Number
+        contents:
+          type: number
+          min: 1
+          max: 800
+          value: 50
+      - url: selfaware-engine.balance.autoProbe
+        text: "Auto-probe active balance tables (Vanilla / Ascension)"
+        display: Checkbox
+        contents:
+          type: boolean
+          value: true

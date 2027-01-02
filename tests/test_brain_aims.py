@@ -421,6 +421,30 @@ def test_men_who_run_from_her_keep_are_there_sooner():
     assert aims.Aims.pace(dict(s, march=runs), HOME) == runs
 
 
+def test_hiding_is_observation_only_and_never_projects_own_recruits():
+    def hides(more=0, most=math.inf, **told):
+        s = picture(his_assassins={HIS: aims.Unseen(12, 8, most)}, **told)
+        return aims.Aims.hiding(s, HIS, more)
+
+    # F14: projected own recruits (`more`) MUST NOT inflate hidden enemy assassin estimates.
+    assert [hides(0), hides(5)] == [8, 8]
+    assert [hides(0, 10), hides(5, 10)] == [8, 8]
+    shown = {"defence_kinds": {HIS: {ASSASSIN: 3}}}
+    assert [hides(0, 10, **shown), hides(5, 10, **shown)] == [5, 5], (
+        "visible assassins reduce known hidden assassins without adding own recruits"
+    )
+    # Near-lord observation forces 0 hidden regardless of `more`.
+    x, y = LORD_AT
+    assert hides(5, positions={71: (x - aims.SEES, y)}) == 0
+
+    # Larger future waves are NOT penalized by adding own recruits to his hidden assassins.
+    s = picture(his_assassins={HIS: aims.Unseen(12, 12)}, stake=4000)
+    s["scene"] = MEADOW.looks(s)
+    chances = {aim.men: aim.chance for aim in aims.Aims().storms(s, HIS, HOME, 12)}
+    later = [men for men in chances if men > 12]
+    assert later and max(chances[men] for men in later) > chances[12]
+
+
 def test_she_waits_for_more_men_without_making_up_more_assassins_of_his():
     s = picture(his_assassins={HIS: aims.Unseen(12, 8)}, stake=4000)
     s["scene"] = MEADOW.looks(s)
@@ -1189,7 +1213,10 @@ def test_recorded_castle_grows_during_the_approach_even_after_a_pause():
 def test_any_other_castle_gets_half_of_what_it_got_in_the_last_two_months_and_then_half_of_that():
     foes = guard(4, SWORDSMAN, first=600) | guard(9, ARCHER, first=700)
     s, reckoning = picture(foes=foes, tick=2000, rulers={}), aims.Aims()
-    expected = garrison.comes(None, False, 2000, 6000), 1 + garrison.comes(None, True, 2000, 6000) / 9
+    expected = (
+        garrison.comes(None, False, 2000, 6000),
+        1 + garrison.comes(None, True, 2000, 6000) / 9,
+    )
     assert reckoning.growth(s, HIS, 6000) == expected
     assert expected[0] > 0 and expected[1] > 1
     # four more who fight and three more who shoot, at once or in all of that time
@@ -1206,7 +1233,10 @@ def test_any_other_castle_gets_half_of_what_it_got_in_the_last_two_months_and_th
     assert reckoning.growth(later, HIS, 9000) == (fallback, 1)
     # and whom she has killed there does not count the other way
     fewer = dict(later, tick=later["tick"] + 100, defence_kinds={HIS: {ARCHER: 9}})
-    assert reckoning.growth(fewer, HIS, 9000) == (garrison.comes(None, False, fewer["tick"], 9000), 1)
+    assert reckoning.growth(fewer, HIS, 9000) == (
+        garrison.comes(None, False, fewer["tick"], 9000),
+        1,
+    )
 
 
 def test_what_has_come_to_a_castle_since_she_looked_there_last_counts_however_long_ago_that_was():
@@ -1807,3 +1837,42 @@ def test_who_waits_for_slaves_goes_at_his_houses_meanwhile():
     # four of them are missing: they come while the men are at his houses
     now, more, _ = aims.Aims.meanwhile(dict(s, spades=range(8)), later, [raids], 5)
     assert now == raids and more.waits == raids.work > 4 * 50
+
+
+def test_memo_snapshot_key_includes_house_geometry_and_invalidates_stale_siege_offer():
+    """Wave 14B Astra P1: moving house 55 from (100,100) to (250,250) at the exact same tick
+    MUST produce a distinct `_memo_snapshot_key` and fresh siege evaluation (no stale memo hit)."""
+    reckoning = aims.Aims()
+    base = picture(houses=())
+    sc = base["scene"]()
+    same_scene = lambda: sc  # noqa: E731
+
+    train_kind = next(iter(raid.TRAINS))
+    h_near = raid.House(55, HIS, train_kind, (100, 100))
+    h_far = raid.House(55, HIS, train_kind, (250, 250))
+
+    shot = aims.Siege(kind=39, place=(120, 120), target=55, reach=45, cost=50.0, work=400.0)
+    s_near = dict(
+        base,
+        tick=1200,
+        scene=same_scene,
+        houses={55: h_near},
+        siege=[shot],
+    )
+    s_far = dict(
+        base,
+        tick=1200,
+        scene=same_scene,
+        houses={55: h_far},
+        siege=[shot],
+    )
+
+    k1 = reckoning._memo_snapshot_key(s_near)
+    k2 = reckoning._memo_snapshot_key(s_far)
+    assert k1 != k2, "Moving house 55 at the same tick must change _memo_snapshot_key"
+
+    # Also verify cached `offers()` returns the siege offer at (100,100) and drops it at (250,250)!
+    off_near = reckoning.offers(s_near, HIS, HOME, 12)
+    off_far = reckoning.offers(s_far, HIS, HOME, 12)
+    assert any(a.what == "siege" and a.siege == shot for a in off_near)
+    assert not any(a.what == "siege" for a in off_far)

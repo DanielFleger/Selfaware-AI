@@ -1336,3 +1336,36 @@ def test_beside_a_house_that_is_built_in_nobody_can_stand():
     around = {(x, y) for x in range(199, 206) for y in range(199, 206)}
     lines = land({1: (HOVEL, (200, 200))}, rocks=around)
     assert cover.sides(house(1, HOVEL, (200, 200)), lines.map) == []
+
+
+def test_missing_shooter_in_aim_bits_does_not_raise_keyerror_in_sees_shoot_or_plain():
+    """Opus P1-3 regression (`KeyError: 126` at cover.py:774): a shooter present in
+    `scene.shooters` whose entry is absent from `scene.aim.bits` (e.g. after shared `Aim`
+    updates on the next picture) MUST be skipped cleanly by `sees()`, `shoot()`, and `Plain`."""
+    lines = land()
+    hostile = {126: (192, 200), 127: (208, 200)}
+    kinds = {126: ARCHER, 127: ARCHER}
+    old_scene = cover.Scene(lines, hostile, kinds, [], [MIDDLE], place="hers")
+    assert old_scene.posts is None
+    assert {nr for nr, _, _ in old_scene.shooters} == {126, 127}
+
+    # Simulate unit 126 vanishing from shared `Aim.bits` on the next picture for the same place
+    cover.Scene(lines, {127: (208, 200)}, {127: ARCHER}, [], [MIDDLE], place="hers")
+    assert 126 not in old_scene.aim.bits
+    assert 127 in old_scene.aim.bits
+
+    # `sees()` MUST NOT raise KeyError: 126 and still reports surviving shooter 127
+    seen = old_scene.sees((200, 200))
+    assert 126 not in seen
+    assert 127 in seen
+
+    # `shoot()` with marks referencing shooter 126 (index 0) and 127 (index 1) MUST NOT raise KeyError
+    all_marks = 0
+    for at in range(len(old_scene.shooters)):
+        all_marks |= 1 << (at * len(cover.FAR))
+    drawn = old_scene.shoot(all_marks)
+    assert drawn == (1 << old_scene.aim.bits[127][0])
+
+    # `Plain()` constructed from the stale scene MUST NOT raise KeyError either
+    plain_stale = cover.Plain(old_scene, RATES)
+    assert old_scene.aim.bits[127][0] in plain_stale.eyes

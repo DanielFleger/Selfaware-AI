@@ -29,7 +29,32 @@ not been read in the base game), and the line of sight (hills and buildings shel
 src/selfaware/services/sichtlinie_spiel.py copies the game's rule and needs that layer).
 """
 
+import importlib.util
 import math
+import os
+import sys
+
+
+def _facts():
+    """Load ai/facts.py once as singleton 'samurai_facts'."""
+    module = sys.modules.get("samurai_facts") or sys.modules.get("ai.facts")
+    if module is not None:
+        sys.modules.setdefault("samurai_facts", module)
+        return module
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "facts.py")
+    spec = importlib.util.spec_from_file_location("samurai_facts", os.path.abspath(path))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["samurai_facts"] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        if sys.modules.get("samurai_facts") is module:
+            del sys.modules["samurai_facts"]
+        raise
+    return module
+
+
+_FACTS = _facts()
 
 GROUP = 8  # source: the PC's overview of a match (src/selfaware/services/uebersicht.py: a formation is a chain of
 # units at most 8 tiles apart). Not measured in the base game - Daniel's to decide
@@ -40,7 +65,7 @@ FASTEST = 0.25  # source: own choice SAI 25.12.2026 - tiles a tick. The fastest 
 # the next unit when it has died, and a "move" faster than this is such a change of hands, not a walk
 STANDS = 0.01  # source: own choice SAI 25.12.2026 - tiles a tick. Slower than a tile in 100 ticks is standing: the
 # slowest walker measured takes 44 ticks for a tile (Arab swordsmen in the base game, team probe 21)
-LOOK_BACK = 200  # source: the seventh checker's U5 (25.12.2026, belege/2026-12-25_verteidigung/pruefer7, c5_raster.py)
+LOOK_BACK = _FACTS.WEEK_TICKS  # source: ai/facts.py WEEK_TICKS / seventh checker's U5 (25.12.2026)
 # - ticks. The list names whole tiles: from one view to the next, 24 ticks apart, one man on a dead straight march at
 # her keep read "hers" at 22 % of the views and another castle at 25 %. That is the span he proposes; not measured in
 # the game
@@ -62,7 +87,9 @@ class Watch:
         self.trail = {}  # (number, owner, type) -> [(tick, tile)] of her views, the oldest first
         self.moves = {}  # number -> (tiles a tick in x, in y)
         self.halts = {}  # unit of hers that stands short of its goal -> (since when, (where, its goal))
-        self.stuck = set()  # the numbers of those who have stood so for as long as the slowest walker never does
+        self.stuck = (
+            set()
+        )  # the numbers of those who have stood so for as long as the slowest walker never does
 
     def look(self, tick, units):
         """Take a list - each unit with "nr", "owner", "type", "x", "y"; `tick` is the list's own - and return
@@ -81,8 +108,11 @@ class Watch:
         known = span is not None and 0 < span <= MEMORY
         trail, moves, halts = {}, {}, {}
         for unit in units:
+            ux, uy = unit.get("x"), unit.get("y")
+            if ux is None or uy is None:
+                continue
             key = (unit["nr"], unit["owner"], unit["type"])
-            here = (unit["x"], unit["y"])
+            here = (ux, uy)
             if unit.get("halts"):
                 stands = here, unit["goes"]
                 since, before = self.halts.get(key, (tick, stands)) if known else (tick, stands)
@@ -128,41 +158,127 @@ def bands(units, moves=None, link=GROUP):
     Each band: {"owner", "units": [numbers], "kinds": {type: how many}, "centre": the mean of their tiles, "tiles":
     {number: tile}, "move": the mean move of its members she knows the move of, or None while she knows it of fewer
     than half of them}."""
-    moves = moves or {}
     left = {unit["nr"]: unit for unit in units}
+    if not left:
+        return []
+    moves = moves or {}
     found = []
-    while left:
-        number, first = next(iter(left.items()))
-        del left[number]
-        members, edge = [first], [first]
+
+    if link < 0:
+        for unit in left.values():
+            nr = unit["nr"]
+            found.append(
+                {
+                    "owner": unit["owner"],
+                    "units": [nr],
+                    "kinds": {unit["type"]: 1},
+                    "centre": (float(unit["x"]), float(unit["y"])),
+                    "tiles": {nr: (unit["x"], unit["y"])},
+                    "move": tuple(float(v) for v in moves[nr]) if nr in moves else None,
+                }
+            )
+        return sorted(
+            found, key=lambda band: (-len(band["units"]), band["owner"], band["units"][0])
+        )
+
+    cell_size = max(1, math.ceil(link)) if link > 0 else 1
+    same_cell_always_near = link > 0 and cell_size <= link
+    buckets = {}
+    for unit in left.values():
+        cx = int(unit["x"] // cell_size)
+        cy = int(unit["y"] // cell_size)
+        owner_buckets = buckets.get(unit["owner"])
+        if owner_buckets is None:
+            owner_buckets = {}
+            buckets[unit["owner"]] = owner_buckets
+        key = (cx, cy)
+        bucket = owner_buckets.get(key)
+        if bucket is None:
+            owner_buckets[key] = [unit]
+        else:
+            bucket.append(unit)
+
+    order = list(left.values())
+    for first in order:
+        nr0 = first["nr"]
+        if nr0 not in left:
+            continue
+        del left[nr0]
+        owner = first["owner"]
+        owner_buckets = buckets[owner]
+        members = [first]
+        edge = [first]
         while edge:
             unit = edge.pop()
-            near = [
-                other
-                for other in left.values()
-                if other["owner"] == unit["owner"]
-                and max(abs(other["x"] - unit["x"]), abs(other["y"] - unit["y"])) <= link
-            ]
-            for other in near:
-                del left[other["nr"]]
-            members += near
-            edge += near
+            ux, uy = unit["x"], unit["y"]
+            cx = int(ux // cell_size)
+            cy = int(uy // cell_size)
+            for nx in (cx - 1, cx, cx + 1):
+                for ny in (cy - 1, cy, cy + 1):
+                    key = (nx, ny)
+                    cell_units = owner_buckets.get(key)
+                    if not cell_units:
+                        continue
+                    if same_cell_always_near and nx == cx and ny == cy:
+                        del owner_buckets[key]
+                        for other in cell_units:
+                            onr = other["nr"]
+                            if onr in left:
+                                del left[onr]
+                                members.append(other)
+                                edge.append(other)
+                    else:
+                        rem = None
+                        for other in cell_units:
+                            onr = other["nr"]
+                            if onr not in left:
+                                continue
+                            if abs(other["x"] - ux) <= link and abs(other["y"] - uy) <= link:
+                                del left[onr]
+                                members.append(other)
+                                edge.append(other)
+                            else:
+                                if rem is None:
+                                    rem = [other]
+                                else:
+                                    rem.append(other)
+                        if rem is None:
+                            del owner_buckets[key]
+                        else:
+                            owner_buckets[key] = rem
+
         kinds = {}
+        sx = 0
+        sy = 0
+        tiles = {}
+        seen_x = 0.0
+        seen_y = 0.0
+        seen_n = 0
+        unit_nrs = []
         for unit in members:
-            kinds[unit["type"]] = kinds.get(unit["type"], 0) + 1
-        seen = [moves[unit["nr"]] for unit in members if unit["nr"] in moves]
-        move = None
-        if seen and 2 * len(seen) >= len(members):
-            move = tuple(sum(part[axis] for part in seen) / len(seen) for axis in (0, 1))
+            nr = unit["nr"]
+            unit_nrs.append(nr)
+            kind = unit["type"]
+            kinds[kind] = kinds.get(kind, 0) + 1
+            x, y = unit["x"], unit["y"]
+            sx += x
+            sy += y
+            tiles[nr] = (x, y)
+            mv = moves.get(nr)
+            if mv is not None:
+                seen_x += mv[0]
+                seen_y += mv[1]
+                seen_n += 1
+        unit_nrs.sort()
+        count = len(members)
+        move = (seen_x / seen_n, seen_y / seen_n) if seen_n and 2 * seen_n >= count else None
         found.append(
             {
-                "owner": first["owner"],
-                "units": sorted(unit["nr"] for unit in members),
+                "owner": owner,
+                "units": unit_nrs,
                 "kinds": kinds,
-                "centre": tuple(
-                    sum(unit[axis] for unit in members) / len(members) for axis in ("x", "y")
-                ),
-                "tiles": {unit["nr"]: (unit["x"], unit["y"]) for unit in members},
+                "centre": (sx / count, sy / count),
+                "tiles": tiles,
                 "move": move,
             }
         )
@@ -232,17 +348,56 @@ def exposed(start, goal, shooters, margin=MARGIN):
     the first of them lies - None when none does, the most shooters that reach one tile of it). The way is the
     straight line with `margin` tiles to either side: the game's own way she does not read yet (the head of this
     file). 0 tiles for a way no shooter reaches."""
-    length = max(abs(goal[0] - start[0]), abs(goal[1] - start[1]))
+    sx, sy = start
+    gx, gy = goal
+    ax, ay = gx - sx, gy - sy
+    length = max(abs(ax), abs(ay))
+    if not shooters:
+        return 0, None, 0
+    square = ax * ax + ay * ay
+    inv_sq = 1.0 / square if square else 0.0
+    min_x = sx if sx <= gx else gx
+    max_x = gx if sx <= gx else sx
+    min_y = sy if sy <= gy else gy
+    max_y = gy if sy <= gy else sy
     # only those who reach the straight line at all are asked tile by tile
-    shooters = [one for one in shooters if beside(one[0], start, goal) <= one[1] + margin]
+    near_shooters = []
+    for one in shooters:
+        (px, py), reach = one
+        rm = reach + margin
+        if px < min_x - rm or px > max_x + rm or py < min_y - rm or py > max_y + rm:
+            continue
+        if square:
+            share = ((px - sx) * ax + (py - sy) * ay) * inv_sq
+            if share <= 0.0:
+                dx, dy = px - sx, py - sy
+            elif share >= 1.0:
+                dx, dy = px - gx, py - gy
+            else:
+                dx = px - (sx + ax * share)
+                dy = py - (sy + ay * share)
+        else:
+            dx, dy = px - sx, py - sy
+        if dx * dx + dy * dy <= rm * rm:
+            near_shooters.append((px, py, rm * rm))
+    if not near_shooters:
+        return 0, None, 0
     reached, first, most = 0, None, 0
+    inv_len = 1.0 / length if length else 0.0
     for step in range(length + 1):
-        share = step / length if length else 0
-        tile = tuple(start[axis] + (goal[axis] - start[axis]) * share for axis in (0, 1))
-        hit = under_fire(tile, shooters, margin)
+        share = step * inv_len
+        tx = sx + ax * share
+        ty = sy + ay * share
+        hit = 0
+        for px, py, rm2 in near_shooters:
+            dx = tx - px
+            dy = ty - py
+            if dx * dx + dy * dy <= rm2:
+                hit += 1
         if hit:
             reached += 1
-            most = max(most, hit)
+            if hit > most:
+                most = hit
             if first is None:
                 first = step
     return reached, first, most

@@ -29,15 +29,25 @@ What is NOT here: whom he recruits while they come (aims.py reckons with a castl
 import importlib.util
 import math
 import os
+import sys
 from bisect import bisect_left, bisect_right, insort
 
 
 def _beside(name):
     """A module that lies beside this file, loaded by its path as her starter loads this one."""
+    key = "samurai_" + name
+    module = sys.modules.get(key)
+    if module is not None:
+        return module
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return module
 
 
@@ -326,7 +336,9 @@ class Storm:
             for at in range(far + 1)
             if self.under[at]
         )
-        held = [(beats, beats * takes) for at, beats, takes in self.comes if at <= far] if men else []
+        held = (
+            [(beats, beats * takes) for at, beats, takes in self.comes if at <= far] if men else []
+        )
         if held:
             fire += sum(health for _, health in held)
             if self.under[far]:

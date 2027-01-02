@@ -36,10 +36,19 @@ DATA = os.path.join(HERE, "..", "..", "data", "research")
 
 
 def _load(folder, name):
+    key = "samurai_" + name
+    cached = sys.modules.get(key)
+    if cached is not None:
+        return cached
     path = os.path.join(HERE, "..", folder, name + ".py")
-    spec = importlib.util.spec_from_file_location("samurai_" + name, path)
+    spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)
+        raise
     return module
 
 

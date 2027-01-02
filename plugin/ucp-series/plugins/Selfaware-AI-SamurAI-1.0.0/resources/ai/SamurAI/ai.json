@@ -1,0 +1,71 @@
+{
+  "schema_version": 2,
+  "id": "assassin_raider",
+  "name": "SamurAI Assassin Raider",
+  "lobby_slot": "abbot",
+  "fairness_profile": "fair_vs_shc_ai",
+  "difficulty": "nemesis",
+  "abilities": "all",
+  "portfolio": {
+    "primary_strategy": "mil.raid_race",
+    "aces": [
+      {
+        "id": "shadow_blitz",
+        "strategy": "mil.raid_race",
+        "weight": 1.9
+      },
+      {
+        "id": "eco_pivot",
+        "strategy": "eco.growth_first",
+        "weight": 0.85
+      },
+      {
+        "id": "keep_hold",
+        "strategy": "mil.turtle_then_strike",
+        "weight": 0.7
+      }
+    ],
+    "switch_hysteresis": 0.12,
+    "min_phase_dwell_ticks": 400
+  },
+  "economy": {
+    "growth_horizon_ticks": 2800,
+    "payback_max_months": 5,
+    "wood_reserve_months": 0.3,
+    "food_reserve_units": 14,
+    "relocate_stockpile": true,
+    "retool_fletchers": false,
+    "weapon_prod_vs_merc_bias": 0.02,
+    "fear_factor_eco_target": -2,
+    "fear_factor_combat_target": 3,
+    "pop_buffer": 52
+  },
+  "military": {
+    "role_affinity": {
+      "stealth_strike": 2.0,
+      "fire_raider": 1.95,
+      "ranged_dps": 0.3,
+      "heavy_melee": 0.3,
+      "siege_breach": 0.3,
+      "mobile_skirmish": 0.35
+    },
+    "risk_quantile": 0.25,
+    "counter_adaptation_weight": 0.55,
+    "multi_front_split_bias": 0.98,
+    "defence_chest_coverage": 0.5,
+    "spare_peasant_raid_floor": 6,
+    "lord_sortie_min_hp_frac": 0.35
+  },
+  "castle": {
+    "target_phase": "PROTECT_VITALS",
+    "granary_ring_priority": 0.05,
+    "moat_roi_multiplier": 0.2,
+    "tower_investment_bias": 0.05,
+    "enclose_perimeter_max_tiles": 340
+  },
+  "team": {
+    "ally_defense_priority": 0.25,
+    "tribute_surplus_share": 0.0,
+    "joint_strike_bias": 0.6
+  }
+}
